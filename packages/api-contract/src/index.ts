@@ -195,6 +195,12 @@ export function anonymousCases(fixture: ContractFixture): ContractCase[] {
 			status: 401,
 		},
 		{
+			name: "session, no token",
+			path: "/api/sessions/no-such-machine/no-such-session",
+			init: { method: "GET" },
+			status: 401,
+		},
+		{
 			name: "projects, no token",
 			path: "/api/projects",
 			init: { method: "GET" },
@@ -605,6 +611,17 @@ export function authenticatedCases(): ContractCase[] {
 			// two-empty-states distinction the web page draws (no machine vs.
 			// nothing over threshold) happens above this envelope, not in it.
 			body: { sessions: expectArray, has_more: false },
+			forbidden: NO_SECRETS,
+		},
+		{
+			// A fresh account owns no sessions, so any id is unknown. The API
+			// answers someone else's session with this same 404, so the case
+			// covers both.
+			name: "session, unknown",
+			path: "/api/sessions/no-such-machine/no-such-session",
+			init: { method: "GET" },
+			status: 404,
+			body: { error: { code: "not_found" } },
 			forbidden: NO_SECRETS,
 		},
 		{
