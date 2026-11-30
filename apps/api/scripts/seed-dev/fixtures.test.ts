@@ -128,6 +128,12 @@ describe("seed sessions", () => {
 		expect(all.filter((s) => s.body.ended_at === null)).toHaveLength(1);
 	});
 
+	// So a spawned session's page and the Sessions row's tag are reachable in
+	// local dev (ONL-317, ONL-305).
+	it("marks exactly one session as spawned", () => {
+		expect(all.filter((s) => s.body.subordinate === true)).toHaveLength(1);
+	});
+
 	// Each kind of row Home's Plugins panel and the Sessions rows draw.
 	it("covers every kind of plugin activity", () => {
 		const types = week.flatMap((s) => Object.keys(s.body.counts_by_type ?? {}));
