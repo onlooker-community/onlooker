@@ -15,6 +15,8 @@ import { apiClient } from "./client";
 
 export const SESSION_ENDPOINTS = {
 	sessions: "/api/sessions",
+	session: (machineId: string, sessionId: string) =>
+		`/api/sessions/${encodeURIComponent(machineId)}/${encodeURIComponent(sessionId)}`,
 } as const;
 
 /**
@@ -96,6 +98,24 @@ export interface SessionsPage {
 	has_more: boolean;
 }
 
+/** Enough of a neighboring session to link to it and say when it ran. */
+export interface SessionRef {
+	machine_id: string;
+	session_id: string;
+	started_at: string;
+	ended_at: string | null;
+}
+
+/**
+ * One session and the sessions either side of it, in the list's order. Mirrors
+ * SessionDetail in apps/api/src/db/session-summaries.ts.
+ */
+export interface SessionDetail {
+	session: SessionSummary;
+	earlier: SessionRef | null;
+	later: SessionRef | null;
+}
+
 export interface ListSessionsOptions {
 	cursor?: string | null;
 	/**
@@ -132,5 +152,18 @@ export function listSessions(
 		search
 			? `${SESSION_ENDPOINTS.sessions}?${search}`
 			: SESSION_ENDPOINTS.sessions,
+	);
+}
+
+/**
+ * One of the reader's sessions and its neighbors. Someone else's session, or
+ * one that doesn't exist, rejects with AuthApiError status 404.
+ */
+export function getSession(
+	machineId: string,
+	sessionId: string,
+): Promise<SessionDetail> {
+	return apiClient.get<SessionDetail>(
+		SESSION_ENDPOINTS.session(machineId, sessionId),
 	);
 }
