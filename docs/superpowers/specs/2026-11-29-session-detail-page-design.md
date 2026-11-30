@@ -79,9 +79,11 @@ or `null` when no row matches `user_id`, `machine_id` and `session_id`.
 
 - `200` with `{ session, earlier, later }`.
 - `404` when the query returns `null`.
-- `401` without a session, from the router's auth gate. Add a "session, no
-  token" case to the auth list in `packages/api-contract/src/index.ts`, beside
-  the existing "sessions, no token".
+- `401` without a session, from the router's auth gate.
+
+Two cases go in `packages/api-contract/src/index.ts`, which runs against both
+the API and the mock: "session, no token" (401) beside "sessions, no token",
+and "session, unknown" (404 `not_found`) beside "sessions feed, empty".
 
 Both path segments are passed to the query as bound parameters and are never
 interpolated. No length or format check is needed beyond what the router's
@@ -155,24 +157,25 @@ Numbers come from the existing helpers (`durationMsOf`, `formatDurationMs`,
 
 ### Sessions list
 
-Each `SessionRow` becomes a `Link` to its session's page and keeps its current
-layout. The row has no links inside it today, so wrapping it nests nothing. A
-link added to a row later must not nest inside this one.
+Each `SessionRow`'s time label becomes a `Link` to its session's page, and
+the row keeps its current layout. The link is the time, not the whole row, so
+a screen reader's link list reads "2:04 pm" rather than every line of the row.
+`SessionsPage` passes the path in as a new `href` prop.
 
-### Mock API
+### Mock API and dev data
 
-`apps/web/src/api/mockApi.ts` returns no sessions today (`:1118-1162`). It
-gains a small fixed set that `GET /api/sessions` serves and the new endpoint
-reads from, covering every state the page has:
+`apps/web/src/api/mockApi.ts` keeps no sessions, by design: nothing can write
+one there, because sync never runs against the browser mock (`:1111-1117`).
+So the new endpoint answers as the real API does for an empty store:
 
-- a finished session with plugin output, failures and two repositories
-- a running session
-- a spawned session
-- a session synced before ONL-128 (empty `counts_by_type` and
-  `counts_by_project`)
+- `401` without a session
+- `404 not_found` for any session id
 
-Neighbors are computed over that set with the same ordering rule as the API.
-The mock keeps its existing rejections of a bad `project` or `cursor`.
+Local dev reaches every state through the dev seed instead
+(`apps/api/scripts/seed-dev/fixtures.ts`, #323). It already has a running
+session, sessions with failures, and a session synced before ONL-128. It gains
+`subordinate`, set to `true` on one session so a spawned session's page is
+reachable.
 
 ## Testing
 
@@ -186,7 +189,7 @@ The mock keeps its existing rejections of a bad `project` or `cursor`.
 - an unknown id is a 404
 - a row written before migrations 0014/0016 maps the same way the list does,
   through the shared mapping
-- the new "no token" case in `packages/api-contract` returns 401
+- the two new `packages/api-contract` cases, against the API and the mock
 
 **Web** (component tests beside the existing page tests):
 
@@ -196,7 +199,9 @@ The mock keeps its existing rejections of a bad `project` or `cursor`.
 - Repositories is hidden when the map is empty
 - Earlier / Later with one side missing
 - not found and failed states
-- a Sessions row links to `/sessions/:machineId/:sessionId`
+- a Sessions row's time links to `/sessions/:machineId/:sessionId`
+
+**Seed:** exactly one seeded session has `subordinate: true`.
 
 ## Done when
 
