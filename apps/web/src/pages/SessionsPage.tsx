@@ -15,6 +15,7 @@ import { timeOf } from "../lib/dayKey";
 import { failuresIn } from "../lib/homeFailures";
 import { pluginActivity } from "../lib/pluginActivity";
 import { projectEntries, projectName } from "../lib/projectEntries";
+import { sessionPath } from "../lib/sessionPath";
 import {
 	countedSessions,
 	durationMsOf,
@@ -552,6 +553,7 @@ export default function SessionsPage() {
 								// can each mint their own session id independently.
 								key={`${session.machine_id}:${session.session_id}`}
 								time={timeOf(session.started_at)}
+								href={sessionPath(session.machine_id, session.session_id)}
 								// Null while the machines read is in flight or failed, and
 								// again when the name would only repeat the row above. The
 								// row renders identically for all three, which is why one

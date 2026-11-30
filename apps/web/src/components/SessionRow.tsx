@@ -18,6 +18,7 @@
  * owns the arithmetic.
  */
 
+import { Link } from "react-router-dom";
 import type { PluginActivity } from "../lib/pluginActivity";
 import type { Shape } from "../lib/sessionRollup";
 import { PALETTE } from "./palette";
@@ -153,6 +154,7 @@ function Activity({ activity }: { activity: PluginActivity }) {
 
 export default function SessionRow({
 	time,
+	href,
 	machineName,
 	duration,
 	running,
@@ -166,6 +168,8 @@ export default function SessionRow({
 	spawned,
 }: {
 	time: string;
+	/** The session's own page. The time links there (ONL-317). */
+	href: string;
 	/**
 	 * The machine, or null to say nothing about it.
 	 *
@@ -231,7 +235,8 @@ export default function SessionRow({
 					gap: "var(--space-3)",
 				}}
 			>
-				<span
+				<Link
+					to={href}
 					style={{
 						flex: "none",
 						fontSize: "1.05rem",
@@ -240,7 +245,7 @@ export default function SessionRow({
 					}}
 				>
 					{time}
-				</span>
+				</Link>
 				{machineName ? (
 					<span style={{ flex: "none", color: PALETTE.muted }}>
 						{machineName}
