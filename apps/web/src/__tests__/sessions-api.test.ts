@@ -6,7 +6,8 @@ vi.mock("../api/client", () => ({
 	apiClient: { get: mocks.get },
 }));
 
-import { listSessions } from "../api/sessionsApi";
+import { getSession, listSessions } from "../api/sessionsApi";
+import { sessionPath } from "../lib/sessionPath";
 
 describe("listSessions", () => {
 	beforeEach(() => {
@@ -44,5 +45,31 @@ describe("listSessions", () => {
 		expect(mocks.get).toHaveBeenCalledWith(
 			"/api/sessions?limit=200&project=aaa&project=m1%3Abbb",
 		);
+	});
+});
+
+describe("getSession", () => {
+	beforeEach(() => {
+		mocks.get.mockReset();
+		mocks.get.mockResolvedValue({ session: {}, earlier: null, later: null });
+	});
+
+	it("asks for one session by machine and session id", async () => {
+		await getSession("m1", "s1");
+		expect(mocks.get).toHaveBeenCalledWith("/api/sessions/m1/s1");
+	});
+
+	// A session id is whatever the harness minted. Encoding keeps a "/" or "?"
+	// in one from reaching a different route.
+	it("encodes each segment", async () => {
+		await getSession("m/1", "s?1");
+		expect(mocks.get).toHaveBeenCalledWith("/api/sessions/m%2F1/s%3F1");
+	});
+});
+
+describe("sessionPath", () => {
+	it("builds the page's route, encoding each segment", () => {
+		expect(sessionPath("m1", "s1")).toBe("/sessions/m1/s1");
+		expect(sessionPath("m/1", "s 1")).toBe("/sessions/m%2F1/s%201");
 	});
 });

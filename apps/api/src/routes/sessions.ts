@@ -5,6 +5,7 @@ import type {
 	SessionSummaryInput,
 } from "../db/session-summaries.js";
 import {
+	getSessionSummary,
 	listSessionSummaries,
 	MAX_PROJECT_FILTERS,
 	putSessionSummaries,
@@ -274,4 +275,29 @@ export async function handleGetSessions(
 		}
 		throw error;
 	}
+}
+
+/**
+ * GET /api/sessions/:machine_id/:session_id
+ *
+ * One session and its neighbors, for the session's own page. Browser-
+ * authenticated, like the list. Someone else's session is the same 404 as one
+ * that doesn't exist, so this never confirms that another account has it.
+ */
+export async function handleGetSession(
+	_request: Request,
+	env: WorkerEnv,
+	params: RouteParams,
+	principal: Principal | null,
+): Promise<Response> {
+	// Non-null for the reason given in handleGetSessions.
+	const { userId } = principal as Principal;
+	const detail = await getSessionSummary(
+		env.DB,
+		userId,
+		params.machine_id,
+		params.session_id,
+	);
+	if (!detail) throw new ApiError(404, "not_found", "No such session");
+	return Response.json(detail);
 }

@@ -372,6 +372,18 @@ describe("/sessions with a session logged", () => {
 		expect(await screen.findByText(/work laptop/i)).toBeDefined();
 	});
 
+	it("links each row's time to the session's page", async () => {
+		mocks.listSessions.mockResolvedValue(ONE_SESSION);
+		mocks.listMachines.mockResolvedValue(ONE_MACHINE);
+		renderAppAt("/sessions");
+
+		const [row] = await screen.findAllByTestId("session-row");
+		const links = row.querySelectorAll("a");
+		// One link, so the row's other text isn't swallowed into a link name.
+		expect(links).toHaveLength(1);
+		expect(links[0].getAttribute("href")).toBe("/sessions/m1/s1");
+	});
+
 	// A session outlives the machine that reported it - revoke or delete the
 	// token and the history it already sent stays. The row still has to say
 	// something, and echoing a raw token id would be worse than admitting the

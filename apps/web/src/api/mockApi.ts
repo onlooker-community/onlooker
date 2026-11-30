@@ -1108,6 +1108,17 @@ export async function mockDataApi(
 		return json({ events: [], cursor: null, has_more: false });
 	}
 
+	// GET /api/sessions/:machine_id/:session_id. The store below holds no
+	// sessions, for the reason given on the list, so every id is unknown: the
+	// same 404 apps/api gives an id it hasn't seen, or someone else's.
+	if (
+		/^\/api\/sessions\/[^/]+\/[^/]+$/.test(poolPath) &&
+		(options.method ?? "GET") === "GET"
+	) {
+		requireAuth(options);
+		throw new AuthApiError(404, "not_found", "No such session");
+	}
+
 	// GET /api/sessions is the browser's read of what POST /machine/sessions
 	// has written - a machine-authenticated push this mock does not implement
 	// (sync runs against a real apps/api or not at all, never the browser

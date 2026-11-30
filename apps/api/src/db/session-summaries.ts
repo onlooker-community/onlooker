@@ -293,6 +293,64 @@ export function projectFilterClause(
 	};
 }
 
+const SESSION_COLUMNS = `machine_id, session_id, started_at, ended_at, event_count,
+	counts_by_prefix, counts_by_type, counts_by_project, plugins,
+	prompts, compactions, subordinate`;
+
+/** A session_summaries row as D1 returns it, JSON columns still TEXT. */
+interface StoredSessionRow {
+	machine_id: string;
+	session_id: string;
+	started_at: string;
+	ended_at: string | null;
+	event_count: number;
+	counts_by_prefix: string;
+	counts_by_type: string | null;
+	counts_by_project: string | null;
+	plugins: string;
+	prompts: number;
+	compactions: number;
+	subordinate?: number | null;
+}
+
+/**
+ * The one mapping from a stored row to what the browser reads. Both readers
+ * call it - the list and the single-session read - so a session can't read
+ * one way on its page and another in the list.
+ */
+function toSessionSummaryRow(r: StoredSessionRow): SessionSummaryRow {
+	return {
+		machine_id: r.machine_id,
+		session_id: r.session_id,
+		started_at: r.started_at,
+		ended_at: r.ended_at,
+		event_count: r.event_count,
+		counts_by_prefix: JSON.parse(r.counts_by_prefix) as Record<string, number>,
+		// `?? "{}"` for the reason given on counts_by_project, with migration
+		// 0016 in place of 0014.
+		counts_by_type: JSON.parse(r.counts_by_type ?? "{}") as Record<
+			string,
+			number
+		>,
+		// Typed `string | null` and defaulted here even though the column is
+		// NOT NULL DEFAULT '{}'. The default covers rows inserted without the
+		// column, but a D1 instance that has not yet run migration 0014 returns
+		// the field as absent/null for every row, and `JSON.parse(null)` yields
+		// null rather than throwing - which would put a null into a field the
+		// browser's type says is an object. One `?? "{}"` closes both.
+		counts_by_project: JSON.parse(r.counts_by_project ?? "{}") as Record<
+			string,
+			ProjectCount
+		>,
+		plugins: JSON.parse(r.plugins) as string[],
+		prompts: r.prompts,
+		compactions: r.compactions,
+		// `== null` is for NULL rows: every row written before the column
+		// existed, and every session whose start the CLI did not read.
+		subordinate: r.subordinate == null ? null : r.subordinate === 1,
+	};
+}
+
 /**
  * One page of a user's session summaries, newest first.
  *
@@ -339,62 +397,20 @@ export async function listSessionSummaries(
 
 	const { results } = await db
 		.prepare(
-			`SELECT machine_id, session_id, started_at, ended_at, event_count,
-			        counts_by_prefix, counts_by_type, counts_by_project, plugins,
-			        prompts, compactions, subordinate
+			`SELECT ${SESSION_COLUMNS}
 			 FROM session_summaries
 			 WHERE ${where}
 			 ORDER BY started_at DESC, machine_id DESC, session_id DESC
 			 LIMIT ?`,
 		)
 		.bind(...binds)
-		.all<{
-			machine_id: string;
-			session_id: string;
-			started_at: string;
-			ended_at: string | null;
-			event_count: number;
-			counts_by_prefix: string;
-			counts_by_type: string | null;
-			counts_by_project: string | null;
-			plugins: string;
-			prompts: number;
-			compactions: number;
-			subordinate?: number | null;
-		}>();
+		.all<StoredSessionRow>();
 
 	const rows = results ?? [];
 	const hasMore = rows.length > limit;
-	const sessions = (hasMore ? rows.slice(0, limit) : rows).map((r) => ({
-		machine_id: r.machine_id,
-		session_id: r.session_id,
-		started_at: r.started_at,
-		ended_at: r.ended_at,
-		event_count: r.event_count,
-		counts_by_prefix: JSON.parse(r.counts_by_prefix) as Record<string, number>,
-		// `?? "{}"` for the reason given on counts_by_project, with migration
-		// 0016 in place of 0014.
-		counts_by_type: JSON.parse(r.counts_by_type ?? "{}") as Record<
-			string,
-			number
-		>,
-		// Typed `string | null` and defaulted here even though the column is
-		// NOT NULL DEFAULT '{}'. The default covers rows inserted without the
-		// column, but a D1 instance that has not yet run migration 0014 returns
-		// the field as absent/null for every row, and `JSON.parse(null)` yields
-		// null rather than throwing - which would put a null into a field the
-		// browser's type says is an object. One `?? "{}"` closes both.
-		counts_by_project: JSON.parse(r.counts_by_project ?? "{}") as Record<
-			string,
-			ProjectCount
-		>,
-		plugins: JSON.parse(r.plugins) as string[],
-		prompts: r.prompts,
-		compactions: r.compactions,
-		// `== null` is for NULL rows: every row written before the column
-		// existed, and every session whose start the CLI did not read.
-		subordinate: r.subordinate == null ? null : r.subordinate === 1,
-	}));
+	const sessions = (hasMore ? rows.slice(0, limit) : rows).map(
+		toSessionSummaryRow,
+	);
 
 	const last = sessions.at(-1);
 	const cursor =
@@ -413,6 +429,74 @@ export async function listSessionSummaries(
 	}
 
 	return { sessions, cursor, hasMore };
+}
+
+/** Enough of a session to link to it and say when it ran. */
+export interface SessionRef {
+	machine_id: string;
+	session_id: string;
+	started_at: string;
+	ended_at: string | null;
+}
+
+export interface SessionDetail {
+	session: SessionSummaryRow;
+	/** The session just before this one in the list's order, or null. */
+	earlier: SessionRef | null;
+	/** The session just after it, or null. */
+	later: SessionRef | null;
+}
+
+/**
+ * One of a user's sessions and its neighbors, or null when the user has no
+ * such session. Another user's session is null too, so a caller can't tell it
+ * from one that doesn't exist.
+ *
+ * The neighbors walk the list's own order, (started_at, machine_id,
+ * session_id), over every session the list shows, spawned ones included - so
+ * Earlier and Later step through exactly the rows SessionsPage draws. Both
+ * read session_summaries_user_started_idx, as the list does.
+ */
+export async function getSessionSummary(
+	db: D1Database,
+	userId: string,
+	machineId: string,
+	sessionId: string,
+): Promise<SessionDetail | null> {
+	const row = await db
+		.prepare(
+			`SELECT ${SESSION_COLUMNS}
+			 FROM session_summaries
+			 WHERE user_id = ? AND machine_id = ? AND session_id = ?`,
+		)
+		.bind(userId, machineId, sessionId)
+		.first<StoredSessionRow>();
+	if (!row) return null;
+
+	const neighbor = (side: "earlier" | "later") => {
+		const [op, dir] = side === "earlier" ? ["<", "DESC"] : [">", "ASC"];
+		return db
+			.prepare(
+				`SELECT machine_id, session_id, started_at, ended_at
+				 FROM session_summaries
+				 WHERE user_id = ?
+				   AND (started_at, machine_id, session_id) ${op} (?, ?, ?)
+				 ORDER BY started_at ${dir}, machine_id ${dir}, session_id ${dir}
+				 LIMIT 1`,
+			)
+			.bind(userId, row.started_at, row.machine_id, row.session_id)
+			.first<SessionRef>();
+	};
+
+	const [earlier, later] = await Promise.all([
+		neighbor("earlier"),
+		neighbor("later"),
+	]);
+	return {
+		session: toSessionSummaryRow(row),
+		earlier: earlier ?? null,
+		later: later ?? null,
+	};
 }
 
 /**

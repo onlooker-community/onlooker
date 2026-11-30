@@ -349,6 +349,167 @@ describe("GET /api/sessions", () => {
 	});
 });
 
+interface WireRef {
+	machine_id: string;
+	session_id: string;
+	started_at: string;
+	ended_at: string | null;
+}
+
+interface WireDetail {
+	session: WireSummary;
+	earlier: WireRef | null;
+	later: WireRef | null;
+}
+
+function detailPath(machineId: string, sessionId: string): string {
+	return `/api/sessions/${encodeURIComponent(machineId)}/${encodeURIComponent(sessionId)}`;
+}
+
+describe("GET /api/sessions/:machine_id/:session_id", () => {
+	async function seedThree() {
+		const access = await signup("detail@example.com");
+		const machine = await mint(access, "laptop");
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [
+				summary({ session_id: "s1", started_at: "2026-09-10T00:00:00.000Z" }),
+				summary({ session_id: "s2", started_at: "2026-09-12T00:00:00.000Z" }),
+				summary({ session_id: "s3", started_at: "2026-09-14T00:00:00.000Z" }),
+			],
+		});
+		return { access, machine };
+	}
+
+	it("returns the session with the sessions on either side", async () => {
+		const { access, machine } = await seedThree();
+
+		const response = await get(access, detailPath(machine.id, "s2"));
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as WireDetail;
+		expect(body.session.session_id).toBe("s2");
+		expect(body.earlier).toEqual({
+			machine_id: machine.id,
+			session_id: "s1",
+			started_at: "2026-09-10T00:00:00.000Z",
+			ended_at: "2026-09-17T14:00:00.000Z",
+		});
+		expect(body.later?.session_id).toBe("s3");
+	});
+
+	it("has no earlier session for the first, and no later one for the last", async () => {
+		const { access, machine } = await seedThree();
+
+		const first = (await (
+			await get(access, detailPath(machine.id, "s1"))
+		).json()) as WireDetail;
+		expect(first.earlier).toBeNull();
+		expect(first.later?.session_id).toBe("s2");
+
+		const last = (await (
+			await get(access, detailPath(machine.id, "s3"))
+		).json()) as WireDetail;
+		expect(last.later).toBeNull();
+		expect(last.earlier?.session_id).toBe("s2");
+	});
+
+	// Two machines can start a session at the same instant. The list breaks
+	// that tie by machine_id, then session_id, and the neighbors must agree
+	// with it or Earlier / Later would skip or repeat a row the list shows.
+	it("breaks a same-instant tie the way the list does", async () => {
+		const access = await signup("tie@example.com");
+		const a = await mint(access, "laptop");
+		const b = await mint(access, "desktop");
+		const at = "2026-09-12T00:00:00.000Z";
+		await post(a.token, {
+			schema_version: 1,
+			sessions: [summary({ session_id: "same", started_at: at })],
+		});
+		await post(b.token, {
+			schema_version: 1,
+			sessions: [summary({ session_id: "same", started_at: at })],
+		});
+
+		const list = (await (await get(access)).json()) as {
+			sessions: WireSummary[];
+		};
+		// Newest first, so the list's second row is the earlier of the two.
+		const [newer, older] = list.sessions;
+
+		const fromNewer = (await (
+			await get(access, detailPath(newer.machine_id, newer.session_id))
+		).json()) as WireDetail;
+		expect(fromNewer.earlier?.machine_id).toBe(older.machine_id);
+		expect(fromNewer.later).toBeNull();
+
+		const fromOlder = (await (
+			await get(access, detailPath(older.machine_id, older.session_id))
+		).json()) as WireDetail;
+		expect(fromOlder.later?.machine_id).toBe(newer.machine_id);
+		expect(fromOlder.earlier).toBeNull();
+	});
+
+	it("answers 404 for another user's session, and never lists theirs as a neighbor", async () => {
+		const { access, machine } = await seedThree();
+		const other = await signup("other@example.com");
+		const otherMachine = await mint(other, "laptop");
+		await post(otherMachine.token, {
+			schema_version: 1,
+			sessions: [
+				summary({
+					session_id: "between",
+					started_at: "2026-09-11T00:00:00.000Z",
+				}),
+			],
+		});
+
+		const theirs = await get(access, detailPath(otherMachine.id, "between"));
+		expect(theirs.status).toBe(404);
+		expect(await theirs.json()).toMatchObject({
+			error: { code: "not_found" },
+		});
+
+		const mine = (await (
+			await get(access, detailPath(machine.id, "s2"))
+		).json()) as WireDetail;
+		expect(mine.earlier?.session_id).toBe("s1");
+	});
+
+	it("answers 404 for an id it has never seen", async () => {
+		const { access, machine } = await seedThree();
+
+		const response = await get(access, detailPath(machine.id, "nope"));
+		expect(response.status).toBe(404);
+	});
+
+	// One mapping serves both readers, so a row reads the same on its page as
+	// in the list, defaults included: no counts_by_type or counts_by_project
+	// reads back as {}, and subordinate as null.
+	it("returns the same row the list returns", async () => {
+		const access = await signup("parity@example.com");
+		const machine = await mint(access, "laptop");
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ session_id: "old-cli" })],
+		});
+
+		const list = (await (await get(access)).json()) as {
+			sessions: WireSummary[];
+		};
+		const detail = (await (
+			await get(access, detailPath(machine.id, "old-cli"))
+		).json()) as WireDetail;
+		expect(detail.session).toEqual(list.sessions[0]);
+	});
+
+	it("refuses a machine token", async () => {
+		const { machine } = await seedThree();
+
+		const response = await get(machine.token, detailPath(machine.id, "s2"));
+		expect(response.status).toBe(401);
+	});
+});
+
 describe("GET /api/sessions?project=", () => {
 	const REMOTE = "aaaaaaaaaaaa";
 	const OTHER = "bbbbbbbbbbbb";

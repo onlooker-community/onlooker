@@ -19,6 +19,7 @@ import ProfilePage from "./pages/ProfilePage";
 import ProjectDetailPage from "./pages/ProjectDetailPage";
 import ProjectsPage from "./pages/ProjectsPage";
 import ResetPasswordPage from "./pages/ResetPasswordPage";
+import SessionDetailPage from "./pages/SessionDetailPage";
 import SessionsPage from "./pages/SessionsPage";
 import SettingsPage from "./pages/SettingsPage";
 import SignupPage from "./pages/SignupPage";
@@ -263,6 +264,14 @@ export default function App() {
 							element={
 								<Protected>
 									<SessionsPage />
+								</Protected>
+							}
+						/>
+						<Route
+							path="/sessions/:machineId/:sessionId"
+							element={
+								<Protected>
+									<SessionDetailPage />
 								</Protected>
 							}
 						/>

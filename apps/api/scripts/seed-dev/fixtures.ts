@@ -307,6 +307,8 @@ export interface SessionBody {
 	plugins: string[];
 	prompts: number;
 	compactions: number;
+	/** True when another session or a script started this one (ONL-221). */
+	subordinate?: boolean;
 }
 
 export interface SeedSession {
@@ -389,7 +391,7 @@ const PROFILES: Record<
 	},
 };
 
-/** [machine, days ago, hours back, minutes long (null: running), profile, projects] */
+/** [machine, days ago, hours back, minutes long (null: running), profile, projects, spawned?] */
 type SessionRow = [
 	string,
 	number,
@@ -397,6 +399,7 @@ type SessionRow = [
 	number | null,
 	keyof typeof PROFILES,
 	[string, "remote" | "root", number][],
+	spawned?: true,
 ];
 
 const P = PROJECTS;
@@ -430,7 +433,7 @@ const SESSION_ROWS: SessionRow[] = [
 		"foundNothing",
 		[[P.onlookerHttps, "remote", 210]],
 	],
-	["seed-desktop", 1, 9, 15, "skipped", [[P.unnamed, "remote", 27]]],
+	["seed-desktop", 1, 9, 15, "skipped", [[P.unnamed, "remote", 27]], true],
 	["seed-desktop", 2, 1, 10, "produced", [[P.onlookerHttps, "remote", 60]]],
 	["seed-desktop", 2, 3, 200, "produced", [[P.onlookerHttps, "remote", 800]]],
 	["seed-laptop", 2, 6, 45, "failedOnly", [[P.scratch, "root", 12]]],
@@ -477,7 +480,10 @@ function prefixesOf(types: Record<string, number>): Record<string, number> {
 
 export function sessions(now: Date): SeedSession[] {
 	return SESSION_ROWS.map(
-		([machine, days, hours, minutes, profileName, projects], index) => {
+		(
+			[machine, days, hours, minutes, profileName, projects, spawned],
+			index,
+		) => {
 			const profile = PROFILES[profileName];
 			const counts_by_prefix = profile.types
 				? prefixesOf(profile.types)
@@ -505,6 +511,7 @@ export function sessions(now: Date): SeedSession[] {
 				compactions: index % 4 === 0 ? 1 : 0,
 			};
 			if (profile.types) body.counts_by_type = profile.types;
+			if (spawned) body.subordinate = true;
 			return { machine, body };
 		},
 	);
