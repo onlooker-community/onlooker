@@ -82,5 +82,9 @@ export {
 	handlePutProjectLabel,
 } from "./project-labels";
 export { handleGetProjects } from "./projects";
-export { handleGetSessions, handlePostSessions } from "./sessions";
+export {
+	handleGetSession,
+	handleGetSessions,
+	handlePostSessions,
+} from "./sessions";
 export { handleClientError } from "./telemetry";

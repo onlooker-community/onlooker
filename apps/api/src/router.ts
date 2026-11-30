@@ -29,6 +29,7 @@ import {
 	handleGetProfile,
 	handleGetProjectLabels,
 	handleGetProjects,
+	handleGetSession,
 	handleGetSessions,
 	handleGetUserProfile,
 	handleListInvites,
@@ -419,6 +420,13 @@ export const ROUTES: Route[] = [
 		auth: "session",
 		cors: "app",
 		handler: handleGetSessions,
+	},
+	{
+		method: "GET",
+		path: "/api/sessions/:machine_id/:session_id",
+		auth: "session",
+		cors: "app",
+		handler: handleGetSession,
 	},
 
 	// =========================================================================
