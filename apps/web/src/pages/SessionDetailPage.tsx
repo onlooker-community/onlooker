@@ -86,7 +86,9 @@ function neighborLabel(ref: SessionRef): string {
 		minute: "2-digit",
 	});
 	const ms = durationMsOf(ref);
-	const length = ref.ended_at === null ? "running" : formatDurationMs(ms ?? -1);
+	// "Still running", as the session's own row on Sessions says it.
+	const length =
+		ref.ended_at === null ? "Still running" : formatDurationMs(ms ?? -1);
 	return length ? `${day}, ${time} · ${length}` : `${day}, ${time}`;
 }
 
@@ -127,8 +129,12 @@ export default function SessionDetailPage() {
 	const navigate = useNavigate();
 	const [read, setRead] = useState<Read>({ kind: "pending" });
 	// Both deliberately quiet on failure: a missing machine name or repository
-	// label costs the page a word, not the page.
-	const [machines, setMachines] = useState<Machine[] | null>(null);
+	// label costs the page a word, not the page. Pending and failed differ for
+	// machines: the header waits for a name, but says "one machine" for a
+	// failed read.
+	const [machines, setMachines] = useState<Machine[] | "pending" | "failed">(
+		"pending",
+	);
 	const [labels, setLabels] = useState<LabelMap>(new Map());
 
 	useEffect(() => {
@@ -160,7 +166,9 @@ export default function SessionDetailPage() {
 			.then(({ machines: loaded }) => {
 				if (active) setMachines(loaded);
 			})
-			.catch(() => {});
+			.catch(() => {
+				if (active) setMachines("failed");
+			});
 		listLabels()
 			.then((loaded) => {
 				if (active) setLabels(loaded);
@@ -198,8 +206,12 @@ export default function SessionDetailPage() {
 				<Detail
 					detail={read.detail}
 					machineName={
-						machines?.find((m) => m.id === read.detail.session.machine_id)
-							?.name ?? null
+						machines === "pending"
+							? null
+							: machines === "failed"
+								? "one machine"
+								: (machines.find((m) => m.id === read.detail.session.machine_id)
+										?.name ?? "one machine")
 					}
 					labels={labels}
 				/>
@@ -214,6 +226,7 @@ function Detail({
 	labels,
 }: {
 	detail: SessionDetail;
+	/** Null while the machines are still being read. */
 	machineName: string | null;
 	labels: LabelMap;
 }) {
@@ -260,7 +273,8 @@ function Detail({
 				data-testid="session-header"
 				style={{ ...MONO, margin: "0 0 var(--space-2)" }}
 			>
-				{`${headerWhen(session.started_at)} · ${machineName ?? "one machine"}`}
+				{headerWhen(session.started_at)}
+				{machineName === null ? null : ` · ${machineName}`}
 				{session.subordinate === true ? (
 					<span title="Started by another session or a script">
 						{" · Spawned"}
@@ -273,8 +287,10 @@ function Detail({
 				<LeadValue>{length || "an unknown time"}</LeadValue>
 				{" and took "}
 				<LeadValue>{plural(session.prompts, "prompt")}</LeadValue>
-				{"."}
-				{clauses.length > 0 ? " " : null}
+				{/* A failure clause starts with a plugin's lowercase name, so on its
+				    own it joins this sentence rather than starting the next. */}
+				{output === 0 && clauses.length > 0 ? ", and " : "."}
+				{output > 0 ? " " : null}
 				{clauses.length === 2 ? (
 					<>
 						{clauses[0]}
@@ -349,9 +365,13 @@ function Detail({
 								<Caption>
 									What each plugin did in this session, most active first.
 								</Caption>
-								{rows.map((row) => (
-									<PluginLine key={row.plugin} row={row} />
-								))}
+								{rows.length === 0 ? (
+									<p style={{ margin: 0, color: PALETTE.muted }}>
+										No plugin reported anything in this session.
+									</p>
+								) : (
+									rows.map((row) => <PluginLine key={row.plugin} row={row} />)
+								)}
 							</>
 						)}
 					</Panel>
