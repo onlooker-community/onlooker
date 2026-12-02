@@ -9,8 +9,9 @@ import { durationMsOf } from "./sessionRollup";
 
 /**
  * What a plugin did, said once. Output is the strongest statement, then a
- * skip, then a run that found nothing. `failed-only` is a plugin whose every
- * event was a failure, so the row says only that it failed.
+ * skip, then a run that found nothing. `failed-only` is a plugin with nothing
+ * to say but its failures, so the row says only that it failed. A plugin is
+ * `unclassified` only when it also failed nothing, as pluginActivity has it.
  */
 export type PluginState =
 	| "produced"
@@ -44,7 +45,7 @@ export function pluginRows(
 						? "skipped"
 						: t.lifecycle > 0
 							? "idle"
-							: t.unknown > 0
+							: t.unknown > 0 && t.failed === 0
 								? "unclassified"
 								: "failed-only";
 			return { plugin, state, output: t.output, failed: t.failed };
@@ -109,7 +110,7 @@ export interface RepoShare {
 /**
  * Each repository's share, largest first. The denominator is the events the
  * session attributed to a repository, not every event, so the shares add up
- * to 100. A root key hashes a local path, so it carries the session's machine
+ * to about 100 (rounding can leave 99 or 101). A root key hashes a local path, so it carries the session's machine
  * to find its project page, as projectPath expects.
  */
 export function repoShares(

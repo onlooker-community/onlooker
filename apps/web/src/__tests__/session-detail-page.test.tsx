@@ -142,6 +142,21 @@ describe("SessionDetailPage", () => {
 		expect(screen.queryByTestId("session-worth-a-look")).toBeNull();
 	});
 
+	it("joins a failure to the prompts when there was no output", async () => {
+		mocks.getSession.mockResolvedValue({
+			session: session({
+				counts_by_type: { "historian.embedder.failed": 2 },
+			}),
+			earlier: null,
+			later: null,
+		});
+		renderAt();
+		const lead = await screen.findByTestId("session-headline");
+		expect(lead.textContent).toBe(
+			"This session ran 38m and took 6 prompts, and historian failed twice.",
+		);
+	});
+
 	it("counts plugins when more than one failed", async () => {
 		mocks.getSession.mockResolvedValue({
 			session: session({
@@ -182,6 +197,19 @@ describe("SessionDetailPage", () => {
 		);
 	});
 
+	it("says when no plugin reported anything", async () => {
+		mocks.getSession.mockResolvedValue({
+			session: session({ counts_by_type: { "tool.file.read": 9 } }),
+			earlier: null,
+			later: null,
+		});
+		renderAt();
+		const plugins = await screen.findByTestId("session-plugins");
+		expect(plugins.textContent).toContain(
+			"No plugin reported anything in this session.",
+		);
+	});
+
 	it("draws events by kind", async () => {
 		renderAt();
 		const kinds = await screen.findByTestId("session-kinds");
@@ -219,6 +247,17 @@ describe("SessionDetailPage", () => {
 		expect(screen.queryByTestId("session-later")).toBeNull();
 	});
 
+	it("says a running neighbor is still running, as its row does", async () => {
+		mocks.getSession.mockResolvedValue({
+			session: session(),
+			earlier: null,
+			later: { ...EARLIER, session_id: "s2", ended_at: null },
+		});
+		renderAt();
+		const later = await screen.findByTestId("session-later");
+		expect(later.textContent).toContain("Still running");
+	});
+
 	it("says a session it can't find isn't in the feed", async () => {
 		mocks.getSession.mockRejectedValue(
 			new AuthApiError(404, "not_found", "No such session"),
@@ -241,5 +280,13 @@ describe("SessionDetailPage", () => {
 		renderAt();
 		const header = await screen.findByTestId("session-header");
 		expect(header.textContent).toContain("one machine");
+	});
+
+	it("leaves the machine out of the header while it is still being read", async () => {
+		mocks.listMachines.mockReturnValue(new Promise(() => {}));
+		renderAt();
+		const header = await screen.findByTestId("session-header");
+		expect(header.textContent).not.toContain("one machine");
+		expect(header.textContent).not.toMatch(/· $/);
 	});
 });

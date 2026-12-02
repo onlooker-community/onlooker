@@ -40,6 +40,17 @@ describe("pluginRows", () => {
 			{ plugin: "futureplugin", state: "unclassified", output: 0, failed: 0 },
 		]);
 	});
+
+	it("says only that a plugin failed when the rest of it is unknown, as the row does", () => {
+		expect(
+			pluginRows({
+				"historian.embedder.failed": 1,
+				"historian.someday.happened": 2,
+			}),
+		).toEqual([
+			{ plugin: "historian", state: "failed-only", output: 0, failed: 1 },
+		]);
+	});
 });
 
 describe("failuresOf", () => {
