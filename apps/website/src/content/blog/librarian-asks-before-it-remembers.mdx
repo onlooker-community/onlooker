@@ -1,0 +1,92 @@
+---
+title: "Why librarian asks before it remembers"
+description: "Librarian proposes memories and a person confirms each one. Across 326 proposals, the classifier's confidence couldn't tell the keepers from the rest, and when I let a model decide which lessons should travel, six of the seven it approved were vetoed."
+published: 2026-12-03
+tags: ["architecture", "plugins", "measurements"]
+draft: true
+---
+
+import Term from "../../components/Term.astro";
+
+Claude Code loads a project's memory into every session that starts there. Librarian reads what each session decided and what it ran into, and drafts memories from it: a fact about the project, or a correction you gave that should stick. It doesn't write them. It proposes each one, and a person accepts or rejects it with `/librarian review`.
+
+I wrote librarian, and I made that choice in June, before there was any data. This post is about what the data said once it arrived, and about the one place I tried letting a model decide anyway.
+
+## A wrong memory costs more than a missing one
+
+Memory goes into the context of every future session in the project, and the model follows it. So the two ways librarian can be wrong don't cost the same.
+
+A memory librarian misses costs almost nothing. The next scan may propose it again, or you can write it yourself. A wrong memory keeps working. It may contradict one you wrote by hand, or apply in a context where it misleads, and nothing in the session says where it came from. You notice when behavior goes slightly off over several sessions, and by then it's hard to trace.
+
+Librarian's first decision record, ADR-001, weighed four designs against that asymmetry:
+
+- **Write anything the classifier scores above a threshold** (0.85 was the example), and queue the rest. Rejected, because a threshold that's right on the first install is a bet, and calibration drifts as models change.
+- **Write to a shadow directory** and let the person move entries into the real store. Rejected, because the model never sees the shadow store, so nothing reminds the person to check it.
+- **Ask at SessionEnd**, while the session is fresh. Rejected, because that's exactly when the person wants to stop working.
+- **Queue every proposal** and point at the queue when the next session starts. Adopted.
+
+Auto-promotion stayed in as an opt-in. With `auto_promote: true`, a proposal scored 0.85 or higher is written straight to memory. The idea was that a person would turn it on once the proposals had earned their trust. ADR-001 even named the signal: after 30 days, at least 70% of proposals accepted.
+
+## What 326 proposals said
+
+Measured on 2026-12-02, across 27 projects and the proposals created between 2026-09-19 and 2026-12-02:
+
+- 326 proposals
+- 85 accepted, all by hand
+- 189 rejected
+- 52 still pending
+
+Of the 274 that were decided, 31% were accepted, less than half of ADR-001's 70%.
+
+The more useful number is what auto-promotion would have done. 218 of the decided proposals scored 0.85 or higher, so with `auto_promote` on, all 218 would have been written to memory without a review. I later rejected 148 of them, 68%.
+
+A higher threshold wouldn't have helped, because the score barely moves with the outcome:
+
+| Classifier confidence | Decided | Rejected |
+|---|---|---|
+| 0.95 and up | 52 | 65% |
+| 0.90 to 0.94 | 84 | 67% |
+| 0.85 to 0.89 | 82 | 71% |
+| Below 0.85 | 56 | 73% |
+
+A proposal scored 0.95 or higher was about as likely to be rejected as one just over the threshold, or one below it. The classifier is useful for ranking what to show, but the score doesn't say which proposals are right.
+
+These numbers have a limit. I made every review decision, on my own projects, so a 31% accept rate measures my standards and isn't a benchmark. It does settle the question ADR-001 left open: the opt-in never earned its way on.
+
+## Lessons: I tried letting a model decide
+
+Memory stays on your machine. A <Term id="lesson">lesson</Term> can leave it. A lesson is a claim learned in one project, written so it can be shared with your org or published, along with the versions of the tools it holds for. Librarian drafts <Term id="lesson-candidate">candidates</Term> the same way it drafts memories, and before anything is shared a <Term id="jury">jury</Term> of model judges scores it.
+
+The hard part of a lesson is its scope. "This fails on Node 18" is a lesson about Node 18. For a while, a candidate could reach the jury unscoped only if someone argued that it held regardless of version, and only a person was allowed to make that argument.
+
+In September, ADR-004 reversed that. The reasoning came from the record so far. Two candidates had reached a jury, both confirmed by me, and the jury rejected both: one claimed more than its versions supported, and one claimed something its own evidence didn't show. I had confirmed them. The jury caught them. So, the ADR concluded, I had supplied ceremony and the jury had supplied the safety.
+
+Meanwhile every step that cost anything waited on me. ADR-004 let a model write the version-independence argument and sent the candidate to the jury unattended. To stand in for me, it added two safeguards: a stricter rubric, chosen because a model made the assertion, and a 72-hour hold during which a person could veto an approved lesson before it went anywhere. The path was off by default, and I turned it on in one repository.
+
+It was a reasonable argument, built on two cases.
+
+## What the store showed
+
+ADR-005 took the measurement on 2026-11-26, across 11 projects. About 216 candidates had gone through the pipeline. I had passed or declined 102, 53 were still pending, and the jury had rejected 45 and approved 12. Seven of those approvals came through the model-argued path, and I later vetoed six of the seven by hand. The pipeline had produced 6 lessons that stand.
+
+The vetoed lessons weren't false. "Historian reports both query lengths" and "batch emit-batch at SessionStart" are true and useful in the project they came from. Each one had been given a universal justification to clear the version-independence bar, and each justification defended a nearby principle instead of the claim. The jury, reading a good argument, passed it.
+
+I tried to catch that with a second model call that checked whether the justification supported the claim. I ran it three times over the same 11 lessons. It flagged 6, then 5, then 3 of the 6 vetoed lessons, and it also flagged 5, then 3, then 4 of the 5 approved ones, which should have been zero. Every wording strict enough to catch the bad justifications caught good ones too, because almost any honest argument that a lesson holds regardless of version rests on a rule that also covers other claims. One lesson's result flipped between runs with nothing changed.
+
+Changing who made the argument wouldn't have helped. The question had no reliable answer, from a model or from a person, so librarian stopped asking it.
+
+## Evidence instead of argument
+
+ADR-005 replaced the argument with an observation. When librarian drafts a lesson, it now reads the versions of every tool the lesson names from the project, at the commit the session ran on: lockfiles, `package.json`, `mise.toml`. A fixed rule turns each observed version into a range, with no model call. A lesson that names no tool says so. A tool librarian can't version is listed, and the lesson stays local until a person supplies the version.
+
+Then a lesson gets into the shared pool in one of two ways. A person nominates it in `/librarian lessons`, with nothing to justify. Or, in a step that isn't built yet, the same lesson recurs on its own in a second project, and goes to the unattended jury, still behind the veto hold. In neither way does a model assert anything about versions. A lesson that's true but only true here can now become a project memory instead, which goes back through ADR-001's review.
+
+The last piece shipped on 2026-12-01 in librarian 0.34.0 ([ecosystem #641](https://github.com/onlooker-community/ecosystem/pull/641)). It removed the path that let a model argue version independence, and the one that confirmed lessons with no person and no recurrence. Lessons that already carried a model's argument still load and sync. Librarian just won't make a new one.
+
+## What I'd tell someone designing agent memory
+
+A wrong entry in a store that's injected into every session costs far more than a missing one, so the default should be the cheap mistake. Propose, and let a person write.
+
+Don't treat the classifier's confidence as the thing that makes auto-writing safe. Librarian's classifier ranked proposals well enough to order a review queue, and told me almost nothing about which ones to keep. If you plan to turn auto-writing on once confidence is high enough, measure whether confidence separates accepted from rejected first. Mine didn't.
+
+And be careful what you conclude from a small record. ADR-004 took me out of the loop on the strength of two cases and built real safeguards to replace me. It took 216 candidates to show that the question I had been answering had no reliable answer. The fix was to stop needing the argument.
