@@ -32,16 +32,20 @@ export type TSource = z.infer<typeof ZSource>;
  * require .refine(), which z.toJSONSchema silently drops, so the rule would
  * hold server-side and be invisible in the published artifact. Cross-field
  * rules belong in ingest logic where both sides can see the same error.
+ *
+ * judges is 0 for a private lesson, which runs no jury. That only a private
+ * lesson may is the same kind of cross-field rule, so it lives at ingest too.
  */
 export const ZConsensus = z
 	.strictObject({
-		judges: z.number().int().min(1),
+		judges: z.number().int().min(0),
 		agreed: z.number().int().min(0),
 		decided_at: z.iso.datetime(),
 	})
 	.describe(
 		"The tribunal's verdict. agreed <= judges is enforced at ingest, " +
-			"not by this schema.",
+			"not by this schema. judges is 0 when no jury ran, which only a " +
+			"private lesson may do; that is also enforced at ingest.",
 	);
 export type TConsensus = z.infer<typeof ZConsensus>;
 

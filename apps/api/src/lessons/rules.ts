@@ -82,8 +82,20 @@ export function checkCrossFieldRules(lesson: TLesson): RuleViolation[] {
 		});
 	}
 
-	// The public tier's admission bar, and the only rule here that reads
-	// `visibility`.
+	// Delegated from ZConsensus in lesson.ts. A private lesson runs no jury,
+	// because only its author reads it. A lesson anyone else reads has to have
+	// been judged, and `public_needs_unanimity` below can't catch this: 0 of 0
+	// agreed is not a split.
+	if (lesson.consensus.judges === 0 && lesson.visibility !== "private") {
+		violations.push({
+			rule: "shared_needs_a_jury",
+			message:
+				`only a private lesson may skip the jury, and this ${lesson.visibility}` +
+				" lesson had no judges. Push it as private, or run the jury",
+		});
+	}
+
+	// The public tier's admission bar.
 	//
 	// A split jury is unremarkable for a lesson only its author reads: they
 	// know what they trust. A public lesson reaches anonymous readers who

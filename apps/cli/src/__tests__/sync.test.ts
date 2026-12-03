@@ -327,6 +327,35 @@ describe("sync", () => {
 		);
 	});
 
+	// A private lesson runs no jury, so librarian approves it with 0 judges.
+	// It still syncs: the pool is how it reaches this person's other machines.
+	it("pushes a private lesson no jury judged, rather than skipping it", async () => {
+		const env = linked();
+		const dir = join(
+			env.ONLOOKER_DIR as string,
+			"librarian",
+			"4c1de90ab372",
+			"lessons",
+			"approved",
+		);
+		mkdirSync(dir, { recursive: true });
+		const lesson = JSON.parse(readFileSync(FIXTURE_PATH, "utf8"));
+		require("node:fs").writeFileSync(
+			join(dir, "unjudged.json"),
+			JSON.stringify({
+				...lesson,
+				visibility: "private",
+				consensus: { ...lesson.consensus, judges: 0, agreed: 0 },
+			}),
+		);
+		const fetchImpl = accepts();
+		const message = await sync({ env, fetchImpl });
+		expect(message).not.toMatch(/could not be read/);
+		expect(JSON.parse(lessonPushes(fetchImpl)[0][1].body).lessons).toHaveLength(
+			1,
+		);
+	});
+
 	it("pushes what it finds", async () => {
 		const env = linked();
 		withLessons(env, 2);
