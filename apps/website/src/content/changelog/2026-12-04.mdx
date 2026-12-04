@@ -38,7 +38,7 @@ plugins:
     version: "1.11.0"
   - name: warden
     version: "0.8.6"
-draft: true
+draft: false
 ---
 
 ## Plugins
@@ -48,12 +48,18 @@ draft: true
 - **Fix a lesson's scope when it's wrong.** You can drop a stack entry the lesson doesn't actually depend on when you nominate it. The jury also no longer marks a lesson down because its range is narrower than the claim could hold, which is expected when the range comes from one observed version. The `/librarian lessons judge` walk now gives judges the same prompt the unattended jury uses, so both score the same question.
 - **A model no longer decides that a lesson should leave its project.** Librarian's unattended pass used to confirm some lessons by itself, and could let a model argue that a lesson's versions don't matter. Both paths are gone. A lesson becomes shareable only when you nominate it. The unattended pass now only sends lessons to the jury. Librarian also refuses to confirm a lesson as "version independent". Lessons you already have that say so still load and sync.
 
-{/* onlooker.dev, Reliability: add anything that merges before Friday. Delete any heading that stays empty. */}
+## onlooker.dev
+
+- **New post:** ["Why librarian asks before it remembers"](/blog/librarian-asks-before-it-remembers/), on why librarian proposes memories instead of writing them, what 326 proposals showed about trusting the classifier's confidence, and the one place we let a model decide.
 
 ## Hosted feed
 
 - **Every session has a page of its own.** Click a session's time on the Sessions page to open it. The page opens with one sentence on what the session did: how long it ran, how many prompts it took, what the plugins produced and which ones failed. Below that, it shows each plugin's activity, the session's events by kind, and the repositories it touched, each linked to its project page. Earlier and Later links step through your sessions in the same order as the list. A session another session or a script started is marked "Spawned".
 
+## Reliability
+
+- **`onlooker sync` no longer fails on a private lesson.** Librarian approves a private lesson without a jury, and the CLI refused it as unreadable, so sync reported a failure and the lesson never reached your other machines. CLI 2.18.1 accepts it. The pool still requires a jury for any lesson shared with your org or published.
+
 ## Behind the scenes
 
-The lesson format now accepts a person as the source of a version observation, so a version you add when you nominate a lesson is recorded as yours rather than as something librarian found. The CLI shipped that in 2.18.0. We also added a spawned session to the local dev seed, so every state of the new session page can be checked on a dev stack.
+The lesson format now accepts a person as the source of a version observation, so a version you add when you nominate a lesson is recorded as yours rather than as something librarian found. The CLI shipped that in 2.18.0. We also added a spawned session to the local dev seed, so every state of the new session page can be checked on a dev stack. In our own repository, we turned off unattended lesson judging (`lesson_auto`) after reviewing it: of the seven lessons it approved on a model's argument, six were vetoed by hand. Librarian 0.34.0 had already removed that path for everyone.
