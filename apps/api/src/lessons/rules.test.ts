@@ -333,6 +333,40 @@ describe("a public lesson needs a unanimous jury", () => {
 	});
 });
 
+describe("only a private lesson may skip the jury", () => {
+	const unjudged = {
+		judges: 0,
+		agreed: 0,
+		decided_at: "2026-08-22T00:00:00.000Z",
+	};
+
+	it("accepts a private lesson no jury judged", () => {
+		expect(
+			checkCrossFieldRules(
+				validLesson({ visibility: "private", consensus: unjudged }),
+			),
+		).toEqual([]);
+	});
+
+	it("rejects an org lesson no jury judged", () => {
+		expect(
+			checkCrossFieldRules(
+				validLesson({ visibility: "org", consensus: unjudged }),
+			).map((v) => v.rule),
+		).toEqual(["shared_needs_a_jury"]);
+	});
+
+	// 0 of 0 agreed is not a split, so public_needs_unanimity alone would let
+	// this through.
+	it("rejects a public lesson no jury judged", () => {
+		expect(
+			checkCrossFieldRules(
+				validLesson({ visibility: "public", consensus: unjudged }),
+			).map((v) => v.rule),
+		).toEqual(["shared_needs_a_jury"]);
+	});
+});
+
 // Rules delegated from ZEvidence in evidence.ts.
 describe("observed versions", () => {
 	const ev = (extra: object) =>

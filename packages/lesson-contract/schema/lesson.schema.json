@@ -284,7 +284,7 @@
       "properties": {
         "judges": {
           "type": "integer",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 9007199254740991
         },
         "agreed": {
@@ -304,7 +304,7 @@
         "decided_at"
       ],
       "additionalProperties": false,
-      "description": "The tribunal's verdict. agreed <= judges is enforced at ingest, not by this schema."
+      "description": "The tribunal's verdict. agreed <= judges is enforced at ingest, not by this schema. judges is 0 when no jury ran, which only a private lesson may do; that is also enforced at ingest."
     },
     "status": {
       "type": "string",

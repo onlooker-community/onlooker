@@ -694,7 +694,10 @@ export default function LessonDetail() {
 				<Panel title="Why it was trusted" icon="Trophy" open>
 					<Field label="Consensus">
 						<p style={{ margin: 0 }}>
-							{consensus.agreed} of {consensus.judges} judges agreed on{" "}
+							{/* A private lesson runs no jury, and only a private one may. */}
+							{consensus.judges === 0
+								? "Kept private, so no jury judged it. Approved on "
+								: `${consensus.agreed} of ${consensus.judges} judges agreed on `}
 							<When iso={consensus.decided_at} />
 						</p>
 					</Field>

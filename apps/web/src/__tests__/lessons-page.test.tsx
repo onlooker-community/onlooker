@@ -401,6 +401,25 @@ describe("the detail pane", () => {
 		expect(screen.getByText(VITE.evidence.resolution)).toBeDefined();
 	});
 
+	it("says a private lesson had no jury rather than 0 of 0 agreed", async () => {
+		const UNJUDGED = {
+			...VITE,
+			id: "01KZ45MKAM734ZS7JK24D2DK0Z",
+			claim: "Keep the dev database seeded before e2e runs",
+			consensus: {
+				judges: 0,
+				agreed: 0,
+				decided_at: VITE.consensus.decided_at,
+			},
+		};
+		withPool([UNJUDGED]);
+		await at(`/lessons/${UNJUDGED.id}`);
+		await screen.findByRole("heading", { name: UNJUDGED.claim });
+		const pane = within(detailPane());
+		expect(pane.getByText(/no jury/i)).toBeDefined();
+		expect(pane.queryByText(/0 of 0/)).toBeNull();
+	});
+
 	it("renders a no_stack lesson with its topics and no Stack row", async () => {
 		const NO_STACK = {
 			...VITE,

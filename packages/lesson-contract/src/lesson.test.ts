@@ -56,6 +56,31 @@ describe("ZLesson", () => {
 		).toBe(true);
 	});
 
+	// A private lesson runs no jury, so librarian records 0 judges. Which
+	// tiers may do that is a cross-field rule, enforced at ingest.
+	it("accepts a lesson no jury judged", () => {
+		expect(
+			ZLesson.safeParse({
+				...valid,
+				visibility: "private",
+				consensus: { judges: 0, agreed: 0, decided_at: "2026-08-06T12:00:00Z" },
+			}).success,
+		).toBe(true);
+	});
+
+	it("rejects a negative jury", () => {
+		expect(
+			ZLesson.safeParse({
+				...valid,
+				consensus: {
+					judges: -1,
+					agreed: 0,
+					decided_at: "2026-08-06T12:00:00Z",
+				},
+			}).success,
+		).toBe(false);
+	});
+
 	it("rejects an unknown visibility tier", () => {
 		expect(ZLesson.safeParse({ ...valid, visibility: "team" }).success).toBe(
 			false,
