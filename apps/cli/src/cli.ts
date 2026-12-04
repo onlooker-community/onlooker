@@ -5,6 +5,7 @@ import { doctor } from "./commands/doctor";
 import { link } from "./commands/link";
 import { playbook } from "./commands/playbook";
 import { projectLabels } from "./commands/project-labels";
+import { startCheck } from "./commands/start-check";
 import { status } from "./commands/status";
 import { sync } from "./commands/sync";
 import { isCrash } from "./errors";
@@ -30,6 +31,7 @@ const COMMANDS: Array<[name: string, does: string]> = [
 	["playbook", "which mirrored lessons apply here"],
 	["status", "what is linked, and what is waiting"],
 	["doctor", "which plugin streams are still recording"],
+	["start-check", "whether it is safe to start work here [ONL-123]"],
 	["config", "read and change plugin settings, per project or account"],
 	["crash-reports", "whether this CLI may report its own crashes"],
 	["project-labels", "whether sync may name your projects from git"],
@@ -106,6 +108,14 @@ export async function run(
 				doctor({ theme: out }),
 			);
 			show("doctor", report.text);
+			return report.code;
+		} else if (command === "start-check") {
+			// Its own exit code too, for the same reason: another session in this
+			// checkout is a finding, and the report has to reach stdout with it.
+			const report = await withSpinner(err, "looking for live sessions…", () =>
+				startCheck({ issue: argv[3], theme: out, env }),
+			);
+			show("start-check", report.text);
 			return report.code;
 		} else if (command === "config") {
 			// The env `run` was given, not process.env, so a test and a wrapping
