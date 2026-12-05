@@ -26,6 +26,8 @@ export interface PipelineSurvey {
 	awaitingPromotion: number;
 	/** `passed` - a human declined to put it forward. Terminal. */
 	passed: number;
+	/** `kept_local` - a human kept it as a local memory instead. Terminal. */
+	keptLocal: number;
 	/** Non-empty lines in `declined.jsonl`. Terminal. */
 	declined: number;
 	/** Status values this CLI does not know, by name and count. */
@@ -73,6 +75,7 @@ export function surveyPipeline(
 		awaitingJury: 0,
 		awaitingPromotion: 0,
 		passed: 0,
+		keptLocal: 0,
 		declined: 0,
 		unrecognized: {},
 		unreadable: 0,
@@ -224,6 +227,16 @@ function countProposals(dir: string, survey: PipelineSurvey): void {
 			case "passed":
 				survey.passed++;
 				break;
+			case "kept_local":
+				survey.keptLocal++;
+				break;
+			case "declined":
+				// Librarian 0.34.0 (ecosystem #641) marks the lessons it refused on
+				// its own this way, and writes each to declined.jsonl as
+				// `auto_refused` as well (46 of 46 on 2026-12-05). `countDeclined`
+				// already counts that row, so counting the proposal would count the
+				// same lesson twice.
+				break;
 			default:
 				// Named, not dropped. This vocabulary is owned by another repo
 				// and can grow without telling us. Silently ignoring an
@@ -291,6 +304,7 @@ function holdsSomething(survey: PipelineSurvey): boolean {
 	return (
 		STAGES.some((stage) => survey[stage.key] > 0) ||
 		survey.passed > 0 ||
+		survey.keptLocal > 0 ||
 		survey.declined > 0 ||
 		survey.unreadable > 0 ||
 		Object.keys(survey.unrecognized).length > 0
@@ -392,5 +406,10 @@ export function pipelineLines(survey: PipelineSurvey): string[] {
 	// human's decision not to put something forward, not a stall.
 	lines.push(`${survey.declined} declined`);
 	if (survey.passed > 0) lines.push(`${survey.passed} passed over`);
+	// Also a person's decision, so also only when non-zero.
+	if (survey.keptLocal > 0)
+		lines.push(
+			`${survey.keptLocal} kept as local ${survey.keptLocal === 1 ? "memory" : "memories"}`,
+		);
 	return lines.concat(faults(survey));
 }
