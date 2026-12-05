@@ -31,6 +31,9 @@ const isolatedGit = {
 	GIT_CONFIG_NOSYSTEM: "1",
 };
 
+// `maintenance.auto=false`: otherwise each commit starts a detached
+// `git maintenance run --auto` that outlives the helper and can write into
+// the repository after a test is done with it (ONL-324).
 const IDENTITY = [
 	"-c",
 	"user.email=t@t",
@@ -38,6 +41,8 @@ const IDENTITY = [
 	"user.name=t",
 	"-c",
 	"commit.gpgsign=false",
+	"-c",
+	"maintenance.auto=false",
 ];
 
 const git = (cwd: string, ...args: string[]) =>
@@ -116,8 +121,11 @@ describe("resolveProject", () => {
 		});
 	});
 
+	// A plain directory, not `repo()`: no git process has ever run in it, so
+	// none can still be writing there once it is deleted. Built as a repo, it
+	// came back as one twice on CI, on 2026-11-22 and 2026-12-05 (ONL-324).
 	it("says a deleted directory is missing", () => {
-		const dir = repo();
+		const dir = mkdtempSync(join(tmpdir(), "onlooker-gone-"));
 		rmSync(dir, { recursive: true });
 		expect(resolveProject(dir)).toEqual({ kind: "none", why: "missing" });
 	});
