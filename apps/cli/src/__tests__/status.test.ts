@@ -282,6 +282,28 @@ describe("status", () => {
 		expect(message).toMatch(/^ {10}0 declined$/m);
 	});
 
+	it("says which projects hold the lessons pending review", async () => {
+		const env = { ONLOOKER_DIR: mkdtempSync(join(tmpdir(), "onlooker-st-")) };
+		writeConfig(
+			{ apiBaseUrl: "https://api.onlooker.dev", machineToken: "tok" },
+			env,
+		);
+		const key = join(env.ONLOOKER_DIR as string, "librarian", "aaaaaaaaaaaa");
+		mkdirSync(join(key, "lessons", "proposals"), { recursive: true });
+		writeFileSync(
+			join(key, "lessons", "proposals", "p1.json"),
+			JSON.stringify({ status: "pending" }),
+		);
+		writeFileSync(
+			join(key, "manifest.json"),
+			JSON.stringify({ remote_url: "git@github.com:o/ecosystem.git" }),
+		);
+
+		const message = await status({ env, fetchImpl: ok() });
+		expect(message).toMatch(/^Pipeline: 1 pending review$/m);
+		expect(message).toMatch(/^ {12}1 in ecosystem$/m);
+	});
+
 	// Every label pads to the longest, and `Pipeline:` is now the longest.
 	it("re-pads every label so the values still share a column", async () => {
 		const env = { ONLOOKER_DIR: mkdtempSync(join(tmpdir(), "onlooker-st-")) };

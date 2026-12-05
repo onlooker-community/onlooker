@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { onlookerDir } from "./config";
 
 /**
@@ -37,6 +37,23 @@ export interface PipelineSurvey {
 	 * is a "something here is wrong" flag, not a file count.
 	 */
 	unreadable: number;
+	/**
+	 * `pendingReview`, split by project key, most first. Only keys holding at
+	 * least one.
+	 *
+	 * Librarian's SessionStart reminder counts the project you are in, so the
+	 * rest go unseen: on 2026-12-05 it said 8 while 34 waited across 8
+	 * projects (ONL-323).
+	 */
+	pendingByProject: PendingProject[];
+}
+
+export interface PendingProject {
+	/** The 12-hex project key, librarian's directory name. */
+	key: string;
+	/** The repository's name, from librarian's manifest. Null when unreadable. */
+	name: string | null;
+	count: number;
 }
 
 /**
@@ -59,6 +76,7 @@ export function surveyPipeline(
 		declined: 0,
 		unrecognized: {},
 		unreadable: 0,
+		pendingByProject: [],
 	};
 
 	const librarian = join(onlookerDir(env), "librarian");
@@ -84,11 +102,56 @@ export function surveyPipeline(
 		const lessons = join(librarian, project, "lessons");
 		if (!existsSync(lessons)) continue;
 		survey.lessonDirs++;
+		const pendingBefore = survey.pendingReview;
 		countProposals(join(lessons, "proposals"), survey);
 		countDeclined(join(lessons, "declined.jsonl"), survey);
+		const pending = survey.pendingReview - pendingBefore;
+		if (pending > 0) {
+			survey.pendingByProject.push({
+				key: project,
+				name: projectName(join(librarian, project, "manifest.json")),
+				count: pending,
+			});
+		}
 	}
 
+	// Most first, then by key so the order holds still between runs.
+	survey.pendingByProject.sort(
+		(a, b) => b.count - a.count || a.key.localeCompare(b.key),
+	);
 	return survey;
+}
+
+/**
+ * The repository a project key belongs to, from the `manifest.json`
+ * librarian writes beside its stores: the remote's repository name, or the
+ * checkout's directory when there is no remote.
+ *
+ * Null on anything unreadable. A name only makes a count easier to place; the
+ * key still identifies the project, so losing the name costs nothing else.
+ */
+function projectName(path: string): string | null {
+	let manifest: Record<string, unknown>;
+	try {
+		const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+		if (typeof parsed !== "object" || parsed === null) return null;
+		manifest = parsed as Record<string, unknown>;
+	} catch {
+		return null;
+	}
+	// `git@host:org/repo.git` and `https://host/org/repo` both end in the name.
+	const fromRemote =
+		typeof manifest.remote_url === "string"
+			? manifest.remote_url
+					.replace(/\/+$/, "")
+					.split(/[/:]/)
+					.pop()
+					?.replace(/\.git$/, "")
+			: undefined;
+	if (fromRemote) return fromRemote;
+	return typeof manifest.repo_root === "string" && manifest.repo_root !== ""
+		? basename(manifest.repo_root)
+		: null;
 }
 
 function countProposals(dir: string, survey: PipelineSurvey): void {
@@ -294,6 +357,22 @@ export function pipelineClause(survey: PipelineSurvey): string {
 	return `no approved lessons yet - ${parts.join(", ")}.`;
 }
 
+/**
+ * One indented line per project with lessons pending review, under that stage.
+ * A project shows its key when its name is unknown, or when another project
+ * has the same name (a worktree of a remote-less repo has its own key).
+ */
+function pendingProjects(survey: PipelineSurvey): string[] {
+	const names = survey.pendingByProject.map((p) => p.name);
+	return survey.pendingByProject.map((p) => {
+		const shared =
+			p.name !== null && names.filter((n) => n === p.name).length > 1;
+		const label =
+			p.name === null ? p.key : shared ? `${p.name} (${p.key})` : p.name;
+		return `  ${p.count} in ${label}`;
+	});
+}
+
 /** The value lines of `status`'s `Pipeline:` block, unlabeled and unpadded. */
 export function pipelineLines(survey: PipelineSurvey): string[] {
 	if (survey.lessonDirs === 0) {
@@ -303,7 +382,11 @@ export function pipelineLines(survey: PipelineSurvey): string[] {
 		return unread.length > 0 ? unread : ["no lesson pipeline has run here"];
 	}
 
-	const lines = STAGES.map((stage) => `${survey[stage.key]} ${stage.block}`);
+	const lines = STAGES.flatMap((stage) =>
+		stage.key === "pendingReview"
+			? [`${survey[stage.key]} ${stage.block}`, ...pendingProjects(survey)]
+			: [`${survey[stage.key]} ${stage.block}`],
+	);
 	// `declined` always: a jury refusing everything it sees is precisely what
 	// someone runs `status` to find out. `passed` only when non-zero - it is a
 	// human's decision not to put something forward, not a stall.

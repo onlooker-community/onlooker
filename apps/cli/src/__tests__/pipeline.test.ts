@@ -35,6 +35,77 @@ function proposal(
 	);
 }
 
+/** Write librarian's `librarian/<key>/manifest.json`. */
+function manifest(env: NodeJS.ProcessEnv, key: string, body: unknown): void {
+	const dir = join(env.ONLOOKER_DIR as string, "librarian", key);
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, "manifest.json"), JSON.stringify(body));
+}
+
+describe("surveyPipeline, pending review per project", () => {
+	// Librarian's reminder counts only the project you are in. On 2026-12-05
+	// that was 8 of 34, across 8 projects (ONL-323).
+	it("counts pending lessons per project, most first", () => {
+		const env = emptyDir();
+		proposal(env, "aaaaaaaaaaaa", "p1", { status: "pending" });
+		proposal(env, "bbbbbbbbbbbb", "p2", { status: "pending" });
+		proposal(env, "bbbbbbbbbbbb", "p3", { status: "pending" });
+		proposal(env, "bbbbbbbbbbbb", "p4", { status: "confirmed" });
+		proposal(env, "cccccccccccc", "p5", { status: "passed" });
+
+		expect(
+			surveyPipeline(env).pendingByProject.map((p) => [p.key, p.count]),
+		).toEqual([
+			["bbbbbbbbbbbb", 2],
+			["aaaaaaaaaaaa", 1],
+		]);
+	});
+
+	it("names a project from the repository in librarian's manifest", () => {
+		const env = emptyDir();
+		proposal(env, "aaaaaaaaaaaa", "p1", { status: "pending" });
+		proposal(env, "bbbbbbbbbbbb", "p2", { status: "pending" });
+		manifest(env, "aaaaaaaaaaaa", {
+			remote_url: "git@github.com:onlooker-community/ecosystem.git",
+			repo_root: "/Users/someone/src/eco-checkout",
+		});
+		// No remote: a local-only repository is named by its directory.
+		manifest(env, "bbbbbbbbbbbb", {
+			remote_url: null,
+			repo_root: "/Users/someone/src/scratch",
+		});
+
+		expect(
+			surveyPipeline(env)
+				.pendingByProject.map((p) => p.name)
+				.sort(),
+		).toEqual(["ecosystem", "scratch"]);
+	});
+
+	it("leaves the name empty when the manifest is missing or unreadable", () => {
+		const env = emptyDir();
+		proposal(env, "aaaaaaaaaaaa", "p1", { status: "pending" });
+		proposal(env, "bbbbbbbbbbbb", "p2", { status: "pending" });
+		mkdirSync(join(env.ONLOOKER_DIR as string, "librarian", "bbbbbbbbbbbb"), {
+			recursive: true,
+		});
+		writeFileSync(
+			join(
+				env.ONLOOKER_DIR as string,
+				"librarian",
+				"bbbbbbbbbbbb",
+				"manifest.json",
+			),
+			"{not json",
+		);
+
+		expect(surveyPipeline(env).pendingByProject.map((p) => p.name)).toEqual([
+			null,
+			null,
+		]);
+	});
+});
+
 describe("surveyPipeline", () => {
 	it("counts nothing when no librarian directory exists", () => {
 		const survey = surveyPipeline(emptyDir());
@@ -235,6 +306,7 @@ function survey(over: Partial<PipelineSurvey> = {}): PipelineSurvey {
 		declined: 0,
 		unrecognized: {},
 		unreadable: 0,
+		pendingByProject: [],
 		...over,
 	};
 }
@@ -312,6 +384,43 @@ describe("pipelineLines", () => {
 			"0 judged, awaiting promotion",
 			"4 declined",
 		]);
+	});
+
+	it("lists the projects with lessons pending review under that stage", () => {
+		expect(
+			pipelineLines(
+				survey({
+					pendingReview: 3,
+					pendingByProject: [
+						{ key: "aaaaaaaaaaaa", name: "ecosystem", count: 2 },
+						{ key: "bbbbbbbbbbbb", name: null, count: 1 },
+					],
+				}),
+			),
+		).toEqual([
+			"3 pending review",
+			"  2 in ecosystem",
+			"  1 in bbbbbbbbbbbb",
+			"0 confirmed, awaiting a jury",
+			"0 judged, awaiting promotion",
+			"0 declined",
+		]);
+	});
+
+	// Two keys can name one repository: a worktree of a remote-less repo, or
+	// a repo that gained a remote. The key tells them apart.
+	it("adds the key when two projects share a name", () => {
+		const lines = pipelineLines(
+			survey({
+				pendingReview: 2,
+				pendingByProject: [
+					{ key: "aaaaaaaaaaaa", name: "scratch", count: 1 },
+					{ key: "bbbbbbbbbbbb", name: "scratch", count: 1 },
+				],
+			}),
+		);
+		expect(lines).toContain("  1 in scratch (aaaaaaaaaaaa)");
+		expect(lines).toContain("  1 in scratch (bbbbbbbbbbbb)");
 	});
 
 	it("collapses to one line when the pipeline has never run", () => {
