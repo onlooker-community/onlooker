@@ -3,10 +3,12 @@ import { execFileSync } from "node:child_process";
 /**
  * Files the working tree has changed, relative to the repository root.
  *
- * One of three subprocess sites in the CLI, all `git`; the others are the
- * root lookup in `settings.ts` and the project key derivation in
- * `project-key.ts`. Nothing else here shells out, and that was a
- * property worth keeping - but the alternatives are parsing `.git` by hand or
+ * One of three `git` subprocess sites in the CLI; the others are the root
+ * lookup in `settings.ts` and the project key derivation in `project-key.ts`.
+ * The only other subprocesses are `start-check`'s (`ps`, `git`, `bd`, `gh`,
+ * through `inflight.ts`'s `execQuiet`), because that command's whole job is
+ * asking them. Keeping the rest of the CLI off the shell was a property worth
+ * keeping - but the alternatives are parsing `.git` by hand or
  * asking a person to list their own changed files, and both are worse than
  * one well-guarded `git` call.
  *

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type Failure } from "../api";
 import { run, usage } from "../cli";
 import { doctor } from "../commands/doctor";
+import { startCheck } from "../commands/start-check";
 import { sync } from "../commands/sync";
 import { CliError } from "../errors";
 import { reportCrash } from "../monitoring";
@@ -23,6 +24,10 @@ vi.mock("../commands/sync", async (importOriginal) => {
 // itself.
 vi.mock("../commands/doctor", () => ({ doctor: vi.fn() }));
 
+// Mocked for the same reason: it reads the real machine's processes and logs.
+// `start-check.test.ts` covers the check itself.
+vi.mock("../commands/start-check", () => ({ startCheck: vi.fn() }));
+
 // Mocked for every test here. `run` is called with an empty env, and the real
 // reportCrash would read the developer's own ~/.onlooker/cli.json, so a
 // machine that opted in would send reports from the test suite.
@@ -30,6 +35,7 @@ vi.mock("../monitoring", () => ({ reportCrash: vi.fn(async () => false) }));
 
 const mockedSync = vi.mocked(sync);
 const mockedDoctor = vi.mocked(doctor);
+const mockedStartCheck = vi.mocked(startCheck);
 const mockedReport = vi.mocked(reportCrash);
 const invoke = (...args: string[]) => run(["node", "onlooker", ...args], {});
 
@@ -141,6 +147,21 @@ describe("run", () => {
 		mockedDoctor.mockResolvedValueOnce({ text: "bursar stopped", code: 1 });
 		expect(await invoke("doctor")).toBe(1);
 		expect(out.join("\n")).toContain("bursar stopped");
+		expect(err).toEqual([]);
+	});
+
+	// A shared checkout is exit 1 with the report on stdout, like a stopped
+	// stream is for doctor.
+	it("returns start-check's own code and passes it the issue", async () => {
+		mockedStartCheck.mockResolvedValueOnce({
+			text: "a1b2c3d4 also works in this checkout",
+			code: 1,
+		});
+		expect(await invoke("start-check", "ONL-322")).toBe(1);
+		expect(mockedStartCheck).toHaveBeenCalledWith(
+			expect.objectContaining({ issue: "ONL-322" }),
+		);
+		expect(out.join("\n")).toContain("also works in this checkout");
 		expect(err).toEqual([]);
 	});
 
