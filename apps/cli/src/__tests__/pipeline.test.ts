@@ -133,6 +133,41 @@ describe("surveyPipeline", () => {
 		expect(survey.passed).toBe(1);
 	});
 
+	// A person kept it as a local memory instead of nominating it. Terminal,
+	// like `passed`, and not a status this CLI should call unrecognized.
+	it("counts a lesson kept as a local memory", () => {
+		const env = emptyDir();
+		proposal(env, "aaaaaaaaaaaa", "p1", { status: "kept_local" });
+
+		const survey = surveyPipeline(env);
+		expect(survey.keptLocal).toBe(1);
+		expect(survey.unrecognized).toEqual({});
+	});
+
+	// Librarian 0.34.0 marks the lessons it refused on its own `declined`, and
+	// writes each one to declined.jsonl as `auto_refused` too (46 of 46 on
+	// 2026-12-05). The jsonl row is what `declined` counts; the proposal must
+	// not count a second time, here or as unrecognized.
+	it("leaves a declined proposal to declined.jsonl", () => {
+		const env = emptyDir();
+		proposal(env, "aaaaaaaaaaaa", "p1", { status: "declined" });
+		writeFileSync(
+			join(
+				env.ONLOOKER_DIR as string,
+				"librarian",
+				"aaaaaaaaaaaa",
+				"lessons",
+				"declined.jsonl",
+			),
+			`${JSON.stringify({ lesson_id: "p1", reason: "auto_refused" })}\n`,
+		);
+
+		const survey = surveyPipeline(env);
+		expect(survey.declined).toBe(1);
+		expect(survey.unrecognized).toEqual({});
+		expect(survey.unreadable).toBe(0);
+	});
+
 	// proposals/ is the sole dedup source for an approved lesson, so librarian
 	// never prunes a promoted proposal. Its outcome is already counted in
 	// approved/ or declined.jsonl - counting it here too would report finished
@@ -303,6 +338,7 @@ function survey(over: Partial<PipelineSurvey> = {}): PipelineSurvey {
 		awaitingJury: 0,
 		awaitingPromotion: 0,
 		passed: 0,
+		keptLocal: 0,
 		declined: 0,
 		unrecognized: {},
 		unreadable: 0,
@@ -437,9 +473,15 @@ describe("pipelineLines", () => {
 
 	it("adds a line per exceptional count", () => {
 		const lines = pipelineLines(
-			survey({ passed: 1, unreadable: 2, unrecognized: { odd: 3 } }),
+			survey({
+				passed: 1,
+				keptLocal: 4,
+				unreadable: 2,
+				unrecognized: { odd: 3 },
+			}),
 		);
 		expect(lines).toContain("1 passed over");
+		expect(lines).toContain("4 kept as local memories");
 		expect(lines).toContain("2 that could not be read");
 		expect(lines).toContain("3 with an unrecognized status (odd)");
 	});
