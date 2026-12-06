@@ -66,7 +66,9 @@ export function trendOf(weeks: PluginWeek[]): Trend {
 	) {
 		return { current, previous, direction: "flat", thin: true };
 	}
-	const points = (current.rate - previous.rate) * 100;
+	// Rounded to six places before comparing: 0.15 - 0.10 is 4.999999999999999 in
+	// binary floating point, so an exact five-point change would read as flat.
+	const points = Math.round((current.rate - previous.rate) * 1e8) / 1e6;
 	const direction =
 		Math.abs(points) < FLAT_POINTS ? "flat" : points > 0 ? "worse" : "better";
 	return { current, previous, direction, thin: false };

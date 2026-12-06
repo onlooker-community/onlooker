@@ -59,6 +59,142 @@ describe("trendOf", () => {
 	});
 });
 
+/** Twelve weeks from explicit [sessions, failed] pairs, one per week. */
+function byWeek(pairs: [number, number][]): PluginWeek[] {
+	return pairs.map(([sessions, failed], i) => ({
+		week_start: `2026-09-${String(14 + i).padStart(2, "0")}`,
+		sessions,
+		failed_sessions: failed,
+	}));
+}
+
+const QUIET: [number, number][] = [
+	[0, 0],
+	[0, 0],
+	[0, 0],
+	[0, 0],
+];
+
+describe("trend thresholds", () => {
+	// 0.15 - 0.10 and 0.20 - 0.15 are not exact in binary floating point, so an
+	// unrounded comparison reads one of these as five points and the other as
+	// four and a bit. Both are five points, and both are a trend.
+	it("calls an exact five-point rise worse", () => {
+		// 2/20 = 10% before, 3/20 = 15% after.
+		const trend = trendOf(
+			byWeek([
+				...QUIET,
+				[5, 1],
+				[5, 1],
+				[5, 0],
+				[5, 0],
+				[5, 1],
+				[5, 1],
+				[5, 1],
+				[5, 0],
+			]),
+		);
+		expect(trend.current).toEqual({ sessions: 20, failed: 3, rate: 0.15 });
+		expect(trend.previous).toEqual({ sessions: 20, failed: 2, rate: 0.1 });
+		expect(trend.direction).toBe("worse");
+	});
+
+	it("calls an exact five-point fall better", () => {
+		// 3/20 = 15% before, 2/20 = 10% after.
+		const trend = trendOf(
+			byWeek([
+				...QUIET,
+				[5, 1],
+				[5, 1],
+				[5, 1],
+				[5, 0],
+				[5, 1],
+				[5, 1],
+				[5, 0],
+				[5, 0],
+			]),
+		);
+		expect(trend.direction).toBe("better");
+	});
+
+	it("calls an exact five-point fall from 20% to 15% better", () => {
+		// 4/20 = 20% before, 3/20 = 15% after.
+		const trend = trendOf(
+			byWeek([
+				...QUIET,
+				[5, 1],
+				[5, 1],
+				[5, 1],
+				[5, 1],
+				[5, 1],
+				[5, 1],
+				[5, 1],
+				[5, 0],
+			]),
+		);
+		expect(trend.direction).toBe("better");
+	});
+
+	it("calls a four-point change flat", () => {
+		// 4/25 = 16% before, 5/25 = 20% after.
+		const trend = trendOf(
+			byWeek([
+				...QUIET,
+				[6, 1],
+				[6, 1],
+				[6, 1],
+				[7, 1],
+				[6, 1],
+				[6, 1],
+				[6, 1],
+				[7, 2],
+			]),
+		);
+		expect(trend.current.sessions).toBe(25);
+		expect(trend.direction).toBe("flat");
+		expect(trend.thin).toBe(false);
+	});
+
+	it("has a trend at exactly MIN_SESSIONS sessions a period", () => {
+		// 5 sessions each period: enough to call it.
+		const trend = trendOf(
+			byWeek([
+				...QUIET,
+				[1, 0],
+				[1, 0],
+				[1, 0],
+				[2, 1],
+				[1, 0],
+				[1, 0],
+				[1, 0],
+				[2, 1],
+			]),
+		);
+		expect(trend.current.sessions).toBe(5);
+		expect(trend.previous.sessions).toBe(5);
+		expect(trend.thin).toBe(false);
+	});
+
+	it("is thin at one session under MIN_SESSIONS in either period", () => {
+		// 4 sessions before, 5 after: the 4 is one short.
+		const trend = trendOf(
+			byWeek([
+				...QUIET,
+				[1, 0],
+				[1, 0],
+				[1, 0],
+				[1, 0],
+				[1, 0],
+				[1, 0],
+				[1, 0],
+				[2, 1],
+			]),
+		);
+		expect(trend.previous.sessions).toBe(4);
+		expect(trend.thin).toBe(true);
+	});
+});
+
 describe("rankPlugins", () => {
 	it("puts worse first, then flat, then better, highest rate first within each", () => {
 		const ranked = rankPlugins([
