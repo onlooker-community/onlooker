@@ -1108,6 +1108,42 @@ export async function mockDataApi(
 		return json({ events: [], cursor: null, has_more: false });
 	}
 
+	// GET /api/plugins and /api/plugins/:name (ONL-327). Both are computed
+	// from sessions, and this mock holds none (see /api/sessions below), so
+	// the list is permanently empty and every name is unknown - what apps/api
+	// answers a fresh account. The tz check runs first on both, as the
+	// route's does.
+	if (
+		/^\/api\/plugins(?:\/[^/]+)?$/.test(poolPath) &&
+		(options.method ?? "GET") === "GET"
+	) {
+		requireAuth(options);
+		const query = new URLSearchParams(path.split("?")[1] ?? "");
+		const tz = query.get("tz") ?? "";
+		let valid = tz !== "";
+		try {
+			if (valid) new Intl.DateTimeFormat("en-US", { timeZone: tz });
+		} catch {
+			valid = false;
+		}
+		if (!valid) {
+			throw new AuthApiError(
+				400,
+				"invalid_timezone",
+				"Send the reader's IANA timezone as tz, e.g. America/New_York",
+			);
+		}
+		if (poolPath !== "/api/plugins") {
+			throw new AuthApiError(404, "not_found", "No such plugin");
+		}
+		return json({
+			window: { start: "", weeks: 12 },
+			plugins: [],
+			unclassified: [],
+			silent: [],
+		});
+	}
+
 	// GET /api/sessions/:machine_id/:session_id. The store below holds no
 	// sessions, for the reason given on the list, so every id is unknown: the
 	// same 404 apps/api gives an id it hasn't seen, or someone else's.
