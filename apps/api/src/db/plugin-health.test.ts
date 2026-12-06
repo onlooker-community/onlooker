@@ -1,0 +1,281 @@
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+import { putMachineInventory } from "./machine-inventory.js";
+import {
+	createMachineToken,
+	removeMachineToken,
+	revokeMachineToken,
+} from "./machine-tokens.js";
+import {
+	FAILED_SESSIONS_LIMIT,
+	readPluginDetail,
+	readPluginsOverview,
+} from "./plugin-health.js";
+import { createUser } from "./queries.js";
+import { putSessionSummaries } from "./session-summaries.js";
+
+const db = () => env.DB;
+const TZ = "America/New_York";
+// Wednesday 9 December 2026, 10:00 in New York: the window's last week starts
+// Monday 7 December and its first Monday 21 September.
+const NOW = new Date("2026-12-09T15:00:00Z");
+const AT = { tz: TZ, now: NOW };
+
+let userId: string;
+let machineId: string;
+
+beforeEach(async () => {
+	await db().prepare("DELETE FROM session_projects").run();
+	await db().prepare("DELETE FROM session_summaries").run();
+	await db().prepare("DELETE FROM machine_tokens").run();
+	await db().prepare("DELETE FROM users").run();
+	userId = (await createUser(db(), "p@example.com", "hash", "Ada")).id;
+	machineId = (await createMachineToken(db(), userId, "laptop")).id;
+});
+
+/** One session for `machine` with these per-type counts. */
+function report(
+	session_id: string,
+	started_at: string,
+	counts_by_type: Record<string, number> | undefined,
+	{ machine = machineId, user = userId } = {},
+) {
+	return putSessionSummaries(db(), user, machine, [
+		{
+			session_id,
+			started_at,
+			ended_at: null,
+			event_count: 10,
+			counts_by_prefix: { tool: 10 },
+			counts_by_type,
+			counts_by_project: { aaaaaaaaaaaa: { basis: "remote", event_count: 10 } },
+			plugins: [],
+			prompts: 1,
+			compactions: 0,
+		},
+	]);
+}
+
+function inventory(
+	machine: string,
+	plugins: [string, string, boolean | null][],
+) {
+	return putMachineInventory(
+		db(),
+		machine,
+		JSON.stringify({
+			schema_version: 1,
+			collected_at: "2026-12-09T12:00:00Z",
+			project: null,
+			plugins: plugins.map(([id, version, enabled]) => ({
+				id,
+				scopes: [
+					{
+						scope: "user",
+						version,
+						git_commit_sha: null,
+						installed_at: null,
+						last_updated: null,
+						enabled,
+					},
+				],
+			})),
+		}),
+		"2026-12-09T12:00:00Z",
+	);
+}
+
+describe("readPluginsOverview", () => {
+	it("counts sessions run and sessions failed per week", async () => {
+		await report("a", "2026-12-08T15:00:00Z", {
+			"historian.retrieval.surfaced": 1,
+		});
+		await report("b", "2026-12-08T16:00:00Z", {
+			"historian.embedder.failed": 40,
+			"historian.retrieval.surfaced": 1,
+		});
+
+		const overview = await readPluginsOverview(db(), userId, AT);
+
+		expect(overview.window).toEqual({ start: "2026-09-21", weeks: 12 });
+		const historian = overview.plugins.find((p) => p.name === "historian");
+		expect(historian?.weeks).toHaveLength(12);
+		// Forty failures in one session count once.
+		expect(historian?.weeks.at(-1)).toEqual({
+			week_start: "2026-12-07",
+			sessions: 2,
+			failed_sessions: 1,
+		});
+		expect(historian?.weeks[0]).toEqual({
+			week_start: "2026-09-21",
+			sessions: 0,
+			failed_sessions: 0,
+		});
+	});
+
+	// 23:30 on Sunday 1 November in New York, just after the fall-back.
+	it("places a session by the reader's week, not UTC's", async () => {
+		await report("late", "2026-11-02T04:30:00Z", {
+			"curator.scan.errored": 1,
+		});
+
+		const overview = await readPluginsOverview(db(), userId, AT);
+		const weeks = overview.plugins.find((p) => p.name === "curator")?.weeks;
+
+		expect(weeks?.find((w) => w.week_start === "2026-10-26")?.sessions).toBe(1);
+		expect(weeks?.find((w) => w.week_start === "2026-11-02")?.sessions).toBe(0);
+	});
+
+	it("leaves out sessions before the window", async () => {
+		await report("old", "2026-09-01T12:00:00Z", { "curator.scan.errored": 1 });
+
+		const overview = await readPluginsOverview(db(), userId, AT);
+
+		expect(overview.plugins).toEqual([]);
+	});
+
+	// A CLI older than 2.12.0 sent prefixes only: understated, not invented.
+	it("skips sessions without per-type counts", async () => {
+		await report("old-cli", "2026-12-08T15:00:00Z", undefined);
+
+		const overview = await readPluginsOverview(db(), userId, AT);
+
+		expect(overview.plugins).toEqual([]);
+	});
+
+	it("separates unclassified plugins and names silent installed ones", async () => {
+		await report("a", "2026-12-08T15:00:00Z", {
+			"futureplugin.signal.raised": 2,
+			"lineage.change.recorded": 1,
+		});
+		await inventory(machineId, [
+			["lineage@onlooker-community", "1.0.0", true],
+			["counsel@onlooker-community", "1.0.0", true],
+			["ecosystem@onlooker-community", "1.0.0", true],
+		]);
+
+		const overview = await readPluginsOverview(db(), userId, AT);
+
+		expect(overview.plugins.map((p) => p.name)).toEqual(["lineage"]);
+		expect(overview.unclassified).toEqual(["futureplugin"]);
+		// ecosystem never emits under its own name, so it is never "silent".
+		expect(overview.silent).toEqual(["counsel"]);
+	});
+
+	it("counts installed machines among live, reporting ones only", async () => {
+		await report("a", "2026-12-08T15:00:00Z", { "lineage.change.recorded": 1 });
+		const revoked = (await createMachineToken(db(), userId, "old")).id;
+		const removed = (await createMachineToken(db(), userId, "gone")).id;
+		for (const id of [machineId, revoked, removed]) {
+			await inventory(id, [["lineage@onlooker-community", "1.0.0", true]]);
+		}
+		await revokeMachineToken(db(), userId, revoked);
+		await revokeMachineToken(db(), userId, removed);
+		await removeMachineToken(db(), userId, removed);
+
+		const overview = await readPluginsOverview(db(), userId, AT);
+
+		expect(overview.plugins[0].installed_machines).toBe(1);
+	});
+
+	it("never reads another user's sessions or machines", async () => {
+		const other = (await createUser(db(), "q@example.com", "hash", "Bo")).id;
+		const theirs = (await createMachineToken(db(), other, "theirs")).id;
+		await report(
+			"theirs",
+			"2026-12-08T15:00:00Z",
+			{ "lineage.change.recorded": 1 },
+			{ machine: theirs, user: other },
+		);
+		await inventory(theirs, [["counsel@onlooker-community", "1.0.0", true]]);
+
+		const overview = await readPluginsOverview(db(), userId, AT);
+
+		expect(overview).toEqual({
+			window: { start: "2026-09-21", weeks: 12 },
+			plugins: [],
+			unclassified: [],
+			silent: [],
+		});
+	});
+});
+
+describe("readPluginDetail", () => {
+	it("is null for a name nothing heard and nothing installed", async () => {
+		expect(await readPluginDetail(db(), userId, "nobody", AT)).toBeNull();
+	});
+
+	it("is null for another user's plugin", async () => {
+		const other = (await createUser(db(), "q@example.com", "hash", "Bo")).id;
+		const theirs = (await createMachineToken(db(), other, "theirs")).id;
+		await report(
+			"theirs",
+			"2026-12-08T15:00:00Z",
+			{ "curator.scan.errored": 1 },
+			{ machine: theirs, user: other },
+		);
+		await inventory(theirs, [["curator@onlooker-community", "1.0.0", true]]);
+
+		expect(await readPluginDetail(db(), userId, "curator", AT)).toBeNull();
+	});
+
+	it("answers for a plugin installed but never heard from", async () => {
+		await inventory(machineId, [["counsel@onlooker-community", "0.4.0", true]]);
+
+		const detail = await readPluginDetail(db(), userId, "counsel", AT);
+
+		expect(detail?.weeks.every((w) => w.sessions === 0)).toBe(true);
+		expect(detail?.machines).toEqual([
+			{
+				machine_id: machineId,
+				machine_name: "laptop",
+				inventory_at: "2026-12-09T12:00:00Z",
+				scopes: [
+					{
+						scope: "user",
+						version: "0.4.0",
+						git_commit_sha: null,
+						installed_at: null,
+						last_updated: null,
+						enabled: true,
+					},
+				],
+			},
+		]);
+		expect(detail?.reporting_machines).toBe(1);
+	});
+
+	it("lists failed sessions newest first, capped, with machine and projects", async () => {
+		for (let i = 0; i < FAILED_SESSIONS_LIMIT + 2; i++) {
+			const day = String(1 + (i % 28)).padStart(2, "0");
+			const hour = String(i % 24).padStart(2, "0");
+			await report(`s${i}`, `2026-11-${day}T${hour}:00:00Z`, {
+				"librarian.classifier.errored": 2,
+			});
+		}
+
+		const detail = await readPluginDetail(db(), userId, "librarian", AT);
+		const failed = detail?.failed_sessions ?? [];
+
+		expect(failed).toHaveLength(FAILED_SESSIONS_LIMIT);
+		const times = failed.map((f) => f.started_at);
+		expect(times).toEqual([...times].sort().reverse());
+		expect(failed[0]).toMatchObject({
+			machine_id: machineId,
+			machine_name: "laptop",
+			failed: 2,
+			projects: [{ key: "aaaaaaaaaaaa", basis: "remote" }],
+		});
+	});
+
+	it("counts reporting machines whether or not they have the plugin", async () => {
+		await report("a", "2026-12-08T15:00:00Z", { "curator.scan.errored": 1 });
+		const desk = (await createMachineToken(db(), userId, "desk")).id;
+		await inventory(desk, [["lineage@onlooker-community", "1.0.0", true]]);
+
+		const detail = await readPluginDetail(db(), userId, "curator", AT);
+
+		expect(detail?.machines).toEqual([]);
+		expect(detail?.reporting_machines).toBe(1);
+	});
+});

@@ -1,0 +1,394 @@
+import type { D1Database } from "@cloudflare/workers-types";
+import {
+	EMITTERS,
+	installedOnlookerPlugins,
+	ONLOOKER_MARKETPLACE,
+	type PluginTally,
+	pluginTallies,
+} from "@onlooker/plugin-health";
+import { readFrom, weekOf, windowWeeks } from "../utils/weeks.js";
+
+/**
+ * Is a plugin getting better or worse (ONL-327)?
+ *
+ * Both reads take twelve weeks of the user's sessions and their machines'
+ * inventories, and return counts. Rates, trends and sentences are the web
+ * app's: wording can change without an API deploy.
+ *
+ * A session "ran" a plugin when it carried any non-observed event of it, and
+ * "failed" when one of those was a failure. A session that failed forty times
+ * counts once, which is what lets a plugin that fires on every prompt be
+ * compared with one that fires once a session.
+ *
+ * Sessions synced by a CLI older than 2.12.0 carry no per-type counts and add
+ * nothing here. That understates rather than invents, the same rule
+ * apps/web's homeFailures documents.
+ */
+
+export const FAILED_SESSIONS_LIMIT = 25;
+
+export interface PluginWeek {
+	/** The Monday the week starts on, in the reader's zone: "2026-09-14". */
+	week_start: string;
+	/** Sessions that carried any non-observed event of the plugin. */
+	sessions: number;
+	/** Of those, the ones with at least one failure from it. */
+	failed_sessions: number;
+}
+
+export interface PluginWindow {
+	start: string;
+	weeks: number;
+}
+
+export interface PluginHealth {
+	name: string;
+	weeks: PluginWeek[];
+	/** Live, reporting machines with the plugin enabled in some scope. */
+	installed_machines: number;
+}
+
+export interface PluginsOverview {
+	window: PluginWindow;
+	/** Sorted by name. The web app sorts by trend, which it computes. */
+	plugins: PluginHealth[];
+	/** Plugins whose every event is a type the schema doesn't know. */
+	unclassified: string[];
+	/** Installed emitters nothing in the window heard from. */
+	silent: string[];
+}
+
+export interface FailedSession {
+	machine_id: string;
+	session_id: string;
+	started_at: string;
+	/** This plugin's failure events in the session. */
+	failed: number;
+	machine_name: string;
+	/** From counts_by_project, so a root key can be named with its machine. */
+	projects: { key: string; basis: "remote" | "root" }[];
+}
+
+/** One scope of an inventory entry, as the machine reported it. */
+export interface StoredScope {
+	scope: string;
+	version: string;
+	git_commit_sha: string | null;
+	installed_at: string | null;
+	last_updated: string | null;
+	enabled: boolean | null;
+}
+
+export interface MachineVersions {
+	machine_id: string;
+	machine_name: string;
+	inventory_at: string;
+	/** Every scope as reported, disabled ones included. */
+	scopes: StoredScope[];
+}
+
+export interface PluginDetail {
+	name: string;
+	window: PluginWindow;
+	weeks: PluginWeek[];
+	failed_sessions: FailedSession[];
+	machines: MachineVersions[];
+	/**
+	 * Live machines with any inventory reported. Zero means "no machine has
+	 * said what it runs", which the page words differently from "not
+	 * installed anywhere".
+	 */
+	reporting_machines: number;
+}
+
+/**
+ * Exported for the query-plan test, which explains this read rather than a
+ * retyped copy of it.
+ */
+export const WINDOW_SQL = `SELECT machine_id, session_id, started_at,
+	counts_by_prefix, counts_by_type, counts_by_project, plugins
+	FROM session_summaries
+	WHERE user_id = ? AND started_at >= ?
+	ORDER BY started_at DESC`;
+
+interface WindowRow {
+	machine_id: string;
+	session_id: string;
+	started_at: string;
+	counts_by_prefix: string;
+	counts_by_type: string | null;
+	counts_by_project: string | null;
+	plugins: string;
+}
+
+interface MachineRow {
+	id: string;
+	name: string;
+	revoked_at: string | null;
+	removed_at: string | null;
+	inventory: string | null;
+	inventory_at: string | null;
+}
+
+/**
+ * What is read from a stored document. Not `InventoryLike & {...}`: an
+ * intersection would type each scope as both shapes' fields at once, and the
+ * narrower one is what installedOnlookerPlugins needs. This is assignable to it.
+ */
+interface StoredInventory {
+	plugins: { id: string; scopes: StoredScope[] }[];
+}
+
+interface Reporting {
+	id: string;
+	name: string;
+	inventory_at: string;
+	inventory: StoredInventory;
+}
+
+/** One session in the window, classified once for every plugin. */
+interface Placed {
+	week: string;
+	row: WindowRow;
+	tallies: Map<string, PluginTally>;
+	/**
+	 * Every name the session carried in any form: types, prefixes, and the
+	 * envelope's `plugins`. Heard is read this widely because every CLI version
+	 * sends prefixes and plugins, and a plugin like archivist is heard only in
+	 * the envelope - the same rule as apps/web's silentPlugins.
+	 */
+	heard: Set<string>;
+}
+
+const byName = (a: string, b: string) => a.localeCompare(b);
+
+async function readWindow(
+	db: D1Database,
+	userId: string,
+	weeks: string[],
+): Promise<WindowRow[]> {
+	const { results } = await db
+		.prepare(WINDOW_SQL)
+		.bind(userId, readFrom(weeks[0]))
+		.all<WindowRow>();
+	return results ?? [];
+}
+
+async function readMachines(
+	db: D1Database,
+	userId: string,
+): Promise<MachineRow[]> {
+	const { results } = await db
+		.prepare(
+			`SELECT id, name, revoked_at, removed_at, inventory, inventory_at
+			 FROM machine_tokens WHERE user_id = ?`,
+		)
+		.bind(userId)
+		.all<MachineRow>();
+	return results ?? [];
+}
+
+/**
+ * Live machines whose inventory can say what is installed. A document that
+ * doesn't parse is still a report, but not one this can read, so it's left
+ * out rather than counted as "nothing installed".
+ */
+function reporting(rows: MachineRow[]): Reporting[] {
+	return rows.flatMap((row) => {
+		if (row.revoked_at !== null || row.removed_at !== null) return [];
+		if (!row.inventory || !row.inventory_at) return [];
+		try {
+			const parsed = JSON.parse(row.inventory) as Partial<StoredInventory>;
+			if (!Array.isArray(parsed.plugins)) return [];
+			return [
+				{
+					id: row.id,
+					name: row.name,
+					inventory_at: row.inventory_at,
+					inventory: parsed as StoredInventory,
+				},
+			];
+		} catch {
+			return [];
+		}
+	});
+}
+
+function place(rows: WindowRow[], weeks: string[], tz: string): Placed[] {
+	const inWindow = new Set(weeks);
+	return rows.flatMap((row) => {
+		const week = weekOf(new Date(row.started_at), tz);
+		// readFrom reads up to fourteen hours early, and a clock ahead of the
+		// server's can report a session after this week.
+		if (!inWindow.has(week)) return [];
+		const heard = new Set<string>([
+			...Object.keys(JSON.parse(row.counts_by_prefix) as object),
+			...(JSON.parse(row.plugins) as string[]),
+		]);
+		const tallies = pluginTallies(
+			JSON.parse(row.counts_by_type ?? "{}") as Record<string, number>,
+		);
+		for (const name of tallies.keys()) heard.add(name);
+		return [{ week, row, tallies, heard }];
+	});
+}
+
+function weeksFor(
+	name: string,
+	placed: Placed[],
+	weeks: string[],
+): PluginWeek[] {
+	const byWeek = new Map(
+		weeks.map((week_start) => [
+			week_start,
+			{ week_start, sessions: 0, failed_sessions: 0 },
+		]),
+	);
+	for (const { week, tallies } of placed) {
+		const tally = tallies.get(name);
+		const bucket = byWeek.get(week);
+		if (!tally || !bucket) continue;
+		bucket.sessions += 1;
+		if (tally.failed > 0) bucket.failed_sessions += 1;
+	}
+	return [...byWeek.values()];
+}
+
+/** The home panel's rule (lib/pluginRollup.ts): only types the schema can't place. */
+function isUnclassified(t: PluginTally): boolean {
+	return (
+		t.unknown > 0 &&
+		t.output === 0 &&
+		t.skipped === 0 &&
+		t.lifecycle === 0 &&
+		t.failed === 0
+	);
+}
+
+export async function readPluginsOverview(
+	db: D1Database,
+	userId: string,
+	at: { tz: string; now: Date },
+): Promise<PluginsOverview> {
+	const weeks = windowWeeks(at.now, at.tz);
+	const [rows, machineRows] = await Promise.all([
+		readWindow(db, userId, weeks),
+		readMachines(db, userId),
+	]);
+	const placed = place(rows, weeks, at.tz);
+
+	const totals = new Map<string, PluginTally>();
+	const heard = new Set<string>();
+	for (const session of placed) {
+		for (const name of session.heard) heard.add(name);
+		for (const [name, t] of session.tallies) {
+			const total = totals.get(name) ?? {
+				output: 0,
+				skipped: 0,
+				failed: 0,
+				lifecycle: 0,
+				unknown: 0,
+			};
+			total.output += t.output;
+			total.skipped += t.skipped;
+			total.failed += t.failed;
+			total.lifecycle += t.lifecycle;
+			total.unknown += t.unknown;
+			totals.set(name, total);
+		}
+	}
+
+	const live = reporting(machineRows);
+	const perMachine = live.map(
+		(machine) => new Set(installedOnlookerPlugins([machine.inventory])),
+	);
+	const all = [...totals.entries()];
+
+	return {
+		window: { start: weeks[0], weeks: weeks.length },
+		plugins: all
+			.filter(([, t]) => !isUnclassified(t))
+			.map(([name]) => ({
+				name,
+				weeks: weeksFor(name, placed, weeks),
+				installed_machines: perMachine.filter((set) => set.has(name)).length,
+			}))
+			.sort((a, b) => byName(a.name, b.name)),
+		unclassified: all
+			.filter(([, t]) => isUnclassified(t))
+			.map(([name]) => name)
+			.sort(byName),
+		silent: installedOnlookerPlugins(live.map((m) => m.inventory)).filter(
+			(name) => EMITTERS.has(name) && !heard.has(name),
+		),
+	};
+}
+
+/**
+ * One plugin's twelve weeks, or null when nothing in the window heard from it
+ * and no live machine's inventory lists it. Another user's plugin is null too:
+ * every read here is scoped to `userId`.
+ */
+export async function readPluginDetail(
+	db: D1Database,
+	userId: string,
+	name: string,
+	at: { tz: string; now: Date },
+): Promise<PluginDetail | null> {
+	const weeks = windowWeeks(at.now, at.tz);
+	const [rows, machineRows] = await Promise.all([
+		readWindow(db, userId, weeks),
+		readMachines(db, userId),
+	]);
+	const placed = place(rows, weeks, at.tz);
+	const live = reporting(machineRows);
+
+	const id = `${name}@${ONLOOKER_MARKETPLACE}`;
+	const machines = live.flatMap((machine) => {
+		const entry = machine.inventory.plugins.find((p) => p.id === id);
+		return entry
+			? [
+					{
+						machine_id: machine.id,
+						machine_name: machine.name,
+						inventory_at: machine.inventory_at,
+						scopes: entry.scopes,
+					},
+				]
+			: [];
+	});
+
+	if (!placed.some((s) => s.heard.has(name)) && machines.length === 0) {
+		return null;
+	}
+
+	// Every machine, revoked ones included: a session outlives the credential
+	// that reported it, and its row still deserves the machine's name.
+	const names = new Map(machineRows.map((m) => [m.id, m.name]));
+	const failed_sessions = placed
+		.filter((s) => (s.tallies.get(name)?.failed ?? 0) > 0)
+		.sort((a, b) => b.row.started_at.localeCompare(a.row.started_at))
+		.slice(0, FAILED_SESSIONS_LIMIT)
+		.map(({ row, tallies }) => ({
+			machine_id: row.machine_id,
+			session_id: row.session_id,
+			started_at: row.started_at,
+			failed: tallies.get(name)?.failed ?? 0,
+			machine_name: names.get(row.machine_id) ?? row.machine_id,
+			projects: Object.entries(
+				JSON.parse(row.counts_by_project ?? "{}") as Record<
+					string,
+					{ basis: "remote" | "root" }
+				>,
+			).map(([key, { basis }]) => ({ key, basis })),
+		}));
+
+	return {
+		name,
+		window: { start: weeks[0], weeks: weeks.length },
+		weeks: weeksFor(name, placed, weeks),
+		failed_sessions,
+		machines,
+		reporting_machines: live.length,
+	};
+}
