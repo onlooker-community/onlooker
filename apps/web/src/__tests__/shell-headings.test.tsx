@@ -66,6 +66,18 @@ vi.mock("../api/projectsApi", () => ({
 	PROJECT_ENDPOINTS: { projects: "/api/projects" },
 	listProjects: () => Promise.resolve({ projects: [] }),
 }));
+// The it.each renders /plugins once it is in SECTIONS.
+vi.mock("../api/pluginsApi", () => ({
+	PLUGIN_ENDPOINTS: { plugins: "/api/plugins" },
+	listPlugins: () =>
+		Promise.resolve({
+			window: { start: "", weeks: 12 },
+			plugins: [],
+			unclassified: [],
+			silent: [],
+		}),
+	getPlugin: vi.fn(),
+}));
 // Same reason as listActivity above: the it.each renders /orgs once it is in
 // SECTIONS, so every function OrgsPage imports needs a stub here.
 vi.mock("../api/orgsApi", () => ({
