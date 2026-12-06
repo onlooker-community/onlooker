@@ -33,6 +33,10 @@ describe("routeName", () => {
 		);
 	});
 
+	it("names every plugin page as one route", () => {
+		expect(routeName("/plugins/librarian")).toBe("/plugins/:name");
+	});
+
 	it("leaves a route with no parameter as it is", () => {
 		expect(routeName("/lessons")).toBe("/lessons");
 		expect(routeName("/settings")).toBe("/settings");

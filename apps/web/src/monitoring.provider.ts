@@ -26,6 +26,7 @@ export const PARAMETERIZED_ROUTES = [
 	"/reset-password/:token",
 	"/verify-email/:token",
 	"/lessons/:id",
+	"/plugins/:name",
 ] as const;
 
 export function routeName(pathname: string): string {

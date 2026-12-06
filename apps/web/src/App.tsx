@@ -15,6 +15,7 @@ import LoginPage from "./pages/LoginPage";
 import MachinesPage from "./pages/MachinesPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import OrgsPage from "./pages/OrgsPage";
+import PluginDetailPage from "./pages/PluginDetailPage";
 import PluginsPage from "./pages/PluginsPage";
 import ProfilePage from "./pages/ProfilePage";
 import ProjectDetailPage from "./pages/ProjectDetailPage";
@@ -281,6 +282,14 @@ export default function App() {
 							element={
 								<Protected>
 									<PluginsPage />
+								</Protected>
+							}
+						/>
+						<Route
+							path="/plugins/:name"
+							element={
+								<Protected>
+									<PluginDetailPage />
 								</Protected>
 							}
 						/>
