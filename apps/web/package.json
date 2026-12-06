@@ -21,6 +21,7 @@
 		"@onlooker/brand": "workspace:*",
 		"@onlooker/monitoring": "workspace:*",
 		"@onlooker/monitoring-sentry": "workspace:*",
+		"@onlooker/plugin-health": "workspace:*",
 		"@sentry/react": "10.74.0",
 		"react": "^18.3.1",
 		"react-dom": "^18.3.1",
