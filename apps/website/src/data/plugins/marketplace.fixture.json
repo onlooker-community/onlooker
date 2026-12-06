@@ -1,9 +1,9 @@
 {
-	"commit": "fc730418c233a9f192083c7e573443c8192032ab",
+	"commit": "c198b132a9be18276330fc0194b9ba070927d758",
 	"plugins": [
 		{
 			"name": "ecosystem",
-			"version": "0.89.0",
+			"version": "0.89.2",
 			"description": "Observability substrate for Claude Code. Provides the shared $ONLOOKER_DIR storage root (default $HOME/.onlooker), canonical schema-validated event emission, session and tool tracking hooks, and prompt rules. Other Onlooker plugins emit their events through it: without it they still run and keep their own files, but write nothing to the shared event log.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/README.md"
 		},
@@ -39,7 +39,7 @@
 		},
 		{
 			"name": "compass",
-			"version": "0.10.6",
+			"version": "0.10.7",
 			"description": "Pre-write intent clarity gate. Intercepts write-class tool calls and requires a confidence threshold before allowing them to proceed. Evaluates the pending write against the prior assistant turn as context to avoid false positives on question-answer turns. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/compass/README.md"
 		},
@@ -57,7 +57,7 @@
 		},
 		{
 			"name": "warden",
-			"version": "0.8.6",
+			"version": "0.8.7",
 			"description": "Untrusted-content gate. Scans content flowing in through WebFetch and Read for prompt-injection patterns, and when a threat is detected closes a session-scoped gate that blocks Write, Edit, MultiEdit, and Bash until the user explicitly clears it. Grounded in Meta's Agents Rule of Two: an agent should hold no more than two of {private data, external actions, untrusted content} at once — warden removes the external-actions property while untrusted content is in play. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/warden/README.md"
 		},
