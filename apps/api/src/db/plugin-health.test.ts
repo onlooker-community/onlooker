@@ -279,3 +279,83 @@ describe("readPluginDetail", () => {
 		expect(detail?.reporting_machines).toBe(1);
 	});
 });
+
+// Rows and inventories come from a machine's CLI, so one malformed one must
+// cost its own session or entry, never the whole page.
+describe("malformed stored data", () => {
+	it("skips a session whose counts_by_type is not JSON", async () => {
+		await report("bad", "2026-12-08T15:00:00Z", {
+			"lineage.change.recorded": 1,
+		});
+		await report("good", "2026-12-08T16:00:00Z", {
+			"lineage.change.recorded": 1,
+		});
+		await db()
+			.prepare(
+				"UPDATE session_summaries SET counts_by_type = 'not json' WHERE session_id = ?",
+			)
+			.bind("bad")
+			.run();
+
+		const overview = await readPluginsOverview(db(), userId, AT);
+		const detail = await readPluginDetail(db(), userId, "lineage", AT);
+
+		expect(overview.plugins[0].weeks.at(-1)?.sessions).toBe(1);
+		expect(detail?.weeks.at(-1)?.sessions).toBe(1);
+	});
+
+	it("leaves out a project whose count is null but lists the session", async () => {
+		await report("a", "2026-12-08T15:00:00Z", {
+			"librarian.classifier.errored": 1,
+		});
+		await db()
+			.prepare(
+				"UPDATE session_summaries SET counts_by_project = ? WHERE session_id = ?",
+			)
+			.bind('{"aaaaaaaaaaaa":null,"bbbbbbbbbbbb":{"basis":"root"}}', "a")
+			.run();
+
+		const detail = await readPluginDetail(db(), userId, "librarian", AT);
+
+		expect(detail?.failed_sessions).toHaveLength(1);
+		expect(detail?.failed_sessions[0].projects).toEqual([
+			{ key: "bbbbbbbbbbbb", basis: "root" },
+		]);
+	});
+
+	it("ignores malformed inventory entries and keeps the rest", async () => {
+		const scope = {
+			scope: "user",
+			version: "1.0.0",
+			git_commit_sha: null,
+			installed_at: null,
+			last_updated: null,
+			enabled: true,
+		};
+		await report("a", "2026-12-08T15:00:00Z", { "lineage.change.recorded": 1 });
+		await putMachineInventory(
+			db(),
+			machineId,
+			JSON.stringify({
+				schema_version: 1,
+				collected_at: "2026-12-09T12:00:00Z",
+				project: null,
+				plugins: [
+					null,
+					{ id: 7 },
+					{ id: "x@onlooker-community" },
+					{ id: "y@onlooker-community", scopes: [null] },
+					{ id: "lineage@onlooker-community", scopes: [scope] },
+				],
+			}),
+			"2026-12-09T12:00:00Z",
+		);
+
+		const overview = await readPluginsOverview(db(), userId, AT);
+		const detail = await readPluginDetail(db(), userId, "lineage", AT);
+
+		expect(overview.plugins[0].installed_machines).toBe(1);
+		expect(detail?.machines).toHaveLength(1);
+		expect(await readPluginDetail(db(), userId, "x", AT)).toBeNull();
+	});
+});

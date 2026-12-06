@@ -200,12 +200,24 @@ function reporting(rows: MachineRow[]): Reporting[] {
 		try {
 			const parsed = JSON.parse(row.inventory) as Partial<StoredInventory>;
 			if (!Array.isArray(parsed.plugins)) return [];
+			// PUT /machine/inventory validates nothing inside the entries, so keep
+			// the well-formed ones and drop the rest, not the whole machine.
+			const plugins = (parsed.plugins as unknown[]).filter(
+				(entry): entry is StoredInventory["plugins"][number] => {
+					const p = entry as { id?: unknown; scopes?: unknown } | null;
+					return (
+						typeof p?.id === "string" &&
+						Array.isArray(p.scopes) &&
+						p.scopes.every((s) => typeof s === "object" && s !== null)
+					);
+				},
+			);
 			return [
 				{
 					id: row.id,
 					name: row.name,
 					inventory_at: row.inventory_at,
-					inventory: parsed as StoredInventory,
+					inventory: { plugins },
 				},
 			];
 		} catch {
@@ -217,20 +229,46 @@ function reporting(rows: MachineRow[]): Reporting[] {
 function place(rows: WindowRow[], weeks: string[], tz: string): Placed[] {
 	const inWindow = new Set(weeks);
 	return rows.flatMap((row) => {
-		const week = weekOf(new Date(row.started_at), tz);
-		// readFrom reads up to fourteen hours early, and a clock ahead of the
-		// server's can report a session after this week.
-		if (!inWindow.has(week)) return [];
-		const heard = new Set<string>([
-			...Object.keys(JSON.parse(row.counts_by_prefix) as object),
-			...(JSON.parse(row.plugins) as string[]),
-		]);
-		const tallies = pluginTallies(
-			JSON.parse(row.counts_by_type ?? "{}") as Record<string, number>,
-		);
-		for (const name of tallies.keys()) heard.add(name);
-		return [{ week, row, tallies, heard }];
+		// A row a machine's CLI wrote badly skips itself, the same understate-
+		// don't-invent rule as reporting(): one bad session must not take down
+		// every page the user has.
+		try {
+			const started = new Date(row.started_at);
+			if (Number.isNaN(started.getTime())) return [];
+			const week = weekOf(started, tz);
+			// readFrom reads up to fourteen hours early, and a clock ahead of the
+			// server's can report a session after this week.
+			if (!inWindow.has(week)) return [];
+			const heard = new Set<string>([
+				...Object.keys(JSON.parse(row.counts_by_prefix) as object),
+				...(JSON.parse(row.plugins) as string[]),
+			]);
+			const tallies = pluginTallies(
+				JSON.parse(row.counts_by_type ?? "{}") as Record<string, number>,
+			);
+			for (const name of tallies.keys()) heard.add(name);
+			return [{ week, row, tallies, heard }];
+		} catch {
+			return [];
+		}
 	});
+}
+
+/**
+ * A session's projects for the failed-sessions list. An entry that isn't an
+ * object with a known basis is left out rather than thrown on: the session is
+ * still worth listing without it.
+ */
+function projectsOf(stored: string | null): FailedSession["projects"] {
+	try {
+		const parsed = JSON.parse(stored ?? "{}") as Record<string, unknown>;
+		return Object.entries(parsed).flatMap(([key, value]) => {
+			const basis = (value as { basis?: unknown } | null)?.basis;
+			return basis === "remote" || basis === "root" ? [{ key, basis }] : [];
+		});
+	} catch {
+		return [];
+	}
 }
 
 function weeksFor(
@@ -375,12 +413,7 @@ export async function readPluginDetail(
 			started_at: row.started_at,
 			failed: tallies.get(name)?.failed ?? 0,
 			machine_name: names.get(row.machine_id) ?? row.machine_id,
-			projects: Object.entries(
-				JSON.parse(row.counts_by_project ?? "{}") as Record<
-					string,
-					{ basis: "remote" | "root" }
-				>,
-			).map(([key, { basis }]) => ({ key, basis })),
+			projects: projectsOf(row.counts_by_project),
 		}));
 
 	return {
