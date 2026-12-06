@@ -222,6 +222,8 @@ in `apps/api/src/router.ts`. A machine token fails in `resolvePrincipal`.
   - The label: **flat** when the change is under 5 percentage points, or when
     either period has fewer than 5 sessions. Below the session threshold the
     sentence says *"too few sessions to call"* instead of declaring a trend.
+    The change is rounded before it's compared, so an exact 5-point change
+    (10% to 15%, which floating point makes 4.999…) is a trend, not flat.
   - The finding sentences for both pages.
 - **`components/FailureRateChart.tsx`:** inline SVG, colored from
   `components/palette.ts`. It also has a visually hidden `<table>` with the
@@ -258,7 +260,13 @@ Each unit starts from a failing test.
 - **`db/plugin-health.ts`:**
   - Week bucketing across the November DST change in `America/New_York`: a
     Sunday 23:30 local session lands in the week it started in.
-  - Rows without `counts_by_type` are skipped.
+  - Rows without `counts_by_type` are skipped. So is a row whose stored JSON
+    doesn't parse or whose `started_at` isn't a date: one bad row costs that
+    session, never the page. A project entry with no valid `basis` is left
+    off its failed session.
+  - An inventory entry that isn't `{ id: string, scopes: object[] }` is
+    dropped, and the rest of that machine's inventory still counts.
+    `PUT /machine/inventory` checks only that `plugins` is an array.
   - A session with 40 failures counts once.
   - Failed sessions are capped at 25, newest first.
   - Revoked and removed machines are excluded from `machines` and
@@ -293,6 +301,11 @@ Each unit starts from a failing test.
 - one with too few sessions to call
 - one installed but silent
 - machines running two versions of the same plugin
+
+The seed is dated from the day it runs, so the 4-week periods move with the
+weekday. A fixture test buckets the seed into Monday-start weeks for every
+weekday in UTC, `America/New_York` and `Asia/Tokyo`, and checks that the four
+readings hold on all 21.
 
 ## Follow-up
 
