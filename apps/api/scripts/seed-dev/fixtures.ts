@@ -509,8 +509,9 @@ const SESSION_ROWS: SessionRow[] = [
  * day 7 to day 83:
  * - librarian fails more often in the last four weeks (worse),
  * - curator fails less often (better),
- * - historian fails one session in five throughout (flat),
- * - tribunal runs three times in all (too few to call).
+ * - historian fails one session in seven throughout (flat),
+ * - tribunal adds three runs here, on top of the week's two skipped ones, so
+ *   no four-week period holds five (too few to call).
  */
 function trendRows(): SessionRow[] {
 	const rows: SessionRow[] = [];
@@ -535,13 +536,17 @@ function trendRows(): SessionRow[] {
 			(recent ? n % 6 === 0 : n % 3 !== 0) ? "curatorFailed" : "foundNothing",
 			[[P.onlookerHttps, "remote", 60]],
 		]);
-		// historian: one in five, whatever the week.
+		// historian: one in seven, whatever the week. The existing week's
+		// failedBesideOutput rows land in the current period, so the density
+		// and phase were chosen by scanning every weekday in UTC, New York and
+		// Tokyo: the change stays under 5 points in all of them. A one-in-five
+		// rate read "worse" on a Sunday.
 		rows.push([
 			"seed-laptop",
 			day,
 			5,
 			45,
-			n % 5 === 0 ? "historianFailed" : "produced",
+			(n + 1) % 7 === 0 ? "historianFailed" : "produced",
 			[[P.onlookerSsh, "remote", 120]],
 		]);
 	}

@@ -1,5 +1,7 @@
 import { ZLesson } from "@onlooker-community/lesson-contract";
+import { roleOf } from "@onlooker-community/schema/event-roles";
 import { describe, expect, it } from "vitest";
+import { weekOf, windowWeeks } from "../../src/utils/weeks";
 import {
 	invites,
 	LABELS,
@@ -195,9 +197,7 @@ describe("seed sessions", () => {
 					age >= fromDay &&
 					age < toDay &&
 					Object.keys(s.body.counts_by_type ?? {}).some(
-						(t) =>
-							t.startsWith(`${plugin}.`) &&
-							/(errored|failed|unavailable)$/.test(t),
+						(t) => t.startsWith(`${plugin}.`) && roleOf(t) === "failed",
 					)
 				);
 			}).length;
@@ -210,6 +210,60 @@ describe("seed sessions", () => {
 		expect(failedIn("curator", 28, 56)).toBeGreaterThan(
 			failedIn("curator", 0, 28),
 		);
+	});
+
+	// The pages bucket by the reader's Monday-start weeks, and the current
+	// partial week counts, so the period boundary moves with the weekday and
+	// zone the seed is read in. Read the four trends the way the pages do, on
+	// every weekday in three zones, so none of them depends on the day the seed
+	// happens to run. The 5-point and 5-session thresholds are the web's
+	// FLAT_POINTS and MIN_SESSIONS, which the API can't import.
+	describe("on every weekday in every zone", () => {
+		const rate = (
+			rows: typeof all,
+			weeks: Set<string>,
+			plugin: string,
+			tz: string,
+		) => {
+			let ran = 0;
+			let failed = 0;
+			for (const s of rows) {
+				if (!weeks.has(weekOf(new Date(s.body.started_at), tz))) continue;
+				const roles = Object.keys(s.body.counts_by_type ?? {})
+					.filter((t) => t.startsWith(`${plugin}.`))
+					.map(roleOf);
+				if (!roles.some((r) => r !== "observed")) continue;
+				ran++;
+				if (roles.includes("failed")) failed++;
+			}
+			return { ran, failed, pct: ran ? (failed / ran) * 100 : 0 };
+		};
+
+		for (const tz of ["UTC", "America/New_York", "Asia/Tokyo"]) {
+			for (let shift = 0; shift < 7; shift++) {
+				it(`reads the four trends in ${tz}, ${shift} days on`, () => {
+					const now = new Date(NOW.getTime() + shift * 86_400_000);
+					const rows = sessions(now);
+					const weeks = windowWeeks(now, tz);
+					const last = new Set(weeks.slice(8));
+					const before = new Set(weeks.slice(4, 8));
+					const read = (plugin: string) => ({
+						last: rate(rows, last, plugin, tz),
+						before: rate(rows, before, plugin, tz),
+					});
+					const change = (plugin: string) => {
+						const r = read(plugin);
+						return r.last.pct - r.before.pct;
+					};
+
+					expect(change("librarian")).toBeGreaterThanOrEqual(5);
+					expect(change("curator")).toBeLessThanOrEqual(-5);
+					expect(Math.abs(change("historian"))).toBeLessThan(5);
+					const t = read("tribunal");
+					expect(Math.min(t.last.ran, t.before.ran)).toBeLessThan(5);
+				});
+			}
+		}
 	});
 
 	it("runs two versions of historian across dev's machines", () => {
