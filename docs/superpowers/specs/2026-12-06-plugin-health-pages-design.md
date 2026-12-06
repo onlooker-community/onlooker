@@ -61,10 +61,15 @@ The data is mostly there already:
 ## Shared package: `packages/plugin-health`
 
 - `pluginOf(type)` and `pluginTallies(countsByType)` move here unchanged, with
-  their tests. `apps/web/src/lib/pluginActivity.ts` re-imports them and keeps
+  their tests. `apps/web/src/lib/pluginActivity.ts` re-exports them and keeps
   its display logic.
-- It exports `PluginWeek = { week_start: string; sessions: number;
-  failed_sessions: number }`.
+- `EMITTERS`, `ONLOOKER_MARKETPLACE` and `installedOnlookerPlugins` move here
+  from `apps/web/src/lib/installedPlugins.ts`, which re-exports them. The
+  server needs the same "installed" and "silent" rules the home panel uses.
+  `installedOnlookerPlugins` takes a structural `InventoryLike`, so web's
+  `Inventory` and the API's parsed document both fit it.
+- No response types. As with `SessionSummary`, the API declares them in its db
+  module and `apps/web/src/api/pluginsApi.ts` mirrors them.
 - It depends on `@onlooker-community/schema` at `3.8.0`, the exact pin
   `apps/web` uses. It imports from the `event-roles` subpath only, never the
   root, because the root loads `node:fs`.
@@ -86,8 +91,12 @@ in `apps/api/src/router.ts`. A machine token fails in `resolvePrincipal`.
 }
 ```
 
+- `window.start` and each `week_start` are calendar dates (`"2026-09-14"`), the
+  Monday a week starts on in `tz`.
 - `weeks` has exactly 12 entries, oldest first. Weeks with no sessions are
   included with `sessions: 0`.
+- `plugins` comes back sorted by name. The web app sorts by trend, because
+  the trend is computed there.
 - `installed_machines` counts live machines (not revoked, not removed,
   inventory reported) where the plugin is enabled in some scope. As in
   `installedOnlookerPlugins`, `enabled: null` counts as enabled.
@@ -104,7 +113,9 @@ in `apps/api/src/router.ts`. A machine token fails in `resolvePrincipal`.
   weeks: PluginWeek[];
   failed_sessions: {
     machine_id: string; session_id: string; started_at: string;
-    failed: number; machine_name: string; projects: string[];
+    failed: number; machine_name: string;
+    /** From counts_by_project, so a root key can be named with its machine. */
+    projects: { key: string; basis: "remote" | "root" }[];
   }[];
   machines: {
     machine_id: string; machine_name: string; inventory_at: string;
@@ -118,10 +129,11 @@ in `apps/api/src/router.ts`. A machine token fails in `resolvePrincipal`.
 - `failed_sessions` holds the newest 25 sessions in the window with at least
   one failure from this plugin, newest first.
 - `machines` lists the user's live machines whose inventory includes
-  `<name>@onlooker-community`, with every scope as reported.
-- The response is a **404** when the name has no events in the window *and*
-  isn't installed on any of the user's live machines. Another user's plugin is
-  the same 404.
+  `<name>@onlooker-community`, with every scope as reported, disabled ones
+  included.
+- The response is a **404** when nothing in the window heard from the name
+  (no type, prefix or `plugins` entry) *and* no live machine's inventory lists
+  it. Another user's plugin is the same 404.
 
 ### Validation
 
@@ -138,13 +150,20 @@ in `apps/api/src/router.ts`. A machine token fails in `resolvePrincipal`.
 - One read: `machine_id, session_id, started_at, counts_by_type` for the user
   where `started_at >= window start`, through
   `session_summaries_user_started_idx`.
+- Week math lives in `apps/api/src/utils/weeks.ts`: `isTimeZone`, `weekOf`,
+  `windowWeeks` and `readFrom`. The query reads from 14 hours before UTC
+  midnight on the first week, which is early enough for any zone, and drops
+  rows `weekOf` places before the window.
 - Each row is classified with `pluginTallies`. Rows with empty
   `counts_by_type` (CLI older than 2.12.0) are skipped. That undercounts rather
   than inventing data, the same rule `lib/homeFailures.ts` documents.
 - Each session goes into a week by `started_at` in `tz`.
-- The detail route also reads `session_projects` for the 25 failed sessions,
-  and `machine_tokens` (name, inventory) for the user's live machines.
-- Response types go in `packages/api-contract`.
+- Both routes also read the user's `machine_tokens` (name, revoked, removed,
+  inventory). Projects come from the row's own `counts_by_project`, so there's
+  no `session_projects` read.
+- `packages/api-contract` gets contract cases for both routes: 401 without a
+  token, 200 with the envelope's shape, 400 `invalid_timezone`, and 404 for an
+  unknown name. Both the API and the web mock run them.
 
 ## Web app
 
@@ -153,10 +172,10 @@ in `apps/api/src/router.ts`. A machine token fails in `resolvePrincipal`.
 - `/plugins` and `/plugins/:name` go in `App.tsx`, inside the authenticated
   shell.
 - A new `SECTIONS` entry goes between Sessions and Projects, labeled
-  "Plugins". The icon must clear the 25% contrast floor in
-  `packages/brand/assets.test.ts`. `Plug` is the first candidate, since the home
-  panel already uses it.
-- `titles.ts` gets both titles. The detail title is the plugin's name.
+  "Plugins", with icon `Plug`. `Plug` is already in `UNPLATED_ICONS`, so the
+  25% contrast floor in `packages/brand/assets.test.ts` already covers it.
+- Titles come from `SECTIONS` through `titleFor`'s prefix match, so both
+  routes read "Plugins · Onlooker" and `titles.ts` needs no change.
 
 ### `/plugins`
 
@@ -191,7 +210,10 @@ in `apps/api/src/router.ts`. A machine token fails in `resolvePrincipal`.
 ### Units
 
 - **`api/pluginsApi.ts`:** `listPlugins(tz)` and `getPlugin(name, tz)`.
-  `mockApi.ts` returns non-empty plugin data in every shape the pages handle.
+  The mock holds no sessions (see its `/api/sessions`), so it answers
+  `/api/plugins` with an empty list and every name with a 404, the same as the
+  API for a fresh account. Page tests mock `pluginsApi` directly, and the local
+  seed covers every state against the real API.
 - **`lib/pluginTrend.ts`** is pure and tested. It computes:
   - The rate per week: `failed_sessions / sessions`, or null when
     `sessions === 0`.
