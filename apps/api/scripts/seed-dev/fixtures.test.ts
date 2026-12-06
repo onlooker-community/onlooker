@@ -120,8 +120,16 @@ describe("seed sessions", () => {
 	});
 
 	it("reaches back past the week, to the removed machine's last session", () => {
+		const removed = all.filter((s) => s.machine === "seed-old-desktop");
+		expect(removed.map((s) => s.body.started_at.slice(0, 10))).toEqual([
+			"2026-10-06",
+		]);
+	});
+
+	// ONL-327's trend rows run to day 83, older than the removed machine's.
+	it("reaches back twelve weeks for the plugin trends", () => {
 		const oldest = all.map((s) => s.body.started_at).sort()[0];
-		expect(oldest.slice(0, 10)).toBe("2026-10-06");
+		expect(oldest.slice(0, 10)).toBe("2026-08-29");
 	});
 
 	it("leaves exactly one session running", () => {
@@ -174,6 +182,45 @@ describe("seed sessions", () => {
 		expect(
 			all.some((s) => Object.keys(s.body.counts_by_project).length === 2),
 		).toBe(true);
+	});
+
+	// ONL-327: each trend the Plugins page draws needs history behind it. All
+	// of it is older than the home page's week, so the week's tests hold.
+	it("gives the plugin pages twelve weeks of trends", () => {
+		const failedIn = (plugin: string, fromDay: number, toDay: number) =>
+			all.filter((s) => {
+				const age =
+					(NOW.getTime() - Date.parse(s.body.started_at)) / 86_400_000;
+				return (
+					age >= fromDay &&
+					age < toDay &&
+					Object.keys(s.body.counts_by_type ?? {}).some(
+						(t) =>
+							t.startsWith(`${plugin}.`) &&
+							/(errored|failed|unavailable)$/.test(t),
+					)
+				);
+			}).length;
+
+		// librarian worse: more failures in the last 4 weeks than the 4 before.
+		expect(failedIn("librarian", 0, 28)).toBeGreaterThan(
+			failedIn("librarian", 28, 56),
+		);
+		// curator better: the reverse.
+		expect(failedIn("curator", 28, 56)).toBeGreaterThan(
+			failedIn("curator", 0, 28),
+		);
+	});
+
+	it("runs two versions of historian across dev's machines", () => {
+		const versions = machines(NOW)
+			.filter((m) => m.owner === "dev" && m.inventory)
+			.flatMap((m) =>
+				(m.inventory?.plugins ?? [])
+					.filter((p) => p.id === "historian@onlooker-community")
+					.flatMap((p) => p.scopes.map((s) => s.version)),
+			);
+		expect(new Set(versions).size).toBe(2);
 	});
 
 	it("gives every session a unique id", () => {
