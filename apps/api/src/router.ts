@@ -26,6 +26,8 @@ import {
 	handleForgotPassword,
 	handleGetInventory,
 	handleGetLesson,
+	handleGetPlugin,
+	handleGetPlugins,
 	handleGetProfile,
 	handleGetProjectLabels,
 	handleGetProjects,
@@ -427,6 +429,24 @@ export const ROUTES: Route[] = [
 		auth: "session",
 		cors: "app",
 		handler: handleGetSession,
+	},
+
+	// =========================================================================
+	// Plugins (is a plugin getting better or worse - ONL-327)
+	// =========================================================================
+	{
+		method: "GET",
+		path: "/api/plugins",
+		auth: "session",
+		cors: "app",
+		handler: handleGetPlugins,
+	},
+	{
+		method: "GET",
+		path: "/api/plugins/:name",
+		auth: "session",
+		cors: "app",
+		handler: handleGetPlugin,
 	},
 
 	// =========================================================================

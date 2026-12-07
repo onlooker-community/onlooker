@@ -5,13 +5,15 @@
  * Presentational, like HomeSessionsPanel. HomePage hands it the window's
  * sessions and what the machines' inventories say is installed; a read that
  * failed or is still running arrives as such, so the panel never names a
- * plugin silent on evidence it does not have.
+ * plugin silent on evidence it does not have. Each plugin's name links to its
+ * page at /plugins/:name (ONL-327).
  */
 
 import { useId } from "react";
 import { Link } from "react-router-dom";
 import type { SessionSummary } from "../api/sessionsApi";
 import { silentPlugins } from "../lib/installedPlugins";
+import { pluginPath } from "../lib/pluginPath";
 import { describePluginWeek, rollupPlugins } from "../lib/pluginRollup";
 import { plural } from "../lib/sessionRollup";
 import { PALETTE } from "./palette";
@@ -98,7 +100,13 @@ export default function HomePluginsPanel({
 									const flagged = `${week.failed} failed`;
 									return (
 										<li key={week.plugin}>
-											<span>{week.plugin}</span>:{" "}
+											<Link
+												to={pluginPath(week.plugin)}
+												style={{ color: PALETTE.accent }}
+											>
+												{week.plugin}
+											</Link>
+											:{" "}
 											{week.failed > 0 ? (
 												<>
 													<span style={{ color: PALETTE.danger }}>
@@ -131,8 +139,8 @@ export default function HomePluginsPanel({
 			</p>
 
 			<p style={{ margin: "var(--space-3) 0 0" }}>
-				<Link to="/sessions" style={{ color: PALETTE.accent }}>
-					Plugin activity per session
+				<Link to="/plugins" style={{ color: PALETTE.accent }}>
+					All plugins
 				</Link>
 			</p>
 		</Panel>

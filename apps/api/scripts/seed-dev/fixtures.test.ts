@@ -1,5 +1,7 @@
 import { ZLesson } from "@onlooker-community/lesson-contract";
+import { roleOf } from "@onlooker-community/schema/event-roles";
 import { describe, expect, it } from "vitest";
+import { weekOf, windowWeeks } from "../../src/utils/weeks";
 import {
 	invites,
 	LABELS,
@@ -120,8 +122,16 @@ describe("seed sessions", () => {
 	});
 
 	it("reaches back past the week, to the removed machine's last session", () => {
+		const removed = all.filter((s) => s.machine === "seed-old-desktop");
+		expect(removed.map((s) => s.body.started_at.slice(0, 10))).toEqual([
+			"2026-10-06",
+		]);
+	});
+
+	// ONL-327's trend rows run to day 83, older than the removed machine's.
+	it("reaches back twelve weeks for the plugin trends", () => {
 		const oldest = all.map((s) => s.body.started_at).sort()[0];
-		expect(oldest.slice(0, 10)).toBe("2026-10-06");
+		expect(oldest.slice(0, 10)).toBe("2026-08-29");
 	});
 
 	it("leaves exactly one session running", () => {
@@ -174,6 +184,97 @@ describe("seed sessions", () => {
 		expect(
 			all.some((s) => Object.keys(s.body.counts_by_project).length === 2),
 		).toBe(true);
+	});
+
+	// ONL-327: each trend the Plugins page draws needs history behind it. All
+	// of it is older than the home page's week, so the week's tests hold.
+	it("gives the plugin pages twelve weeks of trends", () => {
+		const failedIn = (plugin: string, fromDay: number, toDay: number) =>
+			all.filter((s) => {
+				const age =
+					(NOW.getTime() - Date.parse(s.body.started_at)) / 86_400_000;
+				return (
+					age >= fromDay &&
+					age < toDay &&
+					Object.keys(s.body.counts_by_type ?? {}).some(
+						(t) => t.startsWith(`${plugin}.`) && roleOf(t) === "failed",
+					)
+				);
+			}).length;
+
+		// librarian worse: more failures in the last 4 weeks than the 4 before.
+		expect(failedIn("librarian", 0, 28)).toBeGreaterThan(
+			failedIn("librarian", 28, 56),
+		);
+		// curator better: the reverse.
+		expect(failedIn("curator", 28, 56)).toBeGreaterThan(
+			failedIn("curator", 0, 28),
+		);
+	});
+
+	// The pages bucket by the reader's Monday-start weeks, and the current
+	// partial week counts, so the period boundary moves with the weekday and
+	// zone the seed is read in. Read the four trends the way the pages do, on
+	// every weekday in three zones, so none of them depends on the day the seed
+	// happens to run. The 5-point and 5-session thresholds are the web's
+	// FLAT_POINTS and MIN_SESSIONS, which the API can't import.
+	describe("on every weekday in every zone", () => {
+		const rate = (
+			rows: typeof all,
+			weeks: Set<string>,
+			plugin: string,
+			tz: string,
+		) => {
+			let ran = 0;
+			let failed = 0;
+			for (const s of rows) {
+				if (!weeks.has(weekOf(new Date(s.body.started_at), tz))) continue;
+				const roles = Object.keys(s.body.counts_by_type ?? {})
+					.filter((t) => t.startsWith(`${plugin}.`))
+					.map(roleOf);
+				if (!roles.some((r) => r !== "observed")) continue;
+				ran++;
+				if (roles.includes("failed")) failed++;
+			}
+			return { ran, failed, pct: ran ? (failed / ran) * 100 : 0 };
+		};
+
+		for (const tz of ["UTC", "America/New_York", "Asia/Tokyo"]) {
+			for (let shift = 0; shift < 7; shift++) {
+				it(`reads the four trends in ${tz}, ${shift} days on`, () => {
+					const now = new Date(NOW.getTime() + shift * 86_400_000);
+					const rows = sessions(now);
+					const weeks = windowWeeks(now, tz);
+					const last = new Set(weeks.slice(8));
+					const before = new Set(weeks.slice(4, 8));
+					const read = (plugin: string) => ({
+						last: rate(rows, last, plugin, tz),
+						before: rate(rows, before, plugin, tz),
+					});
+					const change = (plugin: string) => {
+						const r = read(plugin);
+						return r.last.pct - r.before.pct;
+					};
+
+					expect(change("librarian")).toBeGreaterThanOrEqual(5);
+					expect(change("curator")).toBeLessThanOrEqual(-5);
+					expect(Math.abs(change("historian"))).toBeLessThan(5);
+					const t = read("tribunal");
+					expect(Math.min(t.last.ran, t.before.ran)).toBeLessThan(5);
+				});
+			}
+		}
+	});
+
+	it("runs two versions of historian across dev's machines", () => {
+		const versions = machines(NOW)
+			.filter((m) => m.owner === "dev" && m.inventory)
+			.flatMap((m) =>
+				(m.inventory?.plugins ?? [])
+					.filter((p) => p.id === "historian@onlooker-community")
+					.flatMap((p) => p.scopes.map((s) => s.version)),
+			);
+		expect(new Set(versions).size).toBe(2);
 	});
 
 	it("gives every session a unique id", () => {

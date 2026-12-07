@@ -1,0 +1,26 @@
+{
+	"name": "@onlooker/plugin-health",
+	"private": true,
+	"description": "How a plugin's events are classified and when a plugin counts as installed, shared by apps/api and apps/web so the two can't count a failure differently",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"sideEffects": false,
+	"scripts": {
+		"lint": "biome check src",
+		"lint:fix": "biome check --write src",
+		"test": "vitest run",
+		"typecheck": "tsc --noEmit",
+		"clean": "rimraf node_modules .turbo"
+	},
+	"dependencies": {
+		"@onlooker-community/schema": "3.8.0"
+	},
+	"devDependencies": {
+		"@onlooker/config-biome": "workspace:*",
+		"@onlooker/config-typescript": "workspace:*",
+		"typescript": "^5.6.3",
+		"vitest": "^4.1.9"
+	}
+}

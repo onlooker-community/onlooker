@@ -83,3 +83,10 @@ export function resolveApiConfig(): ApiConfig {
 
 /** Resolved config for the current environment. */
 export const apiConfig: ApiConfig = resolveApiConfig();
+
+/**
+ * The marketing site, which holds each plugin's docs at /plugins/<name>.
+ * Constant rather than env-driven: staging and local builds link to the same
+ * public docs.
+ */
+export const WEBSITE_ORIGIN = "https://onlooker.dev";
