@@ -1,9 +1,9 @@
 {
-	"commit": "2dd497b450de47c15539c3184eca3ec150e2ebf1",
+	"commit": "64a23df5f26947a861de8f1ac4427c7477b0caf8",
 	"plugins": [
 		{
 			"name": "ecosystem",
-			"version": "0.89.3",
+			"version": "0.89.4",
 			"description": "Observability substrate for Claude Code. Provides the shared $ONLOOKER_DIR storage root (default $HOME/.onlooker), canonical schema-validated event emission, session and tool tracking hooks, and prompt rules. Other Onlooker plugins emit their events through it: without it they still run and keep their own files, but write nothing to the shared event log.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/README.md"
 		},
@@ -57,7 +57,7 @@
 		},
 		{
 			"name": "warden",
-			"version": "0.8.7",
+			"version": "0.8.8",
 			"description": "Untrusted-content gate. Scans content flowing in through WebFetch and Read for prompt-injection patterns, and when a threat is detected closes a session-scoped gate that blocks Write, Edit, MultiEdit, and Bash until the user explicitly clears it. Grounded in Meta's Agents Rule of Two: an agent should hold no more than two of {private data, external actions, untrusted content} at once — warden removes the external-actions property while untrusted content is in play. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/warden/README.md"
 		},
