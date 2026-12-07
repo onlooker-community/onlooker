@@ -149,12 +149,19 @@ describe("HomePluginsPanel", () => {
 		);
 	});
 
-	it("links through to the sessions", () => {
+	it("links each plugin's name to its page", () => {
 		renderPanel(historianWeek);
-		expect(
-			screen
-				.getByRole("link", { name: "Plugin activity per session" })
-				.getAttribute("href"),
-		).toBe("/sessions");
+		expect(screen.getByRole("link", { name: "historian" })).toHaveAttribute(
+			"href",
+			"/plugins/historian",
+		);
+	});
+
+	it("links to all plugins", () => {
+		renderPanel(historianWeek);
+		expect(screen.getByRole("link", { name: "All plugins" })).toHaveAttribute(
+			"href",
+			"/plugins",
+		);
 	});
 });

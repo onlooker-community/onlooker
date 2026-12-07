@@ -201,6 +201,18 @@ export function anonymousCases(fixture: ContractFixture): ContractCase[] {
 			status: 401,
 		},
 		{
+			name: "plugins, no token",
+			path: "/api/plugins?tz=America%2FNew_York",
+			init: { method: "GET" },
+			status: 401,
+		},
+		{
+			name: "plugin, no token",
+			path: "/api/plugins/curator?tz=America%2FNew_York",
+			init: { method: "GET" },
+			status: 401,
+		},
+		{
 			name: "projects, no token",
 			path: "/api/projects",
 			init: { method: "GET" },
@@ -640,6 +652,47 @@ export function authenticatedCases(): ContractCase[] {
 			init: { method: "GET" },
 			status: 400,
 			body: { error: { code: "invalid_project" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			name: "plugins, valid token",
+			path: "/api/plugins?tz=America%2FNew_York",
+			init: { method: "GET" },
+			status: 200,
+			// Arrays even for a fresh account: the page reads their lengths, and
+			// a missing key throws.
+			body: {
+				window: expectObject,
+				plugins: expectArray,
+				unclassified: expectArray,
+				silent: expectArray,
+			},
+			forbidden: NO_SECRETS,
+		},
+		{
+			name: "plugins, no timezone",
+			path: "/api/plugins",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_timezone" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			name: "plugin, no timezone",
+			path: "/api/plugins/curator",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_timezone" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			// A fresh account has no sessions and no machines, so every name is
+			// unknown. The API answers someone else's plugin with this same 404.
+			name: "plugin, unknown",
+			path: "/api/plugins/curator?tz=America%2FNew_York",
+			init: { method: "GET" },
+			status: 404,
+			body: { error: { code: "not_found" } },
 			forbidden: NO_SECRETS,
 		},
 		{

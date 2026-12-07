@@ -231,7 +231,7 @@ describe("HomePage", () => {
 		renderPage();
 
 		expect(
-			await screen.findByText("historian", { selector: "li span" }),
+			await screen.findByText("historian", { selector: "li a" }),
 		).toBeDefined();
 		expect(screen.getByRole("list", { name: "This week" }).textContent).toBe(
 			"historian: produced 4 in 1 session",

@@ -115,6 +115,10 @@ is, and every route's `auth` is one of:
 - `GET /api/public/lessons/:id` (none) - One public lesson, anonymously
 - `GET /api/activity` (session) - The reader's activity feed
 - `GET /api/sessions` (session) - The reader's session history, across machines
+- `GET /api/plugins` (session) - Per-plugin weekly failure rates; `tz` (IANA
+  timezone) is required
+- `GET /api/plugins/:name` (session) - One plugin's weeks, failed sessions and
+  machines; `tz` is required
 - `GET /api/projects` (session) - The reader's own projects
 - `GET /api/project-labels` (session) - Display names for projects
 - `PUT /api/project-labels` (session) - Set a project's display name

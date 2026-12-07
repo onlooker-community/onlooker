@@ -97,12 +97,13 @@ export interface Inventory {
 function plugin(
 	id: string,
 	enabled: (boolean | null)[] = [true],
+	version = "1.0.0",
 ): Inventory["plugins"][number] {
 	return {
 		id,
 		scopes: enabled.map((on, index) => ({
 			scope: index === 0 ? "user" : "~/src/onlooker",
-			version: "1.0.0",
+			version,
 			git_commit_sha: null,
 			installed_at: null,
 			last_updated: null,
@@ -181,7 +182,9 @@ export function machines(now: Date): SeedMachine[] {
 			lastUsedHoursAgo: 3,
 			retiredDaysAgo: null,
 			inventory: inventory(now, [
-				plugin("historian@onlooker-community"),
+				// One version behind the desktop, for the plugin page's
+				// versions note.
+				plugin("historian@onlooker-community", [true], "0.9.2"),
 				plugin("lineage@onlooker-community"),
 				plugin("counsel@onlooker-community"),
 				plugin("ecosystem@onlooker-community"),
@@ -384,6 +387,37 @@ const PROFILES: Record<
 		},
 		plugins: ["librarian"],
 	},
+	// ONL-327's trends. librarian and curator fail in their own ways;
+	// historian's steady rate is the flat line.
+	librarianFailed: {
+		types: {
+			"librarian.classifier.errored": 1,
+			"librarian.candidate.proposed": 1,
+			"tool.file.read": 14,
+		},
+		plugins: ["librarian"],
+	},
+	curatorFailed: {
+		types: {
+			"curator.scan.started": 1,
+			"curator.scan.errored": 1,
+			"tool.file.read": 10,
+		},
+		plugins: ["curator"],
+	},
+	historianFailed: {
+		types: {
+			"historian.retrieval.started": 1,
+			"historian.embedder.failed": 1,
+			"tool.file.read": 12,
+		},
+		plugins: ["historian"],
+	},
+	// tribunal ran only a handful of times: too few to call.
+	tribunalRan: {
+		types: { "tribunal.gate.errored": 1, "tool.file.read": 6 },
+		plugins: ["tribunal"],
+	},
 	// A CLI older than 2.12.0: prefixes only, no per-type counts.
 	oldCli: {
 		prefixes: { inspector: 4, tool: 16 },
@@ -469,6 +503,66 @@ const SESSION_ROWS: SessionRow[] = [
 	["seed-old-desktop", 45, 5, 120, "produced", [[P.retired, "root", 503]]],
 ];
 
+/**
+ * Twelve weeks of plugin history for the Plugins pages (ONL-327), all older
+ * than the home page's week so its counts don't move. Every other day, from
+ * day 7 to day 83:
+ * - librarian fails more often in the last four weeks (worse),
+ * - curator fails less often (better),
+ * - historian fails one session in seven throughout (flat),
+ * - tribunal adds three runs here, on top of the week's two skipped ones, so
+ *   no four-week period holds five (too few to call).
+ */
+function trendRows(): SessionRow[] {
+	const rows: SessionRow[] = [];
+	for (let day = 7; day <= 83; day += 2) {
+		const recent = day < 28;
+		const n = (day - 7) / 2;
+		// librarian: fails 2 runs in 3 recently, 1 in 6 before.
+		rows.push([
+			"seed-desktop",
+			day,
+			1,
+			30,
+			(recent ? n % 3 !== 0 : n % 6 === 0) ? "librarianFailed" : "librarian",
+			[[P.onlookerHttps, "remote", 80]],
+		]);
+		// curator: fails 1 run in 6 recently, 2 in 3 before.
+		rows.push([
+			"seed-desktop",
+			day,
+			3,
+			20,
+			(recent ? n % 6 === 0 : n % 3 !== 0) ? "curatorFailed" : "foundNothing",
+			[[P.onlookerHttps, "remote", 60]],
+		]);
+		// historian: one in seven, whatever the week. The existing week's
+		// failedBesideOutput rows land in the current period, so the density
+		// and phase were chosen by scanning every weekday in UTC, New York and
+		// Tokyo: the change stays under 5 points in all of them. A one-in-five
+		// rate read "worse" on a Sunday.
+		rows.push([
+			"seed-laptop",
+			day,
+			5,
+			45,
+			(n + 1) % 7 === 0 ? "historianFailed" : "produced",
+			[[P.onlookerSsh, "remote", 120]],
+		]);
+	}
+	for (const day of [15, 44, 71]) {
+		rows.push([
+			"seed-desktop",
+			day,
+			7,
+			10,
+			"tribunalRan",
+			[[P.unnamed, "remote", 20]],
+		]);
+	}
+	return rows;
+}
+
 function prefixesOf(types: Record<string, number>): Record<string, number> {
 	const prefixes: Record<string, number> = {};
 	for (const [type, count] of Object.entries(types)) {
@@ -479,7 +573,7 @@ function prefixesOf(types: Record<string, number>): Record<string, number> {
 }
 
 export function sessions(now: Date): SeedSession[] {
-	return SESSION_ROWS.map(
+	return [...SESSION_ROWS, ...trendRows()].map(
 		(
 			[machine, days, hours, minutes, profileName, projects, spawned],
 			index,

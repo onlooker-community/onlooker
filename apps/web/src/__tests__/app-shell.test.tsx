@@ -186,7 +186,8 @@ describe("AppShell", () => {
 		renderShell();
 		openAccountMenu();
 		const icons = document.querySelectorAll("img.pixel-icon");
-		expect(icons.length).toBe(10);
+		// The wordmark plus ten nav links; Plugins is the tenth (ONL-327).
+		expect(icons.length).toBe(11);
 		// Array.from, not a bare for-of: the project's `lib` has no DOM.Iterable,
 		// so NodeListOf<Element> is not directly iterable under this tsconfig.
 		for (const img of Array.from(icons)) {
@@ -198,7 +199,7 @@ describe("AppShell", () => {
 		const wordmark = screen.getByRole("link", { name: /onlooker/i });
 		const sizes = Array.from(icons).map((img) => img.getAttribute("width"));
 		expect(wordmark.querySelector("img")?.getAttribute("width")).toBe("32");
-		expect(sizes.filter((w) => w === "16").length).toBe(9);
+		expect(sizes.filter((w) => w === "16").length).toBe(10);
 	});
 });
 

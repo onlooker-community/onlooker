@@ -16,12 +16,14 @@
 		"@onlooker/auth-core": "workspace:*",
 		"@onlooker/db": "workspace:*",
 		"@onlooker-community/lesson-contract": "workspace:*",
+		"@onlooker-community/schema": "3.8.0",
 		"bcryptjs": "^2.4.3",
 		"drizzle-orm": "^0.31.2",
 		"jose": "^5.4.0",
 		"@onlooker/api-contract": "workspace:*",
 		"@onlooker/monitoring": "workspace:*",
 		"@onlooker/monitoring-sentry": "workspace:*",
+		"@onlooker/plugin-health": "workspace:*",
 		"@sentry/cloudflare": "10.74.0"
 	},
 	"devDependencies": {

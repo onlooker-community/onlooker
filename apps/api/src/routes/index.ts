@@ -77,6 +77,7 @@ export {
 	handleRemoveMember,
 	handleSetMemberRole,
 } from "./orgs-members";
+export { handleGetPlugin, handleGetPlugins } from "./plugins";
 export {
 	handleGetProjectLabels,
 	handlePutProjectLabel,
