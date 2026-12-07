@@ -1,33 +1,33 @@
 {
-	"commit": "c198b132a9be18276330fc0194b9ba070927d758",
+	"commit": "2dd497b450de47c15539c3184eca3ec150e2ebf1",
 	"plugins": [
 		{
 			"name": "ecosystem",
-			"version": "0.89.2",
+			"version": "0.89.3",
 			"description": "Observability substrate for Claude Code. Provides the shared $ONLOOKER_DIR storage root (default $HOME/.onlooker), canonical schema-validated event emission, session and tool tracking hooks, and prompt rules. Other Onlooker plugins emit their events through it: without it they still run and keep their own files, but write nothing to the shared event log.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/README.md"
 		},
 		{
 			"name": "archivist",
-			"version": "0.10.10",
+			"version": "0.10.11",
 			"description": "Structured session memory across context truncation: extracts decisions, dead ends, and open questions on PreCompact and reinjects the most important items at SessionStart. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/archivist/README.md"
 		},
 		{
 			"name": "cartographer",
-			"version": "0.13.8",
+			"version": "0.13.9",
 			"description": "Proactive periodic auditor of the persistent instruction layer (CLAUDE.md, AGENTS.md, .claude/rules/). Discovers all instruction files in the repo, extracts semantic maps, and surfaces contradictions, dead rules, stale references, scope collisions, and undocumented entities before they cause expensive agent misbehavior. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/cartographer/README.md"
 		},
 		{
 			"name": "tribunal",
-			"version": "1.11.0",
+			"version": "1.11.1",
 			"description": "Multi-agent execution with LLM-as-a-Judge quality gates. An Actor performs work; a jury of typed Judges scores it against a project-overridable rubric; a Meta-Judge reviews the jury for bias; the gate decides accept, retry, or exhaust. Grounded in LLM-as-a-Judge (Zheng et al. 2023) and LLM-as-a-Meta-Judge (Wu et al. 2024). Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/tribunal/README.md"
 		},
 		{
 			"name": "echo",
-			"version": "0.13.6",
+			"version": "0.13.7",
 			"description": "Measurement harness for LLM-as-judge evaluation of prompt-shaped files. Measures whether a judge discriminates between different inputs more reliably than it reproduces itself on identical input. Ships no hooks: the prompt-regression stop gate was retired in ONL-103 as measured-ineffective (see docs/adr/005).",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/echo/README.md"
 		},
@@ -45,13 +45,13 @@
 		},
 		{
 			"name": "scribe",
-			"version": "0.11.7",
+			"version": "0.11.8",
 			"description": "Intent documentation from agent activity. Captures why changes were made — problem context, decisions, tradeoffs — and distills them into readable artifacts at session end.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/scribe/README.md"
 		},
 		{
 			"name": "counsel",
-			"version": "0.13.8",
+			"version": "0.13.9",
 			"description": "Weekly synthesis and recommendations from the full observability stack. Reads all plugin event logs, produces a structured improvement brief, and injects it at session start when the last brief is stale.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/counsel/README.md"
 		},
@@ -69,7 +69,7 @@
 		},
 		{
 			"name": "librarian",
-			"version": "0.34.0",
+			"version": "0.34.1",
 			"description": "Consolidation layer between archivist's per-session artifacts and the user's durable typed memory store. Detects which session decisions, dead-ends, and open questions deserve to live across sessions, classifies them into the user/feedback/project/reference types, and queues them as proposals for explicit confirmation. Auto-promotion is opt-in. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/librarian/README.md"
 		},
@@ -87,7 +87,7 @@
 		},
 		{
 			"name": "assayer",
-			"version": "1.7.6",
+			"version": "1.7.7",
 			"description": "Claim verification. At session end, parses the agent's final message for testable claims (\"I ran the tests, they pass\", \"the build is green\") and checks each against the actual command results in the session transcript, classifying it corroborated, contradicted, or unverified. Catches lying-without-malice. Advisory only: it never blocks Stop. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/assayer/README.md"
 		},
