@@ -20,7 +20,7 @@ Spec: `docs/superpowers/specs/2026-12-06-plugin-health-pages-design.md`. Linear:
 - **Window** = 12 weeks (`WINDOW_WEEKS = 12`). Weeks start Monday at local midnight in the IANA `tz` the browser sends. Week keys are `"YYYY-MM-DD"`.
 - **Trend:** the last 4 weeks (`PERIOD_WEEKS = 4`) against the 4 before them. **Flat** when the change is under 5 percentage points (`FLAT_POINTS = 5`). **Thin** (flat, worded as "too few sessions to call") when either period has fewer than 5 sessions (`MIN_SESSIONS = 5`).
 - **Failed sessions** on the detail page are capped at 25 (`FAILED_SESSIONS_LIMIT = 25`), newest first.
-- **Validation:** `tz` is required. Invalid → 400 `invalid_timezone`; there's no UTC fallback. Names that don't match `^[a-z0-9-]{1,64}$` → 404 `not_found`.
+- **Validation:** `tz` is required. Invalid → 400 `invalid_timezone`; there's no UTC fallback. Names that don't match `^[a-z][a-z0-9_-]{0,63}$` (the plugin segment of what ingest accepts as an event type, so every listed name has a page) → 404 `not_found`.
 - **The Onlooker marketplace id** is `onlooker-community`. A plugin's inventory id is `<name>@onlooker-community`.
 - **The schema** is imported only from `@onlooker-community/schema/event-roles`, never from the package root, because the root loads `node:fs`. Its version is pinned exactly at `3.8.0` everywhere.
 - **The docs link** is `https://onlooker.dev/plugins/<name>`, shown only for plugins in `EMITTERS`.
@@ -1540,8 +1540,12 @@ import type { RouteParams, WorkerEnv } from "../types";
 import { ApiError } from "../types";
 import { isTimeZone } from "../utils/weeks.js";
 
-/** The shape the CLI emits plugin names in. Anything else names nothing. */
-const PLUGIN_NAME = /^[a-z0-9-]{1,64}$/;
+/**
+ * The plugin segment of what ingest accepts as an event type (sessions.ts
+ * EVENT_TYPE_PATTERN), so every name the list shows has a page. Anything else
+ * names nothing.
+ */
+const PLUGIN_NAME = /^[a-z][a-z0-9_-]{0,63}$/;
 
 /**
  * Required, and never defaulted to UTC: UTC weeks would quietly disagree with

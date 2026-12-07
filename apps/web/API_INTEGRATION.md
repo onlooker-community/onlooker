@@ -166,7 +166,8 @@ once and cannot show it again.
 
 ### Other Pages (requires auth)
 
-`/sessions` reads `GET /api/sessions`, `/projects` reads `GET /api/projects`
+`/sessions` reads `GET /api/sessions`, `/plugins` reads `GET /api/plugins`,
+`/plugins/:name` reads `GET /api/plugins/:name`, `/projects` reads `GET /api/projects`
 and `GET`/`PUT /api/project-labels`, and `/orgs` uses the `/api/orgs` routes.
 
 ## Testing Integration

@@ -141,7 +141,7 @@ in `apps/api/src/router.ts`. A machine token fails in `resolvePrincipal`.
   timeZone })` doesn't throw. Anything else returns 400 `invalid_timezone`.
   There's no UTC fallback, because UTC weeks would quietly disagree with the
   home page.
-- `:name` must match the plugin-name shape the CLI emits (`^[a-z0-9-]{1,64}$`).
+- `:name` must match the plugin segment of what ingest accepts as an event type (`^[a-z][a-z0-9_-]{0,63}$`), so every name the list shows has a page, underscores included.
   Anything else is a 404, not a 400, so this route never says why a name
   doesn't exist.
 
@@ -245,10 +245,10 @@ link changes from "Plugin activity per session" → `/sessions` to "All plugins"
 | --- | --- |
 | Loading | The existing `Loading` |
 | Request failed | The error panel the session page uses. No rate is shown. |
-| No events in 12 weeks | *"No plugin events in the last 12 weeks."* |
+| No events in 12 weeks | The list page says *"No plugin events in the last 12 weeks."*. The detail page's failed-sessions list says *"No session failed in the last 12 weeks."* |
 | No machine has reported inventory (`reporting_machines === 0`) | The versions section says so instead of showing an empty table |
 | Inventories reported, none has this plugin | The versions section says *"Not installed on any machine that reports its plugins."* |
-| Unknown plugin (404) | `NotFoundPage` |
+| Unknown plugin (404) | An `EmptyState` titled *"No plugin by that name has reported anything."*, matching `SessionDetailPage`, with a "Back to Plugins" action |
 
 ## Testing
 
