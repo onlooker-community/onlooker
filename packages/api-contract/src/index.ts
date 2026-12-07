@@ -678,6 +678,14 @@ export function authenticatedCases(): ContractCase[] {
 			forbidden: NO_SECRETS,
 		},
 		{
+			name: "plugin, no timezone",
+			path: "/api/plugins/curator",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_timezone" } },
+			forbidden: NO_SECRETS,
+		},
+		{
 			// A fresh account has no sessions and no machines, so every name is
 			// unknown. The API answers someone else's plugin with this same 404.
 			name: "plugin, unknown",

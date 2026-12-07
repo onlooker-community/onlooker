@@ -33,6 +33,7 @@ async function mint(access: string, name: string) {
 function pushSession(
 	machineToken: string,
 	counts_by_type: Record<string, number>,
+	plugin = "curator",
 ) {
 	return exports.default.fetch(`${BASE}/machine/sessions`, {
 		method: "POST",
@@ -49,10 +50,10 @@ function pushSession(
 					started_at: new Date().toISOString(),
 					ended_at: null,
 					event_count: 10,
-					counts_by_prefix: { tool: 9, curator: 1 },
+					counts_by_prefix: { tool: 9, [plugin]: 1 },
 					counts_by_type,
 					counts_by_project: {},
-					plugins: ["curator"],
+					plugins: [plugin],
 					prompts: 1,
 					compactions: 0,
 				},
@@ -162,6 +163,28 @@ describe("GET /api/plugins/:name", () => {
 			machine_name: "laptop",
 		});
 		expect(body.machines.map((m) => m.machine_name)).toEqual(["laptop"]);
+	});
+
+	// Ingest accepts an underscore in an event type's plugin segment, so a
+	// plugin that emits one is listed and must have a page.
+	it("serves a plugin whose name has an underscore", async () => {
+		const access = await signup("a@example.com");
+		const machine = await mint(access, "laptop");
+		await pushSession(
+			machine.token,
+			{ "my_plugin.thing.errored": 2 },
+			"my_plugin",
+		);
+
+		const response = await get(access, "/api/plugins/my_plugin?tz=UTC");
+
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as {
+			name: string;
+			weeks: { sessions: number }[];
+		};
+		expect(body.name).toBe("my_plugin");
+		expect(body.weeks.at(-1)?.sessions).toBe(1);
 	});
 
 	it("is 200 with empty weeks for a plugin installed but silent", async () => {

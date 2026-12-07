@@ -4,8 +4,12 @@ import type { RouteParams, WorkerEnv } from "../types";
 import { ApiError } from "../types";
 import { isTimeZone } from "../utils/weeks.js";
 
-/** The shape the CLI emits plugin names in. Anything else names nothing. */
-const PLUGIN_NAME = /^[a-z0-9-]{1,64}$/;
+/**
+ * The plugin segment of what ingest accepts as an event type (sessions.ts
+ * EVENT_TYPE_PATTERN), so every name the list shows has a page. Anything else
+ * names nothing.
+ */
+const PLUGIN_NAME = /^[a-z][a-z0-9_-]{0,63}$/;
 
 /**
  * Required, and never defaulted to UTC: UTC weeks would quietly disagree with

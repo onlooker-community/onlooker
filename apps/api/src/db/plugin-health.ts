@@ -231,26 +231,29 @@ function place(rows: WindowRow[], weeks: string[], tz: string): Placed[] {
 	return rows.flatMap((row) => {
 		// A row a machine's CLI wrote badly skips itself, the same understate-
 		// don't-invent rule as reporting(): one bad session must not take down
-		// every page the user has.
+		// every page the user has. Only the parsing is guarded; a bug in
+		// weekOf or pluginTallies should surface as a 500, not an empty page.
+		let started: Date;
+		let prefixes: object;
+		let plugins: string[];
+		let byType: Record<string, number>;
 		try {
-			const started = new Date(row.started_at);
+			started = new Date(row.started_at);
 			if (Number.isNaN(started.getTime())) return [];
-			const week = weekOf(started, tz);
-			// readFrom reads up to fourteen hours early, and a clock ahead of the
-			// server's can report a session after this week.
-			if (!inWindow.has(week)) return [];
-			const heard = new Set<string>([
-				...Object.keys(JSON.parse(row.counts_by_prefix) as object),
-				...(JSON.parse(row.plugins) as string[]),
-			]);
-			const tallies = pluginTallies(
-				JSON.parse(row.counts_by_type ?? "{}") as Record<string, number>,
-			);
-			for (const name of tallies.keys()) heard.add(name);
-			return [{ week, row, tallies, heard }];
+			prefixes = JSON.parse(row.counts_by_prefix) as object;
+			plugins = JSON.parse(row.plugins) as string[];
+			byType = JSON.parse(row.counts_by_type ?? "{}") as Record<string, number>;
 		} catch {
 			return [];
 		}
+		const week = weekOf(started, tz);
+		// readFrom reads up to fourteen hours early, and a clock ahead of the
+		// server's can report a session after this week.
+		if (!inWindow.has(week)) return [];
+		const heard = new Set<string>([...Object.keys(prefixes), ...plugins]);
+		const tallies = pluginTallies(byType);
+		for (const name of tallies.keys()) heard.add(name);
+		return [{ week, row, tallies, heard }];
 	});
 }
 

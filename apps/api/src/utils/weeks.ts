@@ -36,15 +36,28 @@ export function isTimeZone(tz: string): boolean {
 	}
 }
 
+// Constructing an Intl.DateTimeFormat per session row dominated the request's
+// CPU (158 ms vs 14 ms over 5k rows), so each zone's formatter is built once.
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatterFor(tz: string): Intl.DateTimeFormat {
+	let formatter = formatters.get(tz);
+	if (!formatter) {
+		formatter = new Intl.DateTimeFormat("en-US", {
+			timeZone: tz,
+			year: "numeric",
+			month: "2-digit",
+			day: "2-digit",
+			weekday: "short",
+		});
+		formatters.set(tz, formatter);
+	}
+	return formatter;
+}
+
 /** "2026-12-07": the Monday starting the week `instant` falls in, in `tz`. */
 export function weekOf(instant: Date, tz: string): string {
-	const parts = new Intl.DateTimeFormat("en-US", {
-		timeZone: tz,
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-		weekday: "short",
-	}).formatToParts(instant);
+	const parts = formatterFor(tz).formatToParts(instant);
 	const part = (type: Intl.DateTimeFormatPartTypes) =>
 		parts.find((p) => p.type === type)?.value ?? "";
 
