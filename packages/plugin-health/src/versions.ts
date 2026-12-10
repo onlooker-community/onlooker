@@ -23,14 +23,16 @@ export const MAX_VERSIONED_PLUGINS = 64;
 /** One plugin's versions in one session. An upgrade mid-session makes two. */
 export const MAX_VERSIONS_PER_PLUGIN = 8;
 
-const NUMERIC = /^\d+$/;
+const PART = /^(\d*)([\s\S]*)$/;
 
 /**
- * Negative when `a` is the older version. Dotted parts compare as numbers, so
- * 0.10.0 is newer than 0.9.2, which a string sort gets backwards. A numeric part
- * is newer than one that isn't, so a release beats its prerelease; two
- * non-numeric parts compare as strings; a version that runs out of parts first
- * is older.
+ * Negative when `a` is the older version. Each dotted part is a leading run of
+ * digits and an optional suffix. The digits compare as numbers, so 0.10.0 is
+ * newer than 0.9.2, which a string sort gets backwards, and so is 1.0.10-beta
+ * than 1.0.9 and 0.10.2+build.7 than 0.10.1 (the "+build" rides on the 2). A
+ * part with digits is newer than one without. With equal digits, a part with no
+ * suffix is newer than one with, so a release beats its prerelease; two
+ * suffixes compare as strings. A version that runs out of parts first is older.
  *
  * Zero only for identical strings: "1.01" and "1.1" are equal part by part, and
  * the final string comparison still orders them, so a sort is stable whatever
@@ -45,15 +47,17 @@ export function compareVersions(a: string, b: string): number {
 		if (x === y) continue;
 		if (x === undefined) return -1;
 		if (y === undefined) return 1;
-		const xNumeric = NUMERIC.test(x);
-		const yNumeric = NUMERIC.test(y);
-		if (xNumeric && yNumeric) {
-			const difference = Number(x) - Number(y);
+		const [, xDigits = "", xSuffix = ""] = PART.exec(x) ?? [];
+		const [, yDigits = "", ySuffix = ""] = PART.exec(y) ?? [];
+		if ((xDigits === "") !== (yDigits === "")) return xDigits === "" ? -1 : 1;
+		if (xDigits !== "") {
+			const difference = Number(xDigits) - Number(yDigits);
 			if (difference !== 0) return difference < 0 ? -1 : 1;
-			continue;
 		}
-		if (xNumeric !== yNumeric) return xNumeric ? 1 : -1;
-		return x < y ? -1 : 1;
+		if (xSuffix === ySuffix) continue;
+		if (xSuffix === "") return 1;
+		if (ySuffix === "") return -1;
+		return xSuffix < ySuffix ? -1 : 1;
 	}
 	return a < b ? -1 : a > b ? 1 : 0;
 }

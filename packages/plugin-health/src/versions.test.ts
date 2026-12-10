@@ -26,6 +26,36 @@ describe("compareVersions", () => {
 		]);
 	});
 
+	// "10-beta" has the prefix 10, which is more than 9.
+	it("compares a suffixed part by its leading digits first", () => {
+		expect(newestFirst(["1.0.9", "1.0.10-beta"])).toEqual([
+			"1.0.10-beta",
+			"1.0.9",
+		]);
+	});
+
+	// 0.10.2+build.7 splits on "." into 0, 10, "2+build", 7.
+	it("orders build metadata by the version it follows", () => {
+		expect(newestFirst(["0.10.1", "0.10.2+build.7"])).toEqual([
+			"0.10.2+build.7",
+			"0.10.1",
+		]);
+	});
+
+	it("puts a release ahead of its prereleases", () => {
+		expect(newestFirst(["1.0.0-alpha", "1.0.0", "1.0.0-beta"])).toEqual([
+			"1.0.0",
+			"1.0.0-beta",
+			"1.0.0-alpha",
+		]);
+	});
+
+	it("keeps a total order when a part is empty", () => {
+		expect(compareVersions("1..2", "1.0.2")).not.toBe(0);
+		expect(compareVersions("1.0.2", "1..2")).not.toBe(0);
+		expect(compareVersions("1..2", "1..2")).toBe(0);
+	});
+
 	it("compares two non-numeric parts as strings", () => {
 		expect(newestFirst(["1.0.0-alpha", "1.0.0-beta"])).toEqual([
 			"1.0.0-beta",

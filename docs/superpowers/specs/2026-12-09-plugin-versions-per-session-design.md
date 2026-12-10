@@ -121,10 +121,13 @@ Built in the same single pass over the 12-week window as today.
   - A session with two versions counts under both. That's rare, and splitting it
     would be guessing.
   - "Failed" uses the same definition as the weekly counts.
-  - Order: versions newest first by numeric comparison of each dot-separated
-    part, so 0.10.0 sorts before 0.9.2. Where one part is numeric and the other
-    isn't, the numeric one is newer (1.0.0 before 1.0.0-beta). Two non-numeric
-    parts compare as strings. `null` is always last. The comparison is
+  - Order: versions newest first. Each dot-separated part is a leading run of
+    digits and an optional suffix. The digits compare numerically, so 0.10.0
+    sorts before 0.9.2, 1.0.10-beta before 1.0.9, and 0.10.2+build.7 before
+    0.10.1 (the "+build" rides on the 2). A part with digits is newer than one
+    without. With equal digits, a part with no suffix is newer than one with
+    (1.0.0 before 1.0.0-beta); two suffixes compare as strings. A version that
+    runs out of parts first is older. `null` is always last. The comparison is
     `compareVersions` in `packages/plugin-health`; the web app keeps the API's
     order rather than sorting again.
 - **Each failed session** gains `versions: string[] | null`.
@@ -198,7 +201,8 @@ test. Versions change no counts, so they can't.
   - the 64-plugin and 8-version caps
   - `plugin_version` survives the read off a real JSONL line
 - **API:**
-  - `compareVersions`: 0.10.0 after 0.9.2, numeric before non-numeric, a
+  - `compareVersions`: 0.10.0 after 0.9.2, a suffixed part ordered by its
+    leading digits (1.0.10-beta after 1.0.9), a release before its prerelease, a
     shorter version older
   - upload: absent, `{}`, valid, and each invalid shape
   - stored null vs `{}`, and a null re-report keeping the stored map
