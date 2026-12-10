@@ -34,6 +34,7 @@ function pushSession(
 	machineToken: string,
 	counts_by_type: Record<string, number>,
 	plugin = "curator",
+	extra: Record<string, unknown> = {},
 ) {
 	return exports.default.fetch(`${BASE}/machine/sessions`, {
 		method: "POST",
@@ -56,6 +57,7 @@ function pushSession(
 					plugins: [plugin],
 					prompts: 1,
 					compactions: 0,
+					...extra,
 				},
 			],
 		}),
@@ -145,6 +147,28 @@ describe("GET /api/plugins", () => {
 });
 
 describe("GET /api/plugins/:name", () => {
+	// End to end: a version posted through the upload route comes back on
+	// the plugin's page.
+	it("returns the versions a machine reported", async () => {
+		const access = await signup("v@example.com");
+		const machine = await mint(access, "laptop");
+		await pushSession(machine.token, { "curator.scan.errored": 1 }, "curator", {
+			plugin_versions: { curator: ["0.8.7"] },
+		});
+
+		const response = await get(access, `/api/plugins/curator?tz=${TZ}`);
+
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as {
+			versions: { version: string | null; sessions: number; failed: number }[];
+			failed_sessions: { versions: string[] | null }[];
+		};
+		expect(body.versions).toMatchObject([
+			{ version: "0.8.7", sessions: 1, failed: 1 },
+		]);
+		expect(body.failed_sessions[0].versions).toEqual(["0.8.7"]);
+	});
+
 	it("returns one plugin's weeks, failed sessions and machines", async () => {
 		const access = await signup("a@example.com");
 		const machine = await mint(access, "laptop");
