@@ -2,8 +2,8 @@ import type { MachineVersions } from "../api/pluginsApi";
 
 /**
  * "3 machines on 0.7.1, 1 on 0.6.4." when the machines disagree, null when
- * they don't. From each machine's current inventory only: which version ran
- * in a past session isn't recorded yet (ONL-327's follow-ups).
+ * they don't. From each machine's current inventory: what is installed now.
+ * Which version ran in a past session is the version panel's (ONL-331).
  */
 export function versionsNote(machines: MachineVersions[]): string | null {
 	const counts = new Map<string, number>();

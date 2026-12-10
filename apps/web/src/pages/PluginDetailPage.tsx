@@ -11,14 +11,19 @@ import { EmptyState, Lead, Loading, Panel } from "../components/ui";
 import { describeError } from "../lib/apiErrors";
 import { EMITTERS } from "../lib/installedPlugins";
 import { detailFinding, readerTimeZone, trendOf } from "../lib/pluginTrend";
+import {
+	hasKnownVersions,
+	versionFinding,
+	versionRateLabel,
+} from "../lib/pluginVersionRates";
 import { versionsNote } from "../lib/pluginVersions";
 import { projectPath } from "../lib/projectPath";
 import { sessionPath } from "../lib/sessionPath";
 
 // One plugin's twelve weeks (ONL-327): which way it's heading, the sessions
-// it failed in, and the versions its machines run today. Versions come from
-// each machine's current inventory; which version ran in a past session isn't
-// recorded yet.
+// it failed in, and the versions its machines run today. Which version ran
+// in each session comes from the CLI (ONL-331); which version each machine
+// runs today comes from its inventory.
 
 type Read =
 	| { kind: "pending" }
@@ -44,6 +49,13 @@ function when(iso: string): string {
 		day: "numeric",
 		hour: "numeric",
 		minute: "2-digit",
+	});
+}
+
+function day(iso: string): string {
+	return new Date(iso).toLocaleDateString(undefined, {
+		month: "short",
+		day: "numeric",
 	});
 }
 
@@ -162,6 +174,61 @@ function Detail({
 				<FailureRateChart weeks={detail.weeks} />
 			</Panel>
 
+			<Panel title="Failure rate by version">
+				{hasKnownVersions(detail.versions) ? (
+					<>
+						<p
+							data-testid="version-finding"
+							style={{ margin: "0 0 var(--space-2)" }}
+						>
+							{versionFinding(detail.versions)}
+						</p>
+						<table
+							data-testid="version-table"
+							style={{ borderCollapse: "collapse", width: "100%" }}
+						>
+							<thead>
+								<tr style={muted}>
+									<th scope="col" style={{ textAlign: "left" }}>
+										Version
+									</th>
+									<th scope="col" style={{ textAlign: "left" }}>
+										Sessions
+									</th>
+									<th scope="col" style={{ textAlign: "left" }}>
+										% failed
+									</th>
+									<th scope="col" style={{ textAlign: "left" }}>
+										First seen
+									</th>
+									<th scope="col" style={{ textAlign: "left" }}>
+										Last seen
+									</th>
+								</tr>
+							</thead>
+							<tbody>
+								{detail.versions.map((v) => (
+									<tr key={v.version ?? "unknown"}>
+										<td style={{ fontFamily: "var(--font-data)" }}>
+											{v.version ?? "unknown"}
+										</td>
+										<td>{v.sessions}</td>
+										<td>{versionRateLabel(v)}</td>
+										<td style={muted}>{day(v.first_seen)}</td>
+										<td style={muted}>{day(v.last_seen)}</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</>
+				) : (
+					<p style={{ margin: 0, color: PALETTE.muted }}>
+						No versions recorded yet. Sessions record plugin versions once the
+						plugins and the onlooker CLI are upgraded.
+					</p>
+				)}
+			</Panel>
+
 			<Panel title="Sessions that failed">
 				{detail.failed_sessions.length === 0 ? (
 					<p style={{ margin: 0, color: PALETTE.muted }}>
@@ -181,6 +248,11 @@ function Detail({
 									{when(s.started_at)}
 								</Link>
 								<span>{s.machine_name}</span>
+								{s.versions ? (
+									<span style={{ fontFamily: "var(--font-data)" }}>
+										{s.versions.join(", ")}
+									</span>
+								) : null}
 								{s.projects.map((p) => {
 									// A root key names a path on one machine, so its label does too.
 									const machineId = p.basis === "root" ? s.machine_id : null;
