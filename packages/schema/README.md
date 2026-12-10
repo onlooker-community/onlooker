@@ -62,6 +62,7 @@ interface OnlookerEvent<T extends EventType = EventType> {
   cost_usd?: number;
   token_count?: number;
   redacted?: boolean;
+  plugin_version?: string;     // the emitting plugin's version, 1–64 of [0-9A-Za-z.+-]
 }
 ```
 

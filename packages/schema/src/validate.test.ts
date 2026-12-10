@@ -273,6 +273,33 @@ describe("validate", () => {
 		const result = validate(event);
 		expect(result.valid).toBe(true);
 	});
+
+	// ONL-331. The version of the plugin that sent the event, read from its
+	// own plugin.json by the emitter. Optional: every event from an emitter
+	// older than this field has none.
+	it("accepts a plugin_version", () => {
+		const result = validate({
+			...baseValid(),
+			plugin_version: "0.10.2+build.7",
+		});
+		expect(result.valid).toBe(true);
+	});
+
+	it("accepts a plugin_version of exactly 64 characters", () => {
+		const result = validate({ ...baseValid(), plugin_version: "1".repeat(64) });
+		expect(result.valid).toBe(true);
+	});
+
+	it.each([
+		["empty", ""],
+		["65 characters", "1".repeat(65)],
+		["holding a space", "1.0 beta"],
+		["holding a slash", "1.0/2"],
+		["a number", 1],
+	])("rejects a plugin_version that is %s", (_label, plugin_version) => {
+		const result = validate({ ...baseValid(), plugin_version });
+		expect(result.valid).toBe(false);
+	});
 });
 
 describe("validateOrThrow", () => {

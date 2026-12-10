@@ -56,6 +56,13 @@
 			"enum": ["remote", "root"],
 			"description": "Which derivation produced `project`. \"remote\" is portable across machines; \"root\" is machine-local, so the same remote-less repository on two machines yields two different keys. Consumers aggregating per repository should treat the two differently."
 		},
+		"plugin_version": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 64,
+			"pattern": "^[0-9A-Za-z.+-]+$",
+			"description": "Optional version of the plugin that emitted the event, read from that plugin's own .claude-plugin/plugin.json by the emitter. Absent when the emitter could not read one, or is older than this field."
+		},
 		"timestamp": {
 			"type": "string",
 			"format": "date-time",

@@ -1989,4 +1989,10 @@ export interface OnlookerEvent<T extends EventType = EventType> {
 	 * machines yields two different keys.
 	 */
 	project_basis?: "remote" | "root";
+	/**
+	 * Version of the plugin that emitted the event, from its own
+	 * `.claude-plugin/plugin.json`. Absent when the emitter could not read
+	 * one, or predates the field.
+	 */
+	plugin_version?: string;
 }
