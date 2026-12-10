@@ -44,6 +44,12 @@ export interface SessionSummaryInput {
 	 * both are stored as null, never as false.
 	 */
 	subordinate?: boolean | null;
+	/**
+	 * Plugin -> the versions of it that ran in this session (ONL-331). Absent
+	 * from every CLI older than the field, and stored as null then; `{}` means
+	 * the CLI looked and no event carried a version.
+	 */
+	plugin_versions?: Record<string, string[]>;
 }
 
 /** One repository's share of a session. Mirrors the CLI's own ProjectCount. */
@@ -108,6 +114,11 @@ export async function putSessionSummaries(
 				typeof summary.subordinate === "boolean"
 					? Number(summary.subordinate)
 					: null,
+			// null for absent, never "{}": see SessionSummaryInput.
+			plugin_versions:
+				summary.plugin_versions === undefined
+					? null
+					: JSON.stringify(summary.plugin_versions),
 			reported_at: reportedAt,
 		};
 
@@ -133,6 +144,9 @@ export async function putSessionSummaries(
 					// That's "unknown here", not a change, so it keeps what's
 					// stored; only a known value replaces one (ONL-303).
 					subordinate: sql`COALESCE(excluded.subordinate, ${session_summaries.subordinate})`,
+					// Same rule as subordinate: a report with no map keeps the
+					// stored one, and a map replaces it.
+					plugin_versions: sql`COALESCE(excluded.plugin_versions, ${session_summaries.plugin_versions})`,
 					reported_at: row.reported_at,
 				},
 			});

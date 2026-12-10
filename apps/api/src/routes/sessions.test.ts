@@ -1214,3 +1214,115 @@ describe("subordinate", () => {
 		expect(posted.status).toBe(400);
 	});
 });
+
+describe("plugin_versions", () => {
+	async function stored(machineId: string): Promise<string | null> {
+		const row = await db()
+			.prepare(
+				"SELECT plugin_versions FROM session_summaries WHERE machine_id = ?",
+			)
+			.bind(machineId)
+			.first<{ plugin_versions: string | null }>();
+		return row?.plugin_versions ?? null;
+	}
+
+	it.each([
+		["a map", { curator: ["0.8.7"], lineage: ["0.9.2", "0.10.0"] }],
+		["an empty map", {}],
+	])("stores %s as JSON", async (label, plugin_versions) => {
+		const access = await signup(`pv-${label.replace(/ /g, "-")}@example.com`);
+		const machine = await mint(access, "laptop");
+
+		const posted = await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ plugin_versions })],
+		});
+
+		expect(posted.status).toBe(200);
+		expect(JSON.parse((await stored(machine.id)) ?? "null")).toEqual(
+			plugin_versions,
+		);
+	});
+
+	// Every CLI before this field posts none. Nothing was recorded, which is
+	// not the same as "recorded, and there were none", so it is stored as null.
+	it("stores an absent map as null", async () => {
+		const access = await signup("pv-absent@example.com");
+		const machine = await mint(access, "laptop");
+
+		const posted = await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary()],
+		});
+
+		expect(posted.status).toBe(200);
+		expect(await stored(machine.id)).toBeNull();
+	});
+
+	// The subordinate rule (ONL-303): a report without the field didn't see
+	// it, so it keeps what's stored.
+	it("keeps a stored map when a re-report has none", async () => {
+		const access = await signup("pv-keep@example.com");
+		const machine = await mint(access, "laptop");
+
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ plugin_versions: { curator: ["0.8.7"] } })],
+		});
+		await post(machine.token, { schema_version: 1, sessions: [summary()] });
+
+		expect(JSON.parse((await stored(machine.id)) ?? "null")).toEqual({
+			curator: ["0.8.7"],
+		});
+	});
+
+	it("lets a map replace a map", async () => {
+		const access = await signup("pv-replace@example.com");
+		const machine = await mint(access, "laptop");
+
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ plugin_versions: { curator: ["0.8.7"] } })],
+		});
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ plugin_versions: { curator: ["0.8.7", "0.8.8"] } })],
+		});
+
+		expect(JSON.parse((await stored(machine.id)) ?? "null")).toEqual({
+			curator: ["0.8.7", "0.8.8"],
+		});
+	});
+
+	it.each([
+		["null", null],
+		["an array", [["curator", ["0.8.7"]]]],
+		["a name the pattern refuses", { Curator: ["0.8.7"] }],
+		["a version that is not a list", { curator: "0.8.7" }],
+		["an empty version list", { curator: [] }],
+		["a version the pattern refuses", { curator: ["0.8 beta"] }],
+		["a version that is not a string", { curator: [87] }],
+		[
+			"more than 8 versions",
+			{ curator: Array.from({ length: 9 }, (_, i) => `0.${i}.0`) },
+		],
+		[
+			"more than 64 plugins",
+			Object.fromEntries(
+				Array.from({ length: 65 }, (_, i) => [`p${i}`, ["1.0.0"]]),
+			),
+		],
+	])("refuses %s", async (label, plugin_versions) => {
+		const access = await signup(
+			`pv-bad-${label.replace(/ /g, "-")}@example.com`,
+		);
+		const machine = await mint(access, "laptop");
+
+		const response = await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ plugin_versions })],
+		});
+
+		expect(response.status).toBe(400);
+	});
+});

@@ -1,3 +1,9 @@
+import {
+	MAX_VERSIONED_PLUGINS,
+	MAX_VERSIONS_PER_PLUGIN,
+	PLUGIN_NAME_PATTERN,
+	PLUGIN_VERSION_PATTERN,
+} from "@onlooker/plugin-health";
 import { BROWSE_DEFAULT_LIMIT, InvalidCursorError } from "../db/lessons.js";
 import type { Principal } from "../db/pool.js";
 import type {
@@ -125,6 +131,37 @@ function isValidSubordinate(value: unknown): boolean {
 	return value === undefined || value === null || typeof value === "boolean";
 }
 
+/**
+ * Whether `plugin_versions` is absent, or a map of plugin -> 1 to 8 versions
+ * (ONL-331). Absent is valid for the reason it is for `subordinate`: every CLI
+ * older than this field posts none.
+ *
+ * Present but wrong fails the summary, as a bad `counts_by_type` does. The
+ * CLI keeps only names and versions matching these patterns, within these
+ * caps, so anything else came from something other than the CLI.
+ */
+function isValidPluginVersions(value: unknown): boolean {
+	if (value === undefined) return true;
+	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+		return false;
+	}
+	const entries = Object.entries(value as Record<string, unknown>);
+	return (
+		entries.length <= MAX_VERSIONED_PLUGINS &&
+		entries.every(
+			([plugin, versions]) =>
+				PLUGIN_NAME_PATTERN.test(plugin) &&
+				Array.isArray(versions) &&
+				versions.length >= 1 &&
+				versions.length <= MAX_VERSIONS_PER_PLUGIN &&
+				versions.every(
+					(version) =>
+						typeof version === "string" && PLUGIN_VERSION_PATTERN.test(version),
+				),
+		)
+	);
+}
+
 /** Whether a candidate has every field putSessionSummaries needs. */
 function isValidSummary(value: unknown): value is SessionSummaryInput {
 	if (typeof value !== "object" || value === null) return false;
@@ -148,7 +185,8 @@ function isValidSummary(value: unknown): value is SessionSummaryInput {
 		candidate.plugins.every((plugin) => typeof plugin === "string") &&
 		typeof candidate.prompts === "number" &&
 		typeof candidate.compactions === "number" &&
-		isValidSubordinate(candidate.subordinate)
+		isValidSubordinate(candidate.subordinate) &&
+		isValidPluginVersions(candidate.plugin_versions)
 	);
 }
 
