@@ -1,15 +1,9 @@
+import { PLUGIN_NAME_PATTERN } from "@onlooker/plugin-health";
 import { readPluginDetail, readPluginsOverview } from "../db/plugin-health.js";
 import type { Principal } from "../db/pool.js";
 import type { RouteParams, WorkerEnv } from "../types";
 import { ApiError } from "../types";
 import { isTimeZone } from "../utils/weeks.js";
-
-/**
- * The plugin segment of what ingest accepts as an event type (sessions.ts
- * EVENT_TYPE_PATTERN), so every name the list shows has a page. Anything else
- * names nothing.
- */
-const PLUGIN_NAME = /^[a-z][a-z0-9_-]{0,63}$/;
 
 /**
  * Required, and never defaulted to UTC: UTC weeks would quietly disagree with
@@ -64,7 +58,7 @@ export async function handleGetPlugin(
 	const { userId } = principal as Principal;
 	const tz = readTimeZone(request);
 	const name = params.name ?? "";
-	const detail = PLUGIN_NAME.test(name)
+	const detail = PLUGIN_NAME_PATTERN.test(name)
 		? await readPluginDetail(env.DB, userId, name, { tz, now: new Date() })
 		: null;
 	if (!detail) throw new ApiError(404, "not_found", "No such plugin");
