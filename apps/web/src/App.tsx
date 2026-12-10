@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { auth } from "./auth";
 import AppShell from "./components/AppShell";
 import ErrorBoundary from "./components/ErrorBoundary";
+import SessionViewTabs from "./components/SessionViewTabs";
 import { Button, Loading } from "./components/ui";
 import { monitor } from "./monitoring";
 import AcceptInvitePage from "./pages/AcceptInvitePage";
@@ -23,6 +24,7 @@ import ProjectsPage from "./pages/ProjectsPage";
 import ResetPasswordPage from "./pages/ResetPasswordPage";
 import SessionDetailPage from "./pages/SessionDetailPage";
 import SessionsPage from "./pages/SessionsPage";
+import SessionsTimePage from "./pages/SessionsTimePage";
 import SettingsPage from "./pages/SettingsPage";
 import SignupPage from "./pages/SignupPage";
 import VerifyEmailPage from "./pages/VerifyEmailPage";
@@ -265,7 +267,17 @@ export default function App() {
 							path="/sessions"
 							element={
 								<Protected>
+									<SessionViewTabs />
 									<SessionsPage />
+								</Protected>
+							}
+						/>
+						<Route
+							path="/sessions/time"
+							element={
+								<Protected>
+									<SessionViewTabs />
+									<SessionsTimePage />
 								</Protected>
 							}
 						/>

@@ -182,7 +182,16 @@ export default function SessionDetailPage() {
 	return (
 		<div>
 			<p style={{ margin: "0 0 var(--space-4)" }}>
-				<Link to="/sessions" style={{ color: PALETTE.accent }}>
+				<Link
+					to="/sessions"
+					style={{
+						display: "inline-flex",
+						alignItems: "center",
+						// A touch target, as the header's nav links are.
+						minHeight: "44px",
+						color: PALETTE.accent,
+					}}
+				>
 					← All sessions
 				</Link>
 			</p>
@@ -466,6 +475,8 @@ function Detail({
 						style={{
 							display: "flex",
 							flexDirection: "column",
+							justifyContent: "center",
+							minHeight: "44px",
 							color: PALETTE.accent,
 						}}
 					>
@@ -482,7 +493,9 @@ function Detail({
 						style={{
 							display: "flex",
 							flexDirection: "column",
+							justifyContent: "center",
 							alignItems: "flex-end",
+							minHeight: "44px",
 							color: PALETTE.accent,
 						}}
 					>
