@@ -43,6 +43,18 @@ export interface FailedSession {
 	failed: number;
 	machine_name: string;
 	projects: { key: string; basis: "remote" | "root" }[];
+	/** Null when the session's version wasn't recorded. */
+	versions: string[] | null;
+}
+
+/** One version's sessions in the window (ONL-331). */
+export interface VersionCount {
+	/** Null for the sessions whose version wasn't recorded. */
+	version: string | null;
+	sessions: number;
+	failed: number;
+	first_seen: string;
+	last_seen: string;
 }
 
 export interface MachineVersions {
@@ -57,6 +69,8 @@ export interface PluginDetail {
 	window: PluginWindow;
 	weeks: PluginWeek[];
 	failed_sessions: FailedSession[];
+	/** Newest first, unknown last: the API's order, which the page keeps. */
+	versions: VersionCount[];
 	machines: MachineVersions[];
 	reporting_machines: number;
 }
