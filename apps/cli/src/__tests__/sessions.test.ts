@@ -3,6 +3,8 @@ import {
 	DEFAULT_THRESHOLD,
 	type EventEnvelope,
 	MAX_TYPES_PER_SESSION,
+	MAX_VERSIONED_PLUGINS,
+	MAX_VERSIONS_PER_PLUGIN,
 	summarizeSessions,
 } from "../sessions";
 
@@ -470,5 +472,99 @@ describe("summarizeSessions / subordinate", () => {
 		}
 		const [summary] = await summarizeSessions(filling(), { subordinate });
 		expect(summary.subordinate).toBe(true);
+	});
+});
+
+describe("summarizeSessions / plugin_versions", () => {
+	/** One event per entry from `plugin`, each carrying that version. */
+	function versioned(
+		plugin: string,
+		versions: (string | undefined)[],
+		startMinute = 0,
+	): EventEnvelope[] {
+		return versions.map((plugin_version, i) => ({
+			event_type: `${plugin}.scan.complete`,
+			session_id: "s1",
+			machine_id: "m1",
+			plugin,
+			plugin_version,
+			timestamp: new Date(
+				Date.UTC(2026, 8, 17, 12, startMinute + i),
+			).toISOString(),
+		}));
+	}
+
+	// Enough unversioned harness events to clear the threshold on their own.
+	const padding = () => run("s1", filler(DEFAULT_THRESHOLD), 100);
+
+	it("records the one version a plugin ran", async () => {
+		const [summary] = await summarizeSessions([
+			...padding(),
+			...versioned("curator", ["0.8.7", "0.8.7"]),
+		]);
+		expect(summary.plugin_versions).toEqual({ curator: ["0.8.7"] });
+	});
+
+	it("records both sides of an upgrade mid-session, sorted", async () => {
+		const [summary] = await summarizeSessions([
+			...padding(),
+			...versioned("lineage", ["0.9.2", "0.10.0"]),
+		]);
+		// A plain string sort: the CLI orders for a stable body, not for
+		// reading. The API orders versions by number.
+		expect(summary.plugin_versions).toEqual({ lineage: ["0.10.0", "0.9.2"] });
+	});
+
+	it("drops a version of the wrong shape but still counts the event", async () => {
+		const [summary] = await summarizeSessions([
+			...padding(),
+			...versioned("curator", ["0.8 beta", "0.8.7"]),
+		]);
+		expect(summary.plugin_versions).toEqual({ curator: ["0.8.7"] });
+		expect(summary.event_count).toBe(DEFAULT_THRESHOLD + 2);
+		expect(summary.counts_by_type["curator.scan.complete"]).toBe(2);
+	});
+
+	it("drops a version whose plugin name is not one", async () => {
+		const [summary] = await summarizeSessions([
+			...padding(),
+			...versioned("Curator", ["0.8.7"]),
+		]);
+		expect(summary.plugin_versions).toEqual({});
+	});
+
+	it("gives a session with no versioned events an empty map", async () => {
+		const [summary] = await summarizeSessions([
+			...padding(),
+			...versioned("curator", [undefined]),
+		]);
+		expect(summary.plugin_versions).toEqual({});
+	});
+
+	it("keeps at most MAX_VERSIONED_PLUGINS plugins, first seen first", async () => {
+		const events = Array.from({ length: MAX_VERSIONED_PLUGINS + 1 }, (_, i) =>
+			versioned(`p${i}`, ["1.0.0"], i),
+		).flat();
+		const [summary] = await summarizeSessions([...padding(), ...events]);
+		const plugins = Object.keys(summary.plugin_versions);
+		expect(plugins).toHaveLength(MAX_VERSIONED_PLUGINS);
+		expect(plugins).not.toContain(`p${MAX_VERSIONED_PLUGINS}`);
+	});
+
+	it("keeps at most MAX_VERSIONS_PER_PLUGIN versions of one plugin", async () => {
+		const versions = Array.from(
+			{ length: MAX_VERSIONS_PER_PLUGIN + 1 },
+			(_, i) => `0.${i}.0`,
+		);
+		const [summary] = await summarizeSessions([
+			...padding(),
+			...versioned("curator", [...versions, "0.0.0"]),
+		]);
+		expect(summary.plugin_versions.curator).toHaveLength(
+			MAX_VERSIONS_PER_PLUGIN,
+		);
+		expect(summary.plugin_versions.curator).not.toContain(
+			`0.${MAX_VERSIONS_PER_PLUGIN}.0`,
+		);
 	});
 });

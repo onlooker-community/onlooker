@@ -657,6 +657,35 @@ describe("readEventEnvelopes / streamEnvelopes", () => {
 		expect(envelope.project_basis).toBe("root");
 	});
 
+	// The same hop as project above: the fold's tests build envelopes as
+	// literals, so only a read over a real line proves the version survives.
+	it("carries plugin_version off the line", async () => {
+		const env = withEvents([
+			{
+				...event("curator.scan.complete", "2026-09-01T00:00:00Z"),
+				plugin: "curator",
+				plugin_version: "0.8.7",
+			},
+		]);
+		const { envelopes } = await readEventEnvelopes(env);
+
+		const [envelope] = await collect(envelopes);
+		expect(envelope.plugin_version).toBe("0.8.7");
+	});
+
+	it("drops a plugin_version that is not a string", async () => {
+		const env = withEvents([
+			{
+				...event("curator.scan.complete", "2026-09-01T00:00:00Z"),
+				plugin_version: 87,
+			},
+		]);
+		const { envelopes } = await readEventEnvelopes(env);
+
+		const [envelope] = await collect(envelopes);
+		expect(envelope.plugin_version).toBeUndefined();
+	});
+
 	// Absence is the documented value for "not attributable" - a non-git
 	// directory, or an emitter older than ecosystem 0.71.0. Every event in the
 	// log predating that release is this case, so it is the common one, not

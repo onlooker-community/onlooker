@@ -39,6 +39,14 @@ export interface EventEnvelope {
 	 * differently rather than summing them.
 	 */
 	project_basis?: "remote" | "root";
+	/**
+	 * The version of `plugin` that sent this event, from that plugin's own
+	 * plugin.json (ONL-331). Absent from every emitter older than ecosystem's
+	 * change, and whenever the emitter could not read one.
+	 *
+	 * Still envelope, not payload - the safety story above is unchanged.
+	 */
+	plugin_version?: string;
 }
 
 /** One repository's share of a session, as `counts_by_project` records it. */
@@ -100,6 +108,18 @@ export interface SessionSummary {
 	 * boolean leaves the machine - never the parent's id.
 	 */
 	subordinate: boolean | null;
+	/**
+	 * Plugin -> the versions of it that sent events in this session, sorted
+	 * (ONL-331). One version usually, two when the plugin was upgraded
+	 * mid-session.
+	 *
+	 * Envelope only: the emitter stamps the version on the event, so this
+	 * reads no payload. An event counts only when its plugin and version both
+	 * match the patterns below. A bad version is dropped and the event still
+	 * counts everywhere else, the way an odd type is left out of
+	 * `counts_by_type`. Empty, never null, when no event carried one.
+	 */
+	plugin_versions: Record<string, string[]>;
 }
 
 /**
@@ -139,6 +159,29 @@ export const EVENT_TYPE_PATTERN =
  */
 export const MAX_TYPES_PER_SESSION = 128;
 
+/**
+ * A plugin name: the plugin segment of EVENT_TYPE_PATTERN (ONL-327).
+ *
+ * This and the three below are copies of packages/plugin-health's, which the
+ * API checks uploads against. The CLI is published on its own and can't
+ * depend on that package, so scripts/source-guards.test.sh keeps the copies
+ * identical: if the API's were narrower, it would refuse whole chunks of
+ * this machine's sessions.
+ */
+export const PLUGIN_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
+
+/** The schema's `plugin_version`: 1 to 64 letters, digits, `.`, `+` or `-`. */
+export const PLUGIN_VERSION_PATTERN = /^(?=.{1,64}$)[0-9A-Za-z.+-]+$/;
+
+/** Plugins with versions in one session; any past this are dropped. */
+export const MAX_VERSIONED_PLUGINS = 64;
+
+/**
+ * One plugin's versions in one session. An upgrade makes two, so eight
+ * bounds a writer that mints a version per event rather than a real session.
+ */
+export const MAX_VERSIONS_PER_PLUGIN = 8;
+
 /** The part of an event type before the first dot, per eventlog.ts. */
 function prefixOf(eventType: string): string {
 	const dot = eventType.indexOf(".");
@@ -158,6 +201,8 @@ interface Accumulator {
 	plugins: Set<string>;
 	prompts: number;
 	compactions: number;
+	/** A Map, not an object: a name is what the log said. See counts_by_prefix. */
+	plugin_versions: Map<string, Set<string>>;
 }
 
 /**
@@ -224,6 +269,7 @@ export async function summarizeSessions(
 				plugins: new Set(),
 				prompts: 0,
 				compactions: 0,
+				plugin_versions: new Map(),
 			};
 			sessions.set(event.session_id, acc);
 		}
@@ -247,6 +293,23 @@ export async function summarizeSessions(
 		}
 
 		if (event.plugin) acc.plugins.add(event.plugin);
+
+		if (
+			event.plugin &&
+			event.plugin_version &&
+			PLUGIN_NAME_PATTERN.test(event.plugin) &&
+			PLUGIN_VERSION_PATTERN.test(event.plugin_version)
+		) {
+			let seen = acc.plugin_versions.get(event.plugin);
+			if (!seen && acc.plugin_versions.size < MAX_VERSIONED_PLUGINS) {
+				seen = new Set();
+				acc.plugin_versions.set(event.plugin, seen);
+			}
+			// A version already kept is a no-op; a new one waits for room.
+			if (seen && seen.size < MAX_VERSIONS_PER_PLUGIN) {
+				seen.add(event.plugin_version);
+			}
+		}
 
 		// Both fields or neither, matching what the emitter will send: a key
 		// without its basis is not attributable, because nothing here could
@@ -287,6 +350,12 @@ export async function summarizeSessions(
 			prompts: acc.prompts,
 			compactions: acc.compactions,
 			subordinate: opts.subordinate?.get(session_id) ?? null,
+			plugin_versions: Object.fromEntries(
+				[...acc.plugin_versions].map(([plugin, versions]) => [
+					plugin,
+					[...versions].sort(),
+				]),
+			),
 		});
 	}
 	return summaries;

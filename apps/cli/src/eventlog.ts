@@ -500,12 +500,13 @@ async function* emptyEnvelopes(): AsyncGenerator<EventEnvelope> {}
  * a caller passes `onSessionStart` (see `SessionStart`), and
  * `parent_session_id` and `attended` when it passes `onSubordinate` (see
  * `subordinateOf`). Only `event_type`, `session_id`, `timestamp`,
- * `machine_id`, `plugin`, `project` and `project_basis` are pulled off each
- * parsed line - all envelope fields, which is what keeps the payload-safety
- * boundary this projection draws intact. The list is exhaustive on purpose: a
- * field absent from it is a field `summarizeSessions` can never see, however
- * faithfully the emitter writes it, and the fold's own tests cannot catch that
- * because they build envelopes as object literals rather than reading a log.
+ * `machine_id`, `plugin`, `plugin_version`, `project` and `project_basis` are
+ * pulled off each parsed line - all envelope fields, which is what keeps the
+ * payload-safety boundary this projection draws intact. The list is
+ * exhaustive on purpose: a field absent from it is a field `summarizeSessions`
+ * can never see, however faithfully the emitter writes it, and the fold's own
+ * tests cannot catch that because they build envelopes as object literals
+ * rather than reading a log.
  *
  * A line that is not valid JSON, or is missing a required field, is skipped
  * rather than aborting the pass: the log is appended by many independent
@@ -594,6 +595,10 @@ async function* streamEnvelopes(
 				project:
 					typeof record.project === "string" ? record.project : undefined,
 				project_basis: basis,
+				plugin_version:
+					typeof record.plugin_version === "string"
+						? record.plugin_version
+						: undefined,
 			};
 		}
 	} catch (error) {

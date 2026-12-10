@@ -631,6 +631,42 @@ else
 fi
 
 echo
+echo "source-guards: the CLI and API agree on what a plugin version looks like"
+
+# ONL-331. The CLI keeps a session's versions only for names and versions that
+# match these patterns, within these caps, and the API refuses a body holding
+# anything else. If the API's copy (packages/plugin-health, which the CLI
+# can't depend on) is ever narrower, whole chunks of a machine's sessions are
+# refused; if wider, it stops being a check. So both must stay identical.
+plugin_versions_ts="${ROOT}/packages/plugin-health/src/versions.ts"
+for name in PLUGIN_NAME_PATTERN PLUGIN_VERSION_PATTERN; do
+	cli="$(regex_literal "${name}" "${cli_sessions}")"
+	api="$(regex_literal "${name}" "${plugin_versions_ts}")"
+	if [[ -z "${cli}" || -z "${api}" ]]; then
+		fail "both ${name}s are still one-line regex literals" \
+			"CLI '${cli:-none}', plugin-health '${api:-none}'"
+	elif [[ "${cli}" == "${api}" ]]; then
+		pass "the CLI and API hold ${name} to the same literal"
+	else
+		fail "the CLI and API hold ${name} to the same literal" \
+			"CLI ${cli}, plugin-health ${api}"
+	fi
+done
+for name in MAX_VERSIONED_PLUGINS MAX_VERSIONS_PER_PLUGIN; do
+	cli="$(const_expr "${name}" "${cli_sessions}")"
+	api="$(const_expr "${name}" "${plugin_versions_ts}")"
+	if [[ -z "${cli}" || -z "${api}" ]]; then
+		fail "both ${name}s are still plain integer constants" \
+			"CLI '${cli:-none}', plugin-health '${api:-none}'"
+	elif (( cli == api )); then
+		pass "the CLI and API cap ${name} at the same $(( cli ))"
+	else
+		fail "the CLI and API cap ${name} at the same number" \
+			"CLI $(( cli )), plugin-health $(( api ))"
+	fi
+done
+
+echo
 echo "source-guards: every TypeScript workspace is typechecked"
 
 # ONL-100. CI's `pnpm typecheck` is `turbo run typecheck`, which runs only in
