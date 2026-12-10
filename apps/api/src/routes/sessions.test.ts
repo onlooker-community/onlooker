@@ -1229,6 +1229,17 @@ describe("plugin_versions", () => {
 	it.each([
 		["a map", { curator: ["0.8.7"], lineage: ["0.9.2", "0.10.0"] }],
 		["an empty map", {}],
+		// The caps themselves are accepted; one past each is refused below.
+		[
+			"eight versions of one plugin",
+			{ curator: Array.from({ length: 8 }, (_, i) => `0.${i}.0`) },
+		],
+		[
+			"sixty-four plugins",
+			Object.fromEntries(
+				Array.from({ length: 64 }, (_, i) => [`p${i}`, ["1.0.0"]]),
+			),
+		],
 	])("stores %s as JSON", async (label, plugin_versions) => {
 		const access = await signup(`pv-${label.replace(/ /g, "-")}@example.com`);
 		const machine = await mint(access, "laptop");
