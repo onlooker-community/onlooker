@@ -233,6 +233,48 @@ describe("text accents", () => {
 	}
 });
 
+// The time view's heatmap (ONL-332). A cell prints its minutes, so each fill
+// with a number on it holds its ink at AA, as a text accent does. "none" never
+// carries a number, so it has no ink to check. The steps must also move away
+// from the ground in order: a ramp whose "low" sat further out than "mid"
+// would rank an hour wrongly to anyone reading the color, and the numbers
+// would still pass.
+describe("heat ramp", () => {
+	const STEPS = [
+		"--heat-none",
+		"--heat-low",
+		"--heat-mid",
+		"--heat-high",
+		"--heat-peak",
+	];
+	const INK: Array<[string, string]> = [
+		["--heat-low", "--heat-ink-low"],
+		["--heat-mid", "--heat-ink-low"],
+		["--heat-high", "--heat-ink-high"],
+		["--heat-peak", "--heat-ink-high"],
+	];
+	for (const [name, sel] of THEMES) {
+		for (const [fill, ink] of INK) {
+			it(`${name}: ${ink} on ${fill} is at least AA`, () => {
+				const t = tokens(block(sel));
+				expect(t[fill], `${fill} missing from ${sel}`).toBeDefined();
+				expect(t[ink], `${ink} missing from ${sel}`).toBeDefined();
+				expect(contrast(t[ink], t[fill])).toBeGreaterThanOrEqual(4.5);
+			});
+		}
+		it(`${name}: each step stands further from --ground than the last`, () => {
+			const t = tokens(block(sel));
+			const distances = STEPS.map((step) => {
+				expect(t[step], `${step} missing from ${sel}`).toBeDefined();
+				return contrast(t[step], t["--ground"]);
+			});
+			for (let i = 1; i < distances.length; i++) {
+				expect(distances[i]).toBeGreaterThan(distances[i - 1]);
+			}
+		});
+	}
+});
+
 // --shadow is the hard offset that gives the 16-bit treatment its depth, and the
 // decision recorded here is that it is decorative and exempt from a contrast
 // floor. That is not a concession - no floor is reachable. Against the night

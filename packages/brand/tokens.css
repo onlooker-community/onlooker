@@ -82,6 +82,20 @@
 	--red: #ff9c9c;
 	--mark: #db3a3a;
 	--shadow: #141222;
+
+	/* The time view's heatmap (ONL-332): five steps of session time in an
+	 * hour, none to peak, each further from the ground than the one before.
+	 * Themed, unlike a plate, because "none" has to sit just off whichever
+	 * ground is showing. The minutes printed in a cell take --heat-ink-low on
+	 * low and mid and --heat-ink-high on high and peak; tokens.test.ts holds
+	 * every pairing at AA. Named, not numbered: the tests read [a-z-] names. */
+	--heat-none: #2c2848;
+	--heat-low: #17564f;
+	--heat-mid: #1f7a70;
+	--heat-high: #00b896;
+	--heat-peak: #00d4aa;
+	--heat-ink-low: #ffffff;
+	--heat-ink-high: #221f38;
 }
 
 /* Day is a daytime tileset, not an inversion. Same world, sun up. */
@@ -100,6 +114,14 @@
 		--red: #8c1b25;
 		--mark: #8c1b25;
 		--shadow: #9c95c2;
+
+		--heat-none: #c9c9e8;
+		--heat-low: #8fcdbf;
+		--heat-mid: #3fa58d;
+		--heat-high: #1f7a70;
+		--heat-peak: #004d3e;
+		--heat-ink-low: #141222;
+		--heat-ink-high: #ffffff;
 	}
 }
 
@@ -117,6 +139,14 @@
 	--red: #8c1b25;
 	--mark: #8c1b25;
 	--shadow: #9c95c2;
+
+	--heat-none: #c9c9e8;
+	--heat-low: #8fcdbf;
+	--heat-mid: #3fa58d;
+	--heat-high: #1f7a70;
+	--heat-peak: #004d3e;
+	--heat-ink-low: #141222;
+	--heat-ink-high: #ffffff;
 }
 
 :root[data-theme="dark"] {
@@ -133,4 +163,12 @@
 	--red: #ff9c9c;
 	--mark: #db3a3a;
 	--shadow: #141222;
+
+	--heat-none: #2c2848;
+	--heat-low: #17564f;
+	--heat-mid: #1f7a70;
+	--heat-high: #00b896;
+	--heat-peak: #00d4aa;
+	--heat-ink-low: #ffffff;
+	--heat-ink-high: #221f38;
 }
