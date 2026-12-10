@@ -209,7 +209,12 @@ function Detail({
 							<tbody>
 								{detail.versions.map((v) => (
 									<tr key={v.version ?? "unknown"}>
-										<td style={{ fontFamily: "var(--font-data)" }}>
+										<td
+											style={{
+												fontFamily: "var(--font-data)",
+												overflowWrap: "anywhere",
+											}}
+										>
 											{v.version ?? "unknown"}
 										</td>
 										<td>{v.sessions}</td>
