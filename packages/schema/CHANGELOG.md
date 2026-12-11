@@ -4,6 +4,13 @@ All notable changes to `@onlooker-community/schema` will be documented in this f
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.14.0](https://github.com/onlooker-community/schema/compare/v3.13.0...v3.14.0) (2026-12-10)
+
+
+### Features
+
+* **events:** accept optional plugin_version on the envelope :sparkles: ([#122](https://github.com/onlooker-community/schema/issues/122)) ([e1e243e](https://github.com/onlooker-community/schema/commit/e1e243e2b54dc0b0e5a61d09e8eb3c7fd95446e9))
+
 ## [3.13.0](https://github.com/onlooker-community/schema/compare/v3.12.0...v3.13.0) (2026-11-28)
 
 
