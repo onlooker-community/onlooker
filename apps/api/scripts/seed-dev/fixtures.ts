@@ -312,6 +312,8 @@ export interface SessionBody {
 	compactions: number;
 	/** True when another session or a script started this one (ONL-221). */
 	subordinate?: boolean;
+	/** Plugin -> the versions that ran (ONL-331). Absent for an older CLI. */
+	plugin_versions?: Record<string, string[]>;
 }
 
 export interface SeedSession {
@@ -425,7 +427,7 @@ const PROFILES: Record<
 	},
 };
 
-/** [machine, days ago, hours back, minutes long (null: running), profile, projects, spawned?] */
+/** [machine, days ago, hours back, minutes long (null: running), profile, projects, spawned?, versions?] */
 type SessionRow = [
 	string,
 	number,
@@ -434,6 +436,7 @@ type SessionRow = [
 	keyof typeof PROFILES,
 	[string, "remote" | "root", number][],
 	spawned?: true,
+	versions?: Record<string, string[]>,
 ];
 
 const P = PROJECTS;
@@ -508,6 +511,7 @@ const SESSION_ROWS: SessionRow[] = [
  * than the home page's week so its counts don't move. Every other day, from
  * day 7 to day 83:
  * - librarian fails more often in the last four weeks (worse),
+ *   on 1.0.0, the version seed-desktop lists, against 0.9.0 before (ONL-331),
  * - curator fails less often (better),
  * - historian fails one session in seven throughout (flat),
  * - tribunal adds three runs here, on top of the week's two skipped ones, so
@@ -518,7 +522,9 @@ function trendRows(): SessionRow[] {
 	for (let day = 7; day <= 83; day += 2) {
 		const recent = day < 28;
 		const n = (day - 7) / 2;
-		// librarian: fails 2 runs in 3 recently, 1 in 6 before.
+		// librarian: fails 2 runs in 3 recently, 1 in 6 before. The recent
+		// runs are 1.0.0 and the earlier ones 0.9.0, so the version panel
+		// says what the trend does.
 		rows.push([
 			"seed-desktop",
 			day,
@@ -526,6 +532,8 @@ function trendRows(): SessionRow[] {
 			30,
 			(recent ? n % 3 !== 0 : n % 6 === 0) ? "librarianFailed" : "librarian",
 			[[P.onlookerHttps, "remote", 80]],
+			undefined,
+			{ librarian: [recent ? "1.0.0" : "0.9.0"] },
 		]);
 		// curator: fails 1 run in 6 recently, 2 in 3 before.
 		rows.push([
@@ -575,7 +583,7 @@ function prefixesOf(types: Record<string, number>): Record<string, number> {
 export function sessions(now: Date): SeedSession[] {
 	return [...SESSION_ROWS, ...trendRows()].map(
 		(
-			[machine, days, hours, minutes, profileName, projects, spawned],
+			[machine, days, hours, minutes, profileName, projects, spawned, versions],
 			index,
 		) => {
 			const profile = PROFILES[profileName];
@@ -606,6 +614,7 @@ export function sessions(now: Date): SeedSession[] {
 			};
 			if (profile.types) body.counts_by_type = profile.types;
 			if (spawned) body.subordinate = true;
+			if (versions) body.plugin_versions = versions;
 			return { machine, body };
 		},
 	);

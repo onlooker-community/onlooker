@@ -252,6 +252,7 @@ describe("session_summaries", () => {
 			"ended_at",
 			"event_count",
 			"machine_id",
+			"plugin_versions",
 			"plugins",
 			"prompts",
 			"reported_at",

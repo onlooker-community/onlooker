@@ -40,6 +40,30 @@ function detail(overrides: Record<string, unknown> = {}) {
 				failed: 2,
 				machine_name: "work laptop",
 				projects: [{ key: "aaaaaaaaaaaa", basis: "remote" }],
+				versions: ["0.7.1"],
+			},
+		],
+		versions: [
+			{
+				version: "0.7.1",
+				sessions: 10,
+				failed: 6,
+				first_seen: "2026-11-20T10:00:00Z",
+				last_seen: "2026-12-08T15:00:00Z",
+			},
+			{
+				version: "0.6.4",
+				sessions: 20,
+				failed: 2,
+				first_seen: "2026-09-20T10:00:00Z",
+				last_seen: "2026-11-19T10:00:00Z",
+			},
+			{
+				version: null,
+				sessions: 3,
+				failed: 0,
+				first_seen: "2026-09-15T10:00:00Z",
+				last_seen: "2026-10-01T10:00:00Z",
 			},
 		],
 		machines: [
@@ -116,6 +140,70 @@ describe("PluginDetailPage", () => {
 		expect(link).toHaveAttribute("href", "/sessions/m1/s1");
 		expect(list).toHaveTextContent("work laptop");
 		expect(list).toHaveTextContent("Failed 2×");
+	});
+
+	it("puts the version panel right after the weekly chart", async () => {
+		mocks.getPlugin.mockResolvedValue(detail());
+		renderAt();
+		await screen.findByTestId("version-finding");
+		const titles = screen
+			.getAllByRole("heading")
+			.map((h) => h.textContent ?? "");
+		const week = titles.findIndex((t) => t.includes("Failure rate by week"));
+		expect(titles[week + 1]).toContain("Failure rate by version");
+	});
+
+	it("compares the newest version with the one before", async () => {
+		mocks.getPlugin.mockResolvedValue(detail());
+		renderAt();
+		expect(await screen.findByTestId("version-finding")).toHaveTextContent(
+			"0.7.1 failed in 60% of its sessions, up from 10% on 0.6.4.",
+		);
+	});
+
+	it("lists each version's rate, and names the unknown one", async () => {
+		mocks.getPlugin.mockResolvedValue(detail());
+		renderAt();
+		const table = await screen.findByTestId("version-table");
+		const rows = within(table).getAllByRole("row").slice(1);
+		expect(rows.map((r) => r.textContent)).toEqual([
+			expect.stringContaining("60%"),
+			expect.stringContaining("10%"),
+			expect.stringContaining("too few to call"),
+		]);
+		expect(rows[2]).toHaveTextContent("unknown");
+	});
+
+	it.each([
+		["no version entries", []],
+		[
+			"only unknown ones",
+			[
+				{
+					version: null,
+					sessions: 30,
+					failed: 3,
+					first_seen: "2026-09-15T10:00:00Z",
+					last_seen: "2026-12-08T10:00:00Z",
+				},
+			],
+		],
+	])("says why there are no versions when it has %s", async (_label, versions) => {
+		mocks.getPlugin.mockResolvedValue(detail({ versions }));
+		renderAt();
+		expect(
+			await screen.findByText(
+				"No versions recorded yet. Sessions record plugin versions once the plugins and the onlooker CLI are upgraded.",
+			),
+		).toBeInTheDocument();
+		expect(screen.queryByTestId("version-table")).not.toBeInTheDocument();
+	});
+
+	it("shows each failed session's version", async () => {
+		mocks.getPlugin.mockResolvedValue(detail());
+		renderAt();
+		const list = await screen.findByTestId("failed-sessions");
+		expect(list).toHaveTextContent("0.7.1");
 	});
 
 	it("says when machines disagree about the version", async () => {

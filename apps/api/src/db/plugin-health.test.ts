@@ -38,7 +38,15 @@ function report(
 	session_id: string,
 	started_at: string,
 	counts_by_type: Record<string, number> | undefined,
-	{ machine = machineId, user = userId } = {},
+	{
+		machine = machineId,
+		user = userId,
+		plugin_versions,
+	}: {
+		machine?: string;
+		user?: string;
+		plugin_versions?: Record<string, string[]>;
+	} = {},
 ) {
 	return putSessionSummaries(db(), user, machine, [
 		{
@@ -52,6 +60,7 @@ function report(
 			plugins: [],
 			prompts: 1,
 			compactions: 0,
+			plugin_versions,
 		},
 	]);
 }
@@ -357,5 +366,164 @@ describe("malformed stored data", () => {
 		expect(overview.plugins[0].installed_machines).toBe(1);
 		expect(detail?.machines).toHaveLength(1);
 		expect(await readPluginDetail(db(), userId, "x", AT)).toBeNull();
+	});
+
+	it.each([
+		["not JSON", "not json"],
+		["a list where a map belongs", '["0.8.7"]'],
+		["a string where a list belongs", '{"curator":"0.8.7"}'],
+	])("counts a session whose versions are %s as unknown", async (_label, stored) => {
+		await report("a", "2026-12-08T15:00:00Z", { "curator.scan.errored": 1 });
+		await db()
+			.prepare(
+				"UPDATE session_summaries SET plugin_versions = ? WHERE session_id = ?",
+			)
+			.bind(stored, "a")
+			.run();
+
+		const detail = await readPluginDetail(db(), userId, "curator", AT);
+
+		expect(detail?.weeks.at(-1)?.sessions).toBe(1);
+		expect(detail?.versions.map((v) => v.version)).toEqual([null]);
+		expect(detail?.failed_sessions[0].versions).toBeNull();
+	});
+
+	it("keeps the well-formed versions of a list that holds bad ones", async () => {
+		await report("a", "2026-12-08T15:00:00Z", { "curator.scan.errored": 1 });
+		await db()
+			.prepare(
+				"UPDATE session_summaries SET plugin_versions = ? WHERE session_id = ?",
+			)
+			.bind('{"curator":["0.8.7",7,"bad one"]}', "a")
+			.run();
+
+		const detail = await readPluginDetail(db(), userId, "curator", AT);
+
+		expect(detail?.failed_sessions[0].versions).toEqual(["0.8.7"]);
+	});
+});
+
+describe("readPluginDetail / versions", () => {
+	it("counts sessions and failures per version, newest first, unknown last", async () => {
+		await report(
+			"a",
+			"2026-12-08T15:00:00Z",
+			{ "curator.scan.errored": 1 },
+			{ plugin_versions: { curator: ["0.9.2"] } },
+		);
+		await report(
+			"b",
+			"2026-12-07T15:00:00Z",
+			{ "curator.scan.complete": 1 },
+			{ plugin_versions: { curator: ["0.10.0"] } },
+		);
+		await report(
+			"c",
+			"2026-12-01T15:00:00Z",
+			{ "curator.scan.errored": 1 },
+			{ plugin_versions: { curator: ["0.10.0"] } },
+		);
+		await report("d", "2026-12-02T15:00:00Z", { "curator.scan.complete": 1 });
+
+		const detail = await readPluginDetail(db(), userId, "curator", AT);
+
+		expect(detail?.versions).toEqual([
+			{
+				version: "0.10.0",
+				sessions: 2,
+				failed: 1,
+				first_seen: "2026-12-01T15:00:00Z",
+				last_seen: "2026-12-07T15:00:00Z",
+			},
+			{
+				version: "0.9.2",
+				sessions: 1,
+				failed: 1,
+				first_seen: "2026-12-08T15:00:00Z",
+				last_seen: "2026-12-08T15:00:00Z",
+			},
+			{
+				version: null,
+				sessions: 1,
+				failed: 0,
+				first_seen: "2026-12-02T15:00:00Z",
+				last_seen: "2026-12-02T15:00:00Z",
+			},
+		]);
+	});
+
+	// An upgrade mid-session: which version failed can't be told apart, and
+	// splitting the session between them would be guessing.
+	it("counts a session with two versions under both", async () => {
+		await report(
+			"a",
+			"2026-12-08T15:00:00Z",
+			{ "curator.scan.errored": 1 },
+			{ plugin_versions: { curator: ["0.8.7", "0.8.8"] } },
+		);
+
+		const detail = await readPluginDetail(db(), userId, "curator", AT);
+
+		expect(
+			detail?.versions.map((v) => [v.version, v.sessions, v.failed]),
+		).toEqual([
+			["0.8.8", 1, 1],
+			["0.8.7", 1, 1],
+		]);
+	});
+
+	it("counts a session whose map has no entry for this plugin as unknown", async () => {
+		await report(
+			"a",
+			"2026-12-08T15:00:00Z",
+			{ "curator.scan.complete": 1 },
+			{ plugin_versions: { lineage: ["1.0.0"] } },
+		);
+
+		const detail = await readPluginDetail(db(), userId, "curator", AT);
+
+		expect(detail?.versions.map((v) => v.version)).toEqual([null]);
+	});
+
+	// The weekly counts' definition of "ran": a version map alone doesn't
+	// make a session count for a plugin that had no event in it.
+	it("leaves out a session the plugin didn't run in", async () => {
+		await report(
+			"a",
+			"2026-12-08T15:00:00Z",
+			{ "lineage.change.recorded": 1 },
+			{ plugin_versions: { curator: ["0.8.7"] } },
+		);
+		await report("b", "2026-12-08T16:00:00Z", { "curator.scan.complete": 1 });
+
+		const detail = await readPluginDetail(db(), userId, "curator", AT);
+
+		expect(detail?.versions).toHaveLength(1);
+		expect(detail?.versions[0]).toMatchObject({ version: null, sessions: 1 });
+	});
+
+	it("gives each failed session its versions, or null when unknown", async () => {
+		await report(
+			"a",
+			"2026-12-08T15:00:00Z",
+			{ "curator.scan.errored": 1 },
+			{ plugin_versions: { curator: ["0.8.7"] } },
+		);
+		await report("b", "2026-12-07T15:00:00Z", { "curator.scan.errored": 1 });
+
+		const detail = await readPluginDetail(db(), userId, "curator", AT);
+
+		expect(detail?.failed_sessions.map((s) => s.versions)).toEqual([
+			["0.8.7"],
+			null,
+		]);
+	});
+
+	it("is an empty list for a plugin installed but never heard from", async () => {
+		await inventory(machineId, [["curator@onlooker-community", "0.8.7", true]]);
+
+		const detail = await readPluginDetail(db(), userId, "curator", AT);
+
+		expect(detail?.versions).toEqual([]);
 	});
 });

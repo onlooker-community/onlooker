@@ -176,6 +176,13 @@
 			"when": 1795327252611,
 			"tag": "0024_outgoing_terrax",
 			"breakpoints": true
+		},
+		{
+			"idx": 25,
+			"version": "6",
+			"when": 1796943949349,
+			"tag": "0025_cute_cargill",
+			"breakpoints": true
 		}
 	]
 }

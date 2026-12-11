@@ -537,6 +537,17 @@ export const session_summaries = sqliteTable(
 		 * unknown, and 0 would claim a person sat down for each of them.
 		 */
 		subordinate: integer("subordinate"),
+		/**
+		 * JSON object: plugin -> the versions of it that sent events in this
+		 * session, sorted (ONL-331). Usually one; two when it was upgraded
+		 * mid-session.
+		 *
+		 * Nullable rather than defaulted to "{}", the same call as `subordinate`:
+		 * a CLI older than this column recorded nothing, which is not "recorded,
+		 * and there were none". The plugin pages count a null row's sessions as
+		 * an unknown version.
+		 */
+		plugin_versions: text("plugin_versions"),
 		reported_at: text("reported_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 	},
 	(table) => ({

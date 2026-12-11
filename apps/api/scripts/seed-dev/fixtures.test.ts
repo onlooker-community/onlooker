@@ -277,6 +277,36 @@ describe("seed sessions", () => {
 		expect(new Set(versions).size).toBe(2);
 	});
 
+	// ONL-331: the version panel needs two versions with enough sessions each
+	// and a clear gap. librarian is the plugin whose trend reads worse, so its
+	// versions explain it: the newer one, which seed-desktop's inventory
+	// lists, fails far more often.
+	it("gives librarian two versions that fail at clearly different rates", () => {
+		const byVersion = new Map<string, { ran: number; failed: number }>();
+		for (const s of all) {
+			const versions = s.body.plugin_versions?.librarian;
+			if (!versions) continue;
+			const roles = Object.keys(s.body.counts_by_type ?? {})
+				.filter((t) => t.startsWith("librarian."))
+				.map(roleOf);
+			for (const version of versions) {
+				const count = byVersion.get(version) ?? { ran: 0, failed: 0 };
+				count.ran += 1;
+				if (roles.includes("failed")) count.failed += 1;
+				byVersion.set(version, count);
+			}
+		}
+
+		expect([...byVersion.keys()].sort()).toEqual(["0.9.0", "1.0.0"]);
+		const newer = byVersion.get("1.0.0") ?? { ran: 0, failed: 0 };
+		const older = byVersion.get("0.9.0") ?? { ran: 0, failed: 0 };
+		expect(newer.ran).toBeGreaterThanOrEqual(5);
+		expect(older.ran).toBeGreaterThanOrEqual(5);
+		expect(
+			(newer.failed / newer.ran - older.failed / older.ran) * 100,
+		).toBeGreaterThanOrEqual(5);
+	});
+
 	it("gives every session a unique id", () => {
 		const ids = all.map((s) => s.body.session_id);
 		expect(new Set(ids).size).toBe(ids.length);

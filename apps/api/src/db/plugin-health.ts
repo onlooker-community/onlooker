@@ -1,8 +1,10 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import {
+	compareVersions,
 	EMITTERS,
 	installedOnlookerPlugins,
 	ONLOOKER_MARKETPLACE,
+	PLUGIN_VERSION_PATTERN,
 	type PluginTally,
 	pluginTallies,
 } from "@onlooker/plugin-health";
@@ -19,6 +21,10 @@ import { readFrom, weekOf, windowWeeks } from "../utils/weeks.js";
  * "failed" when one of those was a failure. A session that failed forty times
  * counts once, which is what lets a plugin that fires on every prompt be
  * compared with one that fires once a session.
+ *
+ * The detail read also counts sessions per plugin version (ONL-331), from the
+ * versions the CLI recorded for each session. A session with none recorded
+ * counts as an unknown version rather than being left out.
  *
  * Sessions synced by a CLI older than 2.12.0 carry no per-type counts and add
  * nothing here. That understates rather than invents, the same rule
@@ -67,6 +73,25 @@ export interface FailedSession {
 	machine_name: string;
 	/** From counts_by_project, so a root key can be named with its machine. */
 	projects: { key: string; basis: "remote" | "root" }[];
+	/**
+	 * The plugin's versions in this session, from plugin_versions (ONL-331).
+	 * Null when unknown: a CLI or emitter older than the field, or a stored
+	 * value that doesn't parse.
+	 */
+	versions: string[] | null;
+}
+
+/** One version's sessions in the window (ONL-331). */
+export interface VersionCount {
+	/** Null for sessions whose version wasn't recorded. */
+	version: string | null;
+	/** Sessions the plugin ran in, by the weekly counts' definition. */
+	sessions: number;
+	/** Of those, the ones with at least one failure from it. */
+	failed: number;
+	/** started_at of the earliest and latest of those sessions. */
+	first_seen: string;
+	last_seen: string;
 }
 
 /** One scope of an inventory entry, as the machine reported it. */
@@ -92,6 +117,11 @@ export interface PluginDetail {
 	window: PluginWindow;
 	weeks: PluginWeek[];
 	failed_sessions: FailedSession[];
+	/**
+	 * Every version seen in the window, newest first, unknown last. A session
+	 * with two versions counts under both.
+	 */
+	versions: VersionCount[];
 	machines: MachineVersions[];
 	/**
 	 * Live machines with any inventory reported. Zero means "no machine has
@@ -106,7 +136,7 @@ export interface PluginDetail {
  * retyped copy of it.
  */
 export const WINDOW_SQL = `SELECT machine_id, session_id, started_at,
-	counts_by_prefix, counts_by_type, counts_by_project, plugins
+	counts_by_prefix, counts_by_type, counts_by_project, plugins, plugin_versions
 	FROM session_summaries
 	WHERE user_id = ? AND started_at >= ?
 	ORDER BY started_at DESC`;
@@ -119,6 +149,7 @@ interface WindowRow {
 	counts_by_type: string | null;
 	counts_by_project: string | null;
 	plugins: string;
+	plugin_versions: string | null;
 }
 
 interface MachineRow {
@@ -274,6 +305,68 @@ function projectsOf(stored: string | null): FailedSession["projects"] {
 	}
 }
 
+/**
+ * This plugin's versions in one session, or null when unknown. Its own guard
+ * rather than place()'s, for the reason projectsOf has one: a value that
+ * doesn't parse costs this session its version, not its place in the counts.
+ * Upload checked every version; they're checked again because a stored value
+ * is whatever the row holds.
+ */
+function versionsOf(stored: string | null, name: string): string[] | null {
+	if (stored === null) return null;
+	try {
+		const parsed: unknown = JSON.parse(stored);
+		if (
+			typeof parsed !== "object" ||
+			parsed === null ||
+			Array.isArray(parsed)
+		) {
+			return null;
+		}
+		if (!Object.hasOwn(parsed, name)) return null;
+		const entry = (parsed as Record<string, unknown>)[name];
+		if (!Array.isArray(entry)) return null;
+		const versions = entry.filter(
+			(v): v is string =>
+				typeof v === "string" && PLUGIN_VERSION_PATTERN.test(v),
+		);
+		return versions.length > 0 ? [...new Set(versions)] : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Newest first by compareVersions, the unknown bucket last. */
+function byVersion(a: VersionCount, b: VersionCount): number {
+	if (a.version === null) return b.version === null ? 0 : 1;
+	if (b.version === null) return -1;
+	return compareVersions(b.version, a.version);
+}
+
+function versionCounts(name: string, placed: Placed[]): VersionCount[] {
+	const counts = new Map<string | null, VersionCount>();
+	for (const { row, tallies } of placed) {
+		// The weekly counts' "ran": weeksFor skips the same sessions.
+		const tally = tallies.get(name);
+		if (!tally) continue;
+		for (const version of versionsOf(row.plugin_versions, name) ?? [null]) {
+			const count = counts.get(version) ?? {
+				version,
+				sessions: 0,
+				failed: 0,
+				first_seen: row.started_at,
+				last_seen: row.started_at,
+			};
+			count.sessions += 1;
+			if (tally.failed > 0) count.failed += 1;
+			if (row.started_at < count.first_seen) count.first_seen = row.started_at;
+			if (row.started_at > count.last_seen) count.last_seen = row.started_at;
+			counts.set(version, count);
+		}
+	}
+	return [...counts.values()].sort(byVersion);
+}
+
 function weeksFor(
 	name: string,
 	placed: Placed[],
@@ -417,6 +510,7 @@ export async function readPluginDetail(
 			failed: tallies.get(name)?.failed ?? 0,
 			machine_name: names.get(row.machine_id) ?? row.machine_id,
 			projects: projectsOf(row.counts_by_project),
+			versions: versionsOf(row.plugin_versions, name),
 		}));
 
 	return {
@@ -424,6 +518,7 @@ export async function readPluginDetail(
 		window: { start: weeks[0], weeks: weeks.length },
 		weeks: weeksFor(name, placed, weeks),
 		failed_sessions,
+		versions: versionCounts(name, placed),
 		machines,
 		reporting_machines: live.length,
 	};

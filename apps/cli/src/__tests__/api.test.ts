@@ -289,6 +289,7 @@ const summary = (session_id: string, pad = 0): SessionSummary => ({
 	prompts: 1,
 	compactions: 0,
 	subordinate: null,
+	plugin_versions: {},
 });
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
