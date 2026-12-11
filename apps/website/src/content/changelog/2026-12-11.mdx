@@ -1,0 +1,68 @@
+---
+title: "Plugin pages, and gates that stop blocking ordinary work"
+weekStart: 2026-12-05
+weekEnd: 2026-12-11
+summary: "This week compass and warden stopped blocking ordinary work. Compass hadn't finished a check since November 1, and warden closed its gate when a session read the repository's own code. Every plugin's model call now runs on its prompt alone. On the hosted side, each plugin has a page that says whether it is getting better or worse, and the Sessions page shows when your sessions ran."
+plugins:
+  - name: archivist
+    version: "0.10.12"
+  - name: assayer
+    version: "1.7.8"
+  - name: bursar
+    version: "0.9.9"
+  - name: cartographer
+    version: "0.13.10"
+  - name: compass
+    version: "0.10.10"
+  - name: counsel
+    version: "0.13.10"
+  - name: curator
+    version: "0.8.7"
+  - name: customs
+    version: "0.3.5"
+  - name: echo
+    version: "0.13.8"
+  - name: governor
+    version: "0.8.7"
+  - name: historian
+    version: "0.13.8"
+  - name: inspector
+    version: "0.11.4"
+  - name: librarian
+    version: "0.34.2"
+  - name: lineage
+    version: "0.10.7"
+  - name: scribe
+    version: "0.11.9"
+  - name: tribunal
+    version: "1.11.2"
+  - name: warden
+    version: "0.8.9"
+draft: true
+---
+
+## Plugins
+
+- **Only you can reopen warden's gate.** `/warden clear` ran as a Bash call, and a closed gate blocks every Bash call, so the way out that the block message named was blocked too. Letting that call through would have let the gated model clear the gate itself, whether you asked or injected content told it to. Warden now clears the gate when your own prompt is exactly `/warden clear`, for that session only. `/warden status` works the same way, so you can see why the gate closed while it is still closed. A model that tries the skill is told to ask you.
+- **Compass says when it couldn't check.** When compass's evaluator fails to run, for example right after a `/login`, the block used to say "low confidence and high evaluator disagreement" though nothing had been judged. It now says the evaluator couldn't run, shows the error, and offers `/login`, `compass: proceed` or `compass: cancel`.
+- **`onlooker start-check` says whether it's safe to start work here.** Two sessions on one machine can land in the same checkout, or restart work that already shipped. Give it an issue key and it lists live sessions with that branch checked out, branches and pull requests named for the issue, and checkouts whose branch already merged. It exits 1 if another session is working in this checkout. It tells a live session by asking the process, not by how recently the session wrote: sessions that later ended normally went quiet for 4 hours at the median, so a one-hour window would call two-thirds of live sessions dead. CLI 2.19.0.
+- **`onlooker status` shows where lessons are waiting.** Librarian's session reminder counts only the project you're in, and `status` gave one total for the machine, so most of the backlog was invisible: on December 5 the reminder said 8 while 34 waited across 8 projects. `status` now lists each project, most first (CLI 2.20.0). It also stopped calling lessons that librarian declined or that you kept local "unrecognized" (CLI 2.20.1).
+
+## Hosted feed
+
+- **Each plugin has a page that says whether it's getting better or worse.** A new Plugins page lists every plugin, worst trend first, each with a small weekly chart. A plugin's own page compares its last four weeks with the four before, charts its failure rate by week, lists up to 25 sessions where it failed, and shows the version each machine runs. The failure rate is the share of sessions where the plugin ran that had at least one failed event. A change of 5 points or more reads as a trend, and fewer than 5 sessions in either period reads as "too few to call". Weeks start on Monday in your own time zone.
+- **And which version failed.** A plugin's page now has a "Failure rate by version" panel, newest version first, so you can see whether a release made things worse. CLI 2.21.0 records which version of each plugin ran in a session. Until the plugins report their version, which comes in an upcoming plugin release, and for sessions synced by an older CLI, sessions count under "unknown".
+- **See when your sessions ran.** The Sessions page has a "By time" tab next to the list. It opens with one sentence on the period, then a grid of days by hours, time by day, session lengths, and who started the sessions: you, or another session or a script. Choose 7, 30 or 180 days, and one machine or all of them. Overlapping sessions add up, so one hour can show more than 60 minutes. Sessions another session started are left out of the totals, as they are on the list.
+
+## Reliability
+
+- **Compass checks again.** Since November 1, compass hadn't completed a single evaluation. Its model call inherited your thinking budget and took 11 to 17 seconds against an 8-second limit. With `error_policy` open, each failure was logged as a pass, 705 of them. With it closed, read-only Bash calls were blocked. A check now takes 2 to 3 seconds, and redirects such as `2>/dev/null` no longer count as writes.
+- **Compass judges the write in front of it.** Compass still blocked writes whose purpose was clear, and none of the causes was the write. Its prompt labeled the write's content as context, it judged paths against its own working directory, a long command reached it cut off mid-word, and one sample out of five that disagreed could block a pass. The write now goes in as the write, a long one is cut at 2,000 characters with a note saying how much was left out, and with four or more samples the one farthest from the rest is set aside. A subagent's report can no longer answer a block for you; only your own message can.
+- **Warden stops closing the gate on ordinary code.** On our own machine, every warden detection was a false positive from reading the repository's own code, and each one blocked Write, Edit and Bash until a `/warden clear`. Warden read a file as one escaped line of JSON, so its patterns matched across lines. It treated naming a credential, such as `GITHUB_TOKEN`, as sending it. It also closed on test fixtures that quote a threat as data, and on auth code such as `POST /auth/change-password`. Across our three repositories, the strong hits that close the gate without asking the evaluator fell from 42 to 3. An instruction that names where a credential goes still closes it.
+- **Plugins' model calls run on their prompt alone.** Every `claude -p` call a plugin made loaded your CLAUDE.md, the project's memory and your MCP servers, and inherited your thinking budget, so an answer could depend on whose machine ran it. Each call now gets only its prompt. Each also runs the same Claude Code as your session, instead of whatever `claude` is first on your PATH. Every plugin sets its own model, so none of them changed model.
+
+## Behind the scenes
+
+The event schema now accepts the plugin version that the plugin pages use. The schema release and the plugin release that sends it come next. Counting a plugin's failures moved into one shared package, so the plugin pages and the home panel can't disagree about what a failure is. The local dev seed now has twelve weeks of activity, with one plugin getting worse, one getting better and one flat, plus two librarian versions. We also fixed a CLI test that kept finding a deleted test repository back on CI.
+
+Update your plugins to pick up the compass and warden fixes.
