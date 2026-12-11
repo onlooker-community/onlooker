@@ -1,0 +1,86 @@
+---
+title: "A gate that fails closed has to say why"
+description: "Compass blocked every Bash call in a session, git branch included, and said the evaluator disagreed. Nothing had been judged. A block that can't explain itself is a bug, even when blocking was the right call."
+published: 2026-12-11
+tags: ["plugins", "building-onlooker"]
+draft: true
+---
+
+import Term from "../../components/Term.astro";
+
+On December 8 at 23:09, compass blocked every Bash call in one of our sessions. `git branch` was blocked. The message said the write had "low confidence and high evaluator disagreement", and where it would normally show a confidence score, it showed "n/a".
+
+That message was wrong in an interesting way. No evaluator had disagreed, because no evaluator had run. Compass checks a write by asking a model, through a nested `claude -p`, whether the write matches what you asked for. Both of those calls failed, at 23:09:39 and 23:09:56, right after a `/login`, and compass threw away the reason. The block reported a verdict that nobody had reached.
+
+## Failing closed was right
+
+Compass is a <Term id="gate">gate</Term>. When its evaluator can't answer, it has two choices: let the write through without a check (fail open), or block it (fail closed). With `error_policy` set to closed, compass blocks, and that's the behavior we wanted to keep. A gate that waves writes through whenever its checker breaks is only a gate while nothing is broken.
+
+But failing closed moves the cost onto you. A block stops your work, and the only way forward is to understand it. "The evaluator disagreed" sends you to reread the command you just ran, looking for something wrong with it. There was nothing wrong with `git branch`. The useful answer, "the evaluator couldn't run, and here is its error", was on the machine and got discarded.
+
+Fixing that took three changes. None of them changed the policy.
+
+## Which claude runs?
+
+Every Onlooker plugin that makes a model call runs `claude -p` from a <Term id="hook">hook</Term>. Until this week, all of them ran the bare name `claude` and took whatever the shell found first on PATH.
+
+On the machine Onlooker is built on, that's luck. In an interactive shell, `claude` is a small account picker that chooses between a personal and a work configuration. The default configuration in `~/.claude` isn't logged in. Hooks reached the right binary only because PATH inside a hook happened to resolve `claude` to the real executable, and they used the right account only because they inherited `CLAUDE_CONFIG_DIR` from the session. Shift either one and every nested call fails with "Not logged in", or runs a different version of Claude Code than the session that started it.
+
+Claude Code already tells hooks what's running. `CLAUDE_CODE_EXECPATH` is the binary and `CLAUDE_CONFIG_DIR` is the account. Twelve files across nine plugins (compass, archivist, assayer, cartographer, counsel, scribe, librarian, tribunal and echo) now run `$CLAUDE_CODE_EXECPATH`, and fall back to `claude` on PATH only when it isn't set. A test fails on any bare `claude` call or bare `command -v claude` check, so a new call site can't quietly go back to guessing.
+
+This is the same mistake as [the five places that assumed `~/.claude`](/blog/claude-config-dir/): the environment knew the answer, and the code didn't ask.
+
+The change had a side effect on our own tests, which stub `claude` by putting a fake one first on PATH. Once the call sites preferred `CLAUDE_CODE_EXECPATH`, a test suite run from inside a Claude session would have skipped the stub and called the real model. The shared test setup now unsets `CLAUDE_CODE_EXECPATH`.
+
+## Keep the reason, wherever it's printed
+
+Every one of those call sites sent the nested call's stderr to `/dev/null`. The event compass recorded said `sampler_error` and nothing else. Keeping the reason meant writing stderr to a file and reading it when the call failed.
+
+The tests passed with that change. Their stub failed the way failures are supposed to look, with a message on stderr and a non-zero exit, and compass's block showed the message.
+
+Then we ran the gate against the real binary, pointed at the logged-out account. The block said `no output (exit 1)`. Logged out, the real CLI prints "Not logged in · Please run /login" on **stdout** and exits 1, and our fix was only reading stderr. The stub had been written from an assumption about how the CLI fails, and the code had been written to match the stub.
+
+Compass now reads stderr first and then the failed call's own output, and the stubs fail the way the real CLI does. The lesson we'd pass on is about the order of the work. A stub encodes a belief about the thing it replaces, so check the belief against the real thing once, before the stub becomes the reference everything else is written against.
+
+## A block is not a verdict
+
+The new message says what happened:
+
+```text
+Compass blocked this call — its evaluator could not run, so nothing judged it.
+
+  File: (none)
+  Tool: Bash
+  Evaluator error: Not logged in · Please run /login
+
+Compass fails closed when it cannot evaluate. Choose a path:
+  • Fix the cause and retry  — an auth error clears with /login
+  • Type compass: proceed    — allow this one call
+  • Type compass: cancel     — abandon it
+```
+
+It no longer mentions disagreement, because there wasn't any. It shows the error, and it names a way out for each kind of cause. An auth error clears with `/login`. Anything else can be let through once with `compass: proceed`, which only you can type.
+
+One gap remains. The `compass.check.errored` event still records only `sampler_error`. Its schema allows no extra fields, so carrying the error text needs a schema release first. Until then, the reason reaches you in the block but not the event log.
+
+## The other failure in the same second
+
+When we looked into the block, something else seemed to confirm the login story. At 23:09:40, one second after compass's first failure, scribe's distillation failed in a different session. Scribe makes its own nested `claude -p` call to turn a session into an intent document, so two plugins' model calls failing in the same second looked like one cause.
+
+It wasn't. This week we found out why scribe kept failing, and it never reached its model call at all. Scribe read the session's transcript through `jq … | head -c 40000`, under the `pipefail` option its hooks set. Once `head` had its 40,000 characters it exited, `jq` failed writing to the closed pipe, `pipefail` failed the whole pipeline, and a fallback replaced the transcript with an empty string. Scribe then gave up, silently. Every session with more than 40,000 characters of conversation failed this way, from scribe's first release in June until this week: 2,402 failures in our log. The 23:09:40 failure was one of them, in a long session, and it would have happened with or without the `/login`.
+
+The coincidence fooled us because both failures said the same amount, which was nothing. Compass said a verdict it hadn't reached. Scribe said `extraction_failed`. If scribe had logged "the transcript read came back empty", nobody would have connected the two.
+
+Scribe 0.11.10 reads the whole transcript and then keeps the first 40,000 characters. When there's nothing to read, it writes the reason to its log. The first long session it documented after the update was the one this fix was written in.
+
+## What we check for now
+
+A failure that doesn't say why gets its cause invented by the next person who reads it. For any plugin that makes a model call from a hook, we now look for these:
+
+- **Run what's running.** Use `CLAUDE_CODE_EXECPATH`, not the name `claude`.
+- **Keep the reason from both streams.** The real CLI doesn't always put its error on stderr.
+- **Make stubs fail like the real thing,** and check that once against the real thing.
+- **Don't report a verdict you didn't reach.** If the check didn't run, say so and show why.
+- **Say why an empty input is empty.** A guard that returns quietly on empty input can't tell "nothing to do" from "something broke upstream".
+
+Failing closed is still the right default for a gate, but only if the block explains itself.
