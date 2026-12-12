@@ -57,6 +57,21 @@ function parseProjectFilters(url: URL): ProjectFilter[] {
 }
 
 /**
+ * The `machine` value of a read, null when absent, or throws 400. One machine
+ * at a time: the machine's own page is the only caller. Not checked against
+ * the account's machines - the query's user_id already scopes it, so another
+ * account's id reads as an empty page, the same as a project filter does.
+ */
+function parseMachineFilter(url: URL): string | null {
+	const values = url.searchParams.getAll("machine");
+	if (values.length === 0) return null;
+	if (values.length > 1 || values[0] === "") {
+		throw new ApiError(400, "invalid_machine", "Ask for one machine at a time");
+	}
+	return values[0];
+}
+
+/**
  * Whether `counts_by_project` is a map of project key -> {basis, event_count}.
  *
  * Absent is VALID and means an empty map. A CLI older than this column posts no
@@ -291,12 +306,14 @@ export async function handleGetSessions(
 	const requested = Number.parseInt(url.searchParams.get("limit") ?? "", 10);
 	const limit = Number.isNaN(requested) ? BROWSE_DEFAULT_LIMIT : requested;
 	const projects = parseProjectFilters(url);
+	const machineId = parseMachineFilter(url);
 
 	try {
 		const page = await listSessionSummaries(env.DB, userId, {
 			cursor: url.searchParams.get("cursor"),
 			limit,
 			projects,
+			machineId,
 		});
 		return Response.json({
 			sessions: page.sessions,

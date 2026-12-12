@@ -46,6 +46,13 @@ describe("listSessions", () => {
 			"/api/sessions?limit=200&project=aaa&project=m1%3Abbb",
 		);
 	});
+
+	it("asks for one machine's sessions", async () => {
+		await listSessions({ limit: 200, machine: "m 1" });
+		expect(mocks.get).toHaveBeenCalledWith(
+			"/api/sessions?limit=200&machine=m+1",
+		);
+	});
 });
 
 describe("getSession", () => {

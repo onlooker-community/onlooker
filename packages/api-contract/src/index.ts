@@ -655,6 +655,32 @@ export function authenticatedCases(): ContractCase[] {
 			forbidden: NO_SECRETS,
 		},
 		{
+			name: "sessions, empty machine filter",
+			path: "/api/sessions?machine=",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_machine" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			name: "sessions, two machines",
+			path: "/api/sessions?machine=a&machine=b",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_machine" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			// One machine is fine, including one the account doesn't have: the
+			// page is empty rather than an error.
+			name: "sessions, one machine",
+			path: "/api/sessions?machine=no-such-machine",
+			init: { method: "GET" },
+			status: 200,
+			body: { sessions: expectArray, has_more: false },
+			forbidden: NO_SECRETS,
+		},
+		{
 			name: "plugins, valid token",
 			path: "/api/plugins?tz=America%2FNew_York",
 			init: { method: "GET" },

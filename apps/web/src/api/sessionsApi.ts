@@ -130,6 +130,8 @@ export interface ListSessionsOptions {
 	limit?: number;
 	/** `<key>` or `<machine_id>:<key>` values; see lib/projectEntries.ts. */
 	project?: string[];
+	/** One machine's sessions only, for that machine's own page. */
+	machine?: string;
 }
 
 /**
@@ -146,6 +148,7 @@ export function listSessions(
 	if (options.cursor) query.set("cursor", options.cursor);
 	if (options.limit) query.set("limit", String(options.limit));
 	for (const value of options.project ?? []) query.append("project", value);
+	if (options.machine) query.set("machine", options.machine);
 
 	const search = query.toString();
 	return apiClient.get<SessionsPage>(
