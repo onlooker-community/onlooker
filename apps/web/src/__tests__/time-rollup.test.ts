@@ -7,6 +7,7 @@ process.env.TZ = "America/New_York";
 import { describe, expect, it } from "vitest";
 import type { SessionSummary } from "../api/sessionsApi";
 import {
+	dayLevel,
 	HEAT_HOURS,
 	heatLevel,
 	heatRows,
@@ -356,6 +357,22 @@ describe("heatLevel", () => {
 		[90, 4],
 	])("%i minutes is level %i", (minutes, level) => {
 		expect(heatLevel(minutes)).toBe(level);
+	});
+});
+
+describe("dayLevel", () => {
+	it.each([
+		[0, 0],
+		[1, 1],
+		[30, 1],
+		[31, 2],
+		[120, 2],
+		[121, 3],
+		[240, 3],
+		[241, 4],
+		[600, 4],
+	])("%i minutes in a day is level %i", (minutes, level) => {
+		expect(dayLevel(minutes)).toBe(level);
 	});
 });
 

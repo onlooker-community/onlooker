@@ -6,6 +6,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RevealHost, RevealProvider } from "../reveal";
 
@@ -38,6 +39,15 @@ vi.mock("../api/orgsApi", () => ({
 }));
 
 const { default: MachinesPage } = await import("../pages/MachinesPage");
+
+/** Each machine's name links to its own page, so the list needs a router. */
+function RoutedMachinesPage() {
+	return (
+		<MemoryRouter>
+			<MachinesPage />
+		</MemoryRouter>
+	);
+}
 
 const MINTED = {
 	id: "m9",
@@ -111,7 +121,7 @@ beforeEach(() => {
 async function renderPage() {
 	const result = render(
 		<RevealProvider>
-			<MachinesPage />
+			<RoutedMachinesPage />
 			<RevealHost />
 		</RevealProvider>,
 	);
@@ -120,6 +130,16 @@ async function renderPage() {
 }
 
 describe("MachinesPage", () => {
+	it("links each machine's name to its own page", async () => {
+		withMachines(USED, REVOKED);
+		await renderPage();
+
+		const live = await screen.findByRole("link", { name: "work laptop" });
+		const revoked = screen.getByRole("link", { name: "stolen laptop" });
+		expect(live.getAttribute("href")).toBe("/machines/m1");
+		expect(revoked.getAttribute("href")).toBe("/machines/m3");
+	});
+
 	it("says how to recover a lost token when there are no machines", async () => {
 		withMachines();
 		await renderPage();
@@ -819,7 +839,7 @@ describe("MachinesPage inventory", () => {
 		withMachines(USED);
 		render(
 			<RevealProvider>
-				<MachinesPage />
+				<RoutedMachinesPage />
 				<RevealHost />
 			</RevealProvider>,
 		);
@@ -832,7 +852,7 @@ describe("MachinesPage inventory", () => {
 		withMachines(REPORTED);
 		render(
 			<RevealProvider>
-				<MachinesPage />
+				<RoutedMachinesPage />
 				<RevealHost />
 			</RevealProvider>,
 		);
@@ -849,7 +869,7 @@ describe("MachinesPage inventory", () => {
 		withMachines({ ...REPORTED, revoked_at: "2026-09-12T10:00:00.000Z" });
 		render(
 			<RevealProvider>
-				<MachinesPage />
+				<RoutedMachinesPage />
 				<RevealHost />
 			</RevealProvider>,
 		);
@@ -862,7 +882,7 @@ describe("MachinesPage inventory", () => {
 		withMachines(REPORTED);
 		render(
 			<RevealProvider>
-				<MachinesPage />
+				<RoutedMachinesPage />
 				<RevealHost />
 			</RevealProvider>,
 		);
@@ -878,7 +898,7 @@ describe("MachinesPage inventory", () => {
 		mocks.getMachineInventory.mockResolvedValue(DOCUMENT);
 		render(
 			<RevealProvider>
-				<MachinesPage />
+				<RoutedMachinesPage />
 				<RevealHost />
 			</RevealProvider>,
 		);
@@ -895,7 +915,7 @@ describe("MachinesPage inventory", () => {
 		mocks.getMachineInventory.mockResolvedValue(DOCUMENT);
 		render(
 			<RevealProvider>
-				<MachinesPage />
+				<RoutedMachinesPage />
 				<RevealHost />
 			</RevealProvider>,
 		);
@@ -922,7 +942,7 @@ describe("MachinesPage inventory", () => {
 		mocks.getMachineInventory.mockResolvedValue(DOCUMENT);
 		render(
 			<RevealProvider>
-				<MachinesPage />
+				<RoutedMachinesPage />
 				<RevealHost />
 			</RevealProvider>,
 		);
@@ -939,7 +959,7 @@ describe("MachinesPage inventory", () => {
 		mocks.getMachineInventory.mockRejectedValue(new Error("network down"));
 		render(
 			<RevealProvider>
-				<MachinesPage />
+				<RoutedMachinesPage />
 				<RevealHost />
 			</RevealProvider>,
 		);

@@ -1,7 +1,7 @@
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { listMachines, type Machine } from "../api/machinesApi";
 import { listSessions, type SessionSummary } from "../api/sessionsApi";
-import { PALETTE } from "../components/palette";
+import { HEAT, PALETTE } from "../components/palette";
 import { AllSpawned, SpawnedTail } from "../components/SpawnedSessions";
 import StatBand from "../components/StatBand";
 import {
@@ -17,7 +17,6 @@ import { formatDurationMs, plural } from "../lib/sessionRollup";
 import {
 	type Bucket,
 	HEAT_HOURS,
-	type HeatLevel,
 	heatLevel,
 	heatRows,
 	hourLabel,
@@ -56,14 +55,6 @@ type Load =
 			now: Date;
 	  }
 	| { kind: "failed"; message: string };
-
-const HEAT: Record<HeatLevel, { fill: string; ink: string }> = {
-	0: { fill: "var(--heat-none)", ink: PALETTE.muted },
-	1: { fill: "var(--heat-low)", ink: "var(--heat-ink-low)" },
-	2: { fill: "var(--heat-mid)", ink: "var(--heat-ink-low)" },
-	3: { fill: "var(--heat-high)", ink: "var(--heat-ink-high)" },
-	4: { fill: "var(--heat-peak)", ink: "var(--heat-ink-high)" },
-};
 
 const SR_ONLY: CSSProperties = {
 	position: "absolute",

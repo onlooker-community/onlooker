@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { NavLink } from "react-router-dom";
 import {
 	createMachine,
 	listMachines,
@@ -22,6 +23,7 @@ import { PALETTE } from "../components/palette";
 import { Chip, EmptyState, Loading, Panel, Plate } from "../components/ui";
 import { When } from "../components/When";
 import { describeError } from "../lib/apiErrors";
+import { machinePath } from "../lib/machinePath";
 import { useReveal } from "../reveal";
 
 // Machine credentials, from the browser. POST /api/machines is browser-
@@ -472,7 +474,21 @@ export default function MachinesPage() {
 													fontSize: "var(--text-body-md)",
 												}}
 											>
-												{machine.name}
+												{/*
+												  Revoked machines link too: their page keeps
+												  their history and is where Delete lives.
+												*/}
+												<NavLink
+													to={machinePath(machine.id)}
+													style={{
+														display: "inline-flex",
+														alignItems: "center",
+														minHeight: "44px",
+														color: "var(--ink-hi)",
+													}}
+												>
+													{machine.name}
+												</NavLink>
 											</span>
 											<span
 												style={{

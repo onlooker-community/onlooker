@@ -13,6 +13,7 @@ import HomePage from "./pages/HomePage";
 import LessonDetail from "./pages/LessonDetail";
 import LessonsPage from "./pages/LessonsPage";
 import LoginPage from "./pages/LoginPage";
+import MachineDetailPage from "./pages/MachineDetailPage";
 import MachinesPage from "./pages/MachinesPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import OrgsPage from "./pages/OrgsPage";
@@ -252,6 +253,14 @@ export default function App() {
 							element={
 								<Protected>
 									<MachinesPage />
+								</Protected>
+							}
+						/>
+						<Route
+							path="/machines/:id"
+							element={
+								<Protected>
+									<MachineDetailPage />
 								</Protected>
 							}
 						/>

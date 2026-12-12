@@ -26,7 +26,7 @@ import {
 	StatusBadge,
 } from "../components/ui";
 import { When } from "../components/When";
-import { describeError } from "../lib/apiErrors";
+import { useRead } from "../hooks/useRead";
 import { sessionFilterValue } from "../lib/projectPath";
 import { durationMsOf, formatDurationMs, plural } from "../lib/sessionRollup";
 
@@ -37,36 +37,6 @@ import { durationMsOf, formatDurationMs, plural } from "../lib/sessionRollup";
 
 /** How many of each to show. The full lists live on Sessions and Lessons. */
 const RECENT = 8;
-
-type Read<T> =
-	| { kind: "pending" }
-	| { kind: "ready"; value: T }
-	| { kind: "failed"; message: string };
-
-function useRead<T>(
-	load: () => Promise<T>,
-	fallback: string,
-	deps: unknown[],
-): Read<T> {
-	const [read, setRead] = useState<Read<T>>({ kind: "pending" });
-	// biome-ignore lint/correctness/useExhaustiveDependencies: deps are the caller's.
-	useEffect(() => {
-		let active = true;
-		setRead({ kind: "pending" });
-		load()
-			.then((value) => {
-				if (active) setRead({ kind: "ready", value });
-			})
-			.catch((error: unknown) => {
-				if (active)
-					setRead({ kind: "failed", message: describeError(error, fallback) });
-			});
-		return () => {
-			active = false;
-		};
-	}, deps);
-	return read;
-}
 
 function seenOn(project: Project, machines: Machine[] | null): string {
 	if (project.basis === "remote") return "every machine";
