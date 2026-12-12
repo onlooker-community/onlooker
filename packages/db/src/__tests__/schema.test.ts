@@ -259,6 +259,7 @@ describe("session_summaries", () => {
 			"session_id",
 			"started_at",
 			"subordinate",
+			"title",
 			"user_id",
 		]);
 	});

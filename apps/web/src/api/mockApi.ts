@@ -1198,6 +1198,16 @@ export async function mockDataApi(
 			);
 		}
 
+		// Mirrors parseQuery in the same file: blank is no search, and more
+		// than 100 characters is refused rather than cut.
+		if ([...(query.get("q")?.trim() ?? "")].length > 100) {
+			throw new AuthApiError(
+				400,
+				"invalid_query",
+				"Search with at most 100 characters",
+			);
+		}
+
 		const cursor = query.get("cursor");
 		if (cursor) {
 			let decoded: string | null = null;

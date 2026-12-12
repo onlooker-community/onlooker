@@ -11,6 +11,7 @@ import type {
 	SessionSummaryInput,
 } from "../db/session-summaries.js";
 import {
+	clearSessionTitles,
 	getSessionSummary,
 	listSessionSummaries,
 	MAX_PROJECT_FILTERS,
@@ -69,6 +70,62 @@ function parseMachineFilter(url: URL): string | null {
 		throw new ApiError(400, "invalid_machine", "Ask for one machine at a time");
 	}
 	return values[0];
+}
+
+/**
+ * A session title's length, in characters (ONL-340). The CLI's TITLE_MAX;
+ * scripts/source-guards.test.sh keeps the two the same.
+ */
+const TITLE_MAX = 80;
+
+/** How long a search may be, in characters. */
+const QUERY_MAX = 100;
+
+/**
+ * The `q` value of a read, trimmed, null when absent or blank, or throws 400.
+ * Refused rather than cut when too long: a shortened search is a different
+ * search, and answering it would look like an answer to the one asked.
+ */
+function parseQuery(url: URL): string | null {
+	const text = url.searchParams.get("q")?.trim() ?? "";
+	if (text === "") return null;
+	if ([...text].length > QUERY_MAX) {
+		throw new ApiError(
+			400,
+			"invalid_query",
+			`Search with at most ${QUERY_MAX} characters`,
+		);
+	}
+	return text;
+}
+
+/**
+ * A title as it may be stored: one line, control and format characters
+ * removed, whitespace folded, trimmed. Null when nothing is left.
+ *
+ * The CLI scrubs before it sends, and this never assumes it did: a machine
+ * credential can post anything. Line and paragraph breaks become spaces, so
+ * the words either side of one don't run together; every other control or
+ * format character, bidi overrides and zero-width ones included, goes.
+ */
+export function cleanTitle(title: string): string | null {
+	const cleaned = title
+		.replace(/[\t\n\v\f\r\x85\p{Zl}\p{Zp}]/gu, " ")
+		.replace(/[\p{Cc}\p{Cf}]/gu, "")
+		.replace(/\s+/g, " ")
+		.trim();
+	return cleaned === "" ? null : cleaned;
+}
+
+/**
+ * Whether `title` is absent, null or a string of at most TITLE_MAX characters
+ * once cleaned. Absent is valid for the reason it is for `subordinate`.
+ */
+function isValidTitle(value: unknown): boolean {
+	if (value === undefined || value === null) return true;
+	if (typeof value !== "string") return false;
+	const cleaned = cleanTitle(value);
+	return cleaned === null || [...cleaned].length <= TITLE_MAX;
 }
 
 /**
@@ -201,7 +258,8 @@ function isValidSummary(value: unknown): value is SessionSummaryInput {
 		typeof candidate.prompts === "number" &&
 		typeof candidate.compactions === "number" &&
 		isValidSubordinate(candidate.subordinate) &&
-		isValidPluginVersions(candidate.plugin_versions)
+		isValidPluginVersions(candidate.plugin_versions) &&
+		isValidTitle(candidate.title)
 	);
 }
 
@@ -267,12 +325,37 @@ export async function handlePostSessions(
 		// extra field on the body survives to the DB layer. Noted rather than
 		// narrowed: there is one choke point on this payload instead of two,
 		// which is a deliberate trade-off already made, not an oversight.
-		summaries.push(candidate);
+		//
+		// The title is the exception, replaced by its cleaned form: validating
+		// it is not enough when what gets stored is what a person reads.
+		summaries.push(
+			typeof candidate.title === "string"
+				? { ...candidate, title: cleanTitle(candidate.title) }
+				: candidate,
+		);
 	}
 
 	await putSessionSummaries(env.DB, userId, machineId, summaries);
 
 	return Response.json({ stored: summaries.length });
+}
+
+/**
+ * DELETE /machine/session-titles
+ *
+ * Clears every title this machine sent (ONL-340), for `onlooker
+ * session-titles off`. Machine-authenticated, like the delete for project
+ * labels: the token names the one machine whose titles go, and another
+ * machine's stay.
+ */
+export async function handleDeleteSessionTitles(
+	request: Request,
+	env: WorkerEnv,
+): Promise<Response> {
+	const { userId, machineId } = await requireMachineToken(request, env);
+	return Response.json({
+		cleared: await clearSessionTitles(env.DB, userId, machineId),
+	});
 }
 
 /**
@@ -307,6 +390,7 @@ export async function handleGetSessions(
 	const limit = Number.isNaN(requested) ? BROWSE_DEFAULT_LIMIT : requested;
 	const projects = parseProjectFilters(url);
 	const machineId = parseMachineFilter(url);
+	const query = parseQuery(url);
 
 	try {
 		const page = await listSessionSummaries(env.DB, userId, {
@@ -314,6 +398,7 @@ export async function handleGetSessions(
 			limit,
 			projects,
 			machineId,
+			query,
 		});
 		return Response.json({
 			sessions: page.sessions,

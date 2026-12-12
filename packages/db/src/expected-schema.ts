@@ -684,6 +684,12 @@ export const EXPECTED_SCHEMA = {
 				pk: 0,
 			},
 			{
+				name: "title",
+				type: "TEXT",
+				notnull: 0,
+				pk: 0,
+			},
+			{
 				name: "reported_at",
 				type: "TEXT",
 				notnull: 1,

@@ -50,6 +50,14 @@ export interface SessionSummaryInput {
 	 * the CLI looked and no event carried a version.
 	 */
 	plugin_versions?: Record<string, string[]>;
+	/**
+	 * A one-line title from the session's first prompt (ONL-340), already
+	 * cleaned by the route. Absent leaves the stored title as it is, which is
+	 * what every CLI older than the field, and one with titles off, sends.
+	 * Null clears it. Unlike `subordinate`, null is a change here, not
+	 * "unknown": the machine looked and there is no title to keep.
+	 */
+	title?: string | null;
 }
 
 /** One repository's share of a session. Mirrors the CLI's own ProjectCount. */
@@ -119,6 +127,7 @@ export async function putSessionSummaries(
 				summary.plugin_versions === undefined
 					? null
 					: JSON.stringify(summary.plugin_versions),
+			title: summary.title ?? null,
 			reported_at: reportedAt,
 		};
 
@@ -147,6 +156,9 @@ export async function putSessionSummaries(
 					// Same rule as subordinate: a report with no map keeps the
 					// stored one, and a map replaces it.
 					plugin_versions: sql`COALESCE(excluded.plugin_versions, ${session_summaries.plugin_versions})`,
+					// Not COALESCE: null clears a title, so only an absent one
+					// keeps what's stored, and that is decided here per row.
+					...(summary.title === undefined ? {} : { title: row.title }),
 					reported_at: row.reported_at,
 				},
 			});
@@ -210,6 +222,8 @@ export interface SessionSummaryRow {
 	compactions: number;
 	/** Null when unknown - see SessionSummaryInput. */
 	subordinate: boolean | null;
+	/** Null when the session has none - see SessionSummaryInput. */
+	title: string | null;
 }
 
 export interface SessionSummariesPage {
@@ -309,7 +323,7 @@ export function projectFilterClause(
 
 const SESSION_COLUMNS = `machine_id, session_id, started_at, ended_at, event_count,
 	counts_by_prefix, counts_by_type, counts_by_project, plugins,
-	prompts, compactions, subordinate`;
+	prompts, compactions, subordinate, title`;
 
 /** A session_summaries row as D1 returns it, JSON columns still TEXT. */
 interface StoredSessionRow {
@@ -325,6 +339,7 @@ interface StoredSessionRow {
 	prompts: number;
 	compactions: number;
 	subordinate?: number | null;
+	title?: string | null;
 }
 
 /**
@@ -362,7 +377,17 @@ function toSessionSummaryRow(r: StoredSessionRow): SessionSummaryRow {
 		// `== null` is for NULL rows: every row written before the column
 		// existed, and every session whose start the CLI did not read.
 		subordinate: r.subordinate == null ? null : r.subordinate === 1,
+		title: r.title ?? null,
 	};
+}
+
+/**
+ * `text` as a LIKE pattern that matches it anywhere, with LIKE's own `%` and
+ * `_`, and the escape character itself, read as text. Pairs with
+ * `ESCAPE '\'` in the query.
+ */
+export function titleContains(text: string): string {
+	return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
 /**
@@ -390,6 +415,12 @@ export async function listSessionSummaries(
 		projects?: ProjectFilter[];
 		/** One machine's sessions only. Null or absent for every machine. */
 		machineId?: string | null;
+		/**
+		 * Sessions whose title holds this text (ONL-340). Null or absent for
+		 * every session. Case-insensitive for ASCII only, which is SQLite's
+		 * LIKE; no full-text search is in use here.
+		 */
+		query?: string | null;
 	},
 ): Promise<SessionSummariesPage> {
 	const limit = Math.min(Math.max(1, opts.limit), BROWSE_MAX_LIMIT);
@@ -399,6 +430,13 @@ export async function listSessionSummaries(
 	if (opts.machineId) {
 		where += " AND machine_id = ?";
 		binds.push(opts.machineId);
+	}
+
+	// Still one account's rows: user_id comes first, and the read walks
+	// session_summaries_user_started_idx (see the query-plan test).
+	if (opts.query) {
+		where += " AND title LIKE ? ESCAPE '\\'";
+		binds.push(titleContains(opts.query));
 	}
 
 	if (opts.projects && opts.projects.length > 0) {
@@ -518,6 +556,28 @@ export async function getSessionSummary(
 		earlier: earlier ?? null,
 		later: later ?? null,
 	};
+}
+
+/**
+ * Clear every title one machine sent, and say how many there were (ONL-340).
+ *
+ * What `onlooker session-titles off` asks for. A null on a summary only
+ * reaches the sessions a sync resends, the last 7 days, and a title is kept
+ * as long as its session, 180 days; this reaches every one.
+ */
+export async function clearSessionTitles(
+	db: D1Database,
+	userId: string,
+	machineId: string,
+): Promise<number> {
+	const result = await db
+		.prepare(
+			`UPDATE session_summaries SET title = NULL
+			 WHERE user_id = ? AND machine_id = ? AND title IS NOT NULL`,
+		)
+		.bind(userId, machineId)
+		.run();
+	return result.meta.changes;
 }
 
 /**

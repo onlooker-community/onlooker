@@ -25,6 +25,20 @@ describe("scrubText", () => {
 		// The closing bracket of the stack frame survives the parameter pass.
 		expect(scrubbed).toContain("?token=[redacted])");
 	});
+
+	// A search is title text the person typed (ONL-340). It rides in the URL
+	// of GET /api/sessions, which a failed fetch, a fetch breadcrumb and a
+	// worker's request all carry.
+	it("removes a session search wherever it sits in a query", () => {
+		const scrubbed = scrubText(
+			"Failed to fetch /api/sessions?q=pool%20refactor&limit=200 and /api/sessions?limit=200&q=secret+plan",
+		);
+
+		expect(scrubbed).not.toContain("pool");
+		expect(scrubbed).not.toContain("secret+plan");
+		expect(scrubbed).toContain("?q=[redacted]&limit=200");
+		expect(scrubbed).toContain("&q=[redacted]");
+	});
 });
 
 describe("resolveEnvironment", () => {

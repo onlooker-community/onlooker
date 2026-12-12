@@ -681,6 +681,33 @@ export function authenticatedCases(): ContractCase[] {
 			forbidden: NO_SECRETS,
 		},
 		{
+			// A search reads titles only (ONL-340). Refused past 100 characters
+			// rather than cut, since a shorter search is a different one.
+			name: "sessions, search too long",
+			path: `/api/sessions?q=${"a".repeat(101)}`,
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_query" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			// Blank is no search at all, not a search for spaces.
+			name: "sessions, blank search",
+			path: "/api/sessions?q=%20%20",
+			init: { method: "GET" },
+			status: 200,
+			body: { sessions: expectArray, has_more: false },
+			forbidden: NO_SECRETS,
+		},
+		{
+			name: "sessions, search",
+			path: "/api/sessions?q=pool",
+			init: { method: "GET" },
+			status: 200,
+			body: { sessions: expectArray, has_more: false },
+			forbidden: NO_SECRETS,
+		},
+		{
 			name: "plugins, valid token",
 			path: "/api/plugins?tz=America%2FNew_York",
 			init: { method: "GET" },

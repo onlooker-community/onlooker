@@ -51,8 +51,12 @@ const SECRET_PATH = /\/(reset-password|verify-email)\/[^/?#\s]{16,}/gi;
  * usually quoted inside a stack frame - `at fetch (…?token=abc)` - and a
  * greedy match swallows the closing bracket along with the token, leaving a
  * malformed frame in the one place someone is reading carefully.
+ *
+ * `q` is not a credential. It is a session search, text typed to match
+ * session titles, which are private to their owner (ONL-340), so it is
+ * emptied for the same reason.
  */
-const SECRET_PARAM = /([?&](?:token|password|secret|key)=)[^&\s)\]}"'>]+/gi;
+const SECRET_PARAM = /([?&](?:token|password|secret|key|q)=)[^&\s)\]}"'>]+/gi;
 
 /**
  * Strip anything credential-shaped out of a string.
