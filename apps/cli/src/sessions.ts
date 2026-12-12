@@ -120,6 +120,18 @@ export interface SessionSummary {
 	 * `counts_by_type`. Empty, never null, when no event carried one.
 	 */
 	plugin_versions: Record<string, string[]>;
+	/**
+	 * A one-line title from the session's first prompt (ONL-340), present
+	 * only when `onlooker session-titles on` is set.
+	 *
+	 * Derived, not read: like `subordinate`, the fold never sees a payload.
+	 * The caller hands it a map of titles title.ts already derived, through
+	 * `readEventEnvelopes`'s `onPrompt`. On the wire, absent leaves the
+	 * stored title as it is, null clears it (the first prompt scrubbed to
+	 * nothing), and a string sets it. Absent covers titles off and a session
+	 * whose first prompt this read didn't see.
+	 */
+	title?: string | null;
 }
 
 /**
@@ -221,8 +233,9 @@ interface Accumulator {
  * report to sessions whose last event is recent, so a machine that has not
  * synced in a while still reports its recent work.
  *
- * `subordinate` is consulted only after the last event, never during the
- * fold, because the caller fills it from the same stream this reads.
+ * `subordinate` and `titles` are consulted only after the last event, never
+ * during the fold, because the caller fills them from the same stream this
+ * reads.
  *
  * Insertion-ordered by first appearance, which for an append-only log means
  * oldest session first. The caller sorts if it wants something else.
@@ -233,6 +246,8 @@ export async function summarizeSessions(
 		threshold?: number;
 		since?: string;
 		subordinate?: ReadonlyMap<string, boolean>;
+		/** Absent when titles are off: no summary then carries the field. */
+		titles?: ReadonlyMap<string, string | null>;
 	} = {},
 ): Promise<SessionSummary[]> {
 	const threshold = opts.threshold ?? DEFAULT_THRESHOLD;
@@ -356,6 +371,9 @@ export async function summarizeSessions(
 					[...versions].sort(),
 				]),
 			),
+			...(opts.titles?.has(session_id)
+				? { title: opts.titles.get(session_id) ?? null }
+				: {}),
 		});
 	}
 	return summaries;

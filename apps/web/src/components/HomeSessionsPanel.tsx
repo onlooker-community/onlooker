@@ -12,6 +12,7 @@ import { type LabelMap, labelIdentity } from "../api/labelsApi";
 import type { SessionSummary } from "../api/sessionsApi";
 import { dayKey } from "../lib/dayKey";
 import { failuresIn } from "../lib/homeFailures";
+import { sessionPath } from "../lib/sessionPath";
 import {
 	countedSessions,
 	formatDurationMs,
@@ -268,12 +269,32 @@ export default function HomeSessionsPanel({
 									}}
 								>
 									<Plate tone="red" icon="Plug" />
-									<p style={{ margin: 0, lineHeight: 1.55 }}>
-										{`${capitalized(note.plugin)} failed ${times(note.count)} in a session on ${dayKey(note.session.started_at)}. `}
-										<Link to="/sessions" style={{ color: PALETTE.accent }}>
-											Open Sessions
-										</Link>
-									</p>
+									{/*
+									 * A titled session is named, and then the link can go
+									 * straight to it (ONL-340). Untitled, a date is all
+									 * there is to tell it by, so the link stays the list.
+									 */}
+									{note.session.title ? (
+										<p style={{ margin: 0, lineHeight: 1.55 }}>
+											{`${capitalized(note.plugin)} failed ${times(note.count)} during “${note.session.title}” on ${dayKey(note.session.started_at)}. `}
+											<Link
+												to={sessionPath(
+													note.session.machine_id,
+													note.session.session_id,
+												)}
+												style={{ color: PALETTE.accent }}
+											>
+												Open the session
+											</Link>
+										</p>
+									) : (
+										<p style={{ margin: 0, lineHeight: 1.55 }}>
+											{`${capitalized(note.plugin)} failed ${times(note.count)} in a session on ${dayKey(note.session.started_at)}. `}
+											<Link to="/sessions" style={{ color: PALETTE.accent }}>
+												Open Sessions
+											</Link>
+										</p>
+									)}
 								</div>
 							))}
 						</div>

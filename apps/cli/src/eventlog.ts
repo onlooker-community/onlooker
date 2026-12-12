@@ -457,6 +457,19 @@ export function subordinateOf(payload: unknown): boolean | null {
 	return null;
 }
 
+/**
+ * A prompt's text, from session.prompt's `payload.input_summary`, for session
+ * titles alone (ONL-340).
+ *
+ * The third payload read this module makes, and the only one that reads what
+ * a person typed. It follows the rule the other two do: the text never
+ * reaches `EventEnvelope`, so `summarizeSessions` still cannot see it. It
+ * goes to a separate callback that only `sync` passes, and only after
+ * `onlooker session-titles on`. What leaves the machine is the title
+ * title.ts derives from the first prompt, never the text itself.
+ */
+export type OnPrompt = (sessionId: string, text: string) => void;
+
 /** What one pass over `logs/onlooker-events.jsonl` found for session reporting. */
 export interface EventLogEnvelopes {
 	/**
@@ -499,7 +512,8 @@ async function* emptyEnvelopes(): AsyncGenerator<EventEnvelope> {}
  * `payload` is never read, except on `session.start`: `working_directory` when
  * a caller passes `onSessionStart` (see `SessionStart`), and
  * `parent_session_id` and `attended` when it passes `onSubordinate` (see
- * `subordinateOf`). Only `event_type`, `session_id`, `timestamp`,
+ * `subordinateOf`); and on `session.prompt`, `input_summary` when it passes
+ * `onPrompt` (see `OnPrompt`). Only `event_type`, `session_id`, `timestamp`,
  * `machine_id`, `plugin`, `plugin_version`, `project` and `project_basis` are
  * pulled off each parsed line - all envelope fields, which is what keeps the
  * payload-safety boundary this projection draws intact. The list is
@@ -523,6 +537,7 @@ async function* streamEnvelopes(
 	callbacks: {
 		onSessionStart?: (start: SessionStart) => void;
 		onSubordinate?: (sessionId: string, subordinate: boolean) => void;
+		onPrompt?: OnPrompt;
 	} = {},
 ): AsyncGenerator<EventEnvelope> {
 	try {
@@ -585,6 +600,16 @@ async function* streamEnvelopes(
 				}
 			}
 
+			// Guarded on the callback first, so with titles off the payload
+			// of a prompt is never so much as looked at.
+			if (callbacks.onPrompt && record.event_type === "session.prompt") {
+				const text = (record.payload as Record<string, unknown> | undefined)
+					?.input_summary;
+				if (typeof text === "string") {
+					callbacks.onPrompt(record.session_id, text);
+				}
+			}
+
 			yield {
 				event_type: record.event_type,
 				session_id: record.session_id,
@@ -633,6 +658,7 @@ export async function readEventEnvelopes(
 	opts: {
 		onSessionStart?: (start: SessionStart) => void;
 		onSubordinate?: (sessionId: string, subordinate: boolean) => void;
+		onPrompt?: OnPrompt;
 	} = {},
 ): Promise<EventLogEnvelopes> {
 	const path = join(onlookerDir(env), "logs", "onlooker-events.jsonl");

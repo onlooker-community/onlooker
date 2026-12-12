@@ -548,6 +548,16 @@ export const session_summaries = sqliteTable(
 		 * an unknown version.
 		 */
 		plugin_versions: text("plugin_versions"),
+		/**
+		 * A one-line title from the session's first prompt, at most 80
+		 * characters (ONL-340). Derived and scrubbed on the machine, and only
+		 * after `onlooker session-titles on`; the API checks it again.
+		 *
+		 * Null for every session without one: titles off, a CLI older than
+		 * this column, or a first prompt with nothing left after scrubbing.
+		 * Returned only to the account that owns the session.
+		 */
+		title: text("title"),
 		reported_at: text("reported_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 	},
 	(table) => ({

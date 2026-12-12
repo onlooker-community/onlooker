@@ -3,7 +3,7 @@ import { session_projects } from "@onlooker/db";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { client } from "./client.js";
-import { projectFilterClause } from "./session-summaries.js";
+import { projectFilterClause, titleContains } from "./session-summaries.js";
 
 /**
  * How SQLite finds one session's session_projects rows.
@@ -60,5 +60,27 @@ describe("a project filter", () => {
 		expect(plan).toMatch(
 			/session_projects.*USING.*INDEX session_projects_user_key_idx/,
 		);
+	});
+});
+
+describe("a title search", () => {
+	// A LIKE with a leading % can't use an index of its own (ONL-340). What
+	// keeps a search to one account's rows is that it still starts from
+	// session_summaries_user_started_idx, as the unfiltered list does, rather
+	// than scanning every account's sessions.
+	it("still reads session_summaries through session_summaries_user_started_idx", async () => {
+		const { results } = await env.DB.prepare(
+			`EXPLAIN QUERY PLAN
+			 SELECT session_id FROM session_summaries
+			 WHERE user_id = ? AND title LIKE ? ESCAPE '\\'
+			 ORDER BY started_at DESC, machine_id DESC, session_id DESC
+			 LIMIT 201`,
+		)
+			.bind("u1", titleContains("pool"))
+			.all<{ detail: string }>();
+		const plan = (results ?? []).map((row) => row.detail).join("\n");
+
+		expect(plan).toContain("session_summaries_user_started_idx");
+		expect(plan).not.toMatch(/^SCAN session_summaries$/m);
 	});
 });

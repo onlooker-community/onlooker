@@ -29,6 +29,17 @@ export interface CliConfig {
 	 * retries the deletion, and uploads nothing, until it succeeds.
 	 */
 	projectLabelsPending?: "delete";
+	/**
+	 * Whether `sync` may read this machine's prompts to title its sessions
+	 * (ONL-340). Absent until `onlooker session-titles on|off`; absent and
+	 * false both mean no prompt text is read or sent.
+	 */
+	sessionTitles?: boolean;
+	/**
+	 * Set when `off` could not clear the titles already sent. Every later
+	 * sync retries the clearing first, and sends no titles until it succeeds.
+	 */
+	sessionTitlesPending?: "clear";
 }
 
 const DEFAULT_API = "https://api.onlooker.dev";
@@ -95,6 +106,12 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): CliConfig {
 				: undefined,
 		projectLabelsPending:
 			stored.projectLabelsPending === "delete" ? "delete" : undefined,
+		sessionTitles:
+			typeof stored.sessionTitles === "boolean"
+				? stored.sessionTitles
+				: undefined,
+		sessionTitlesPending:
+			stored.sessionTitlesPending === "clear" ? "clear" : undefined,
 	};
 }
 

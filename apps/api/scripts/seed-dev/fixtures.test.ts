@@ -144,6 +144,24 @@ describe("seed sessions", () => {
 		expect(all.filter((s) => s.body.subordinate === true)).toHaveLength(1);
 	});
 
+	// ONL-340: one machine with titles on and one with them off, so the
+	// Sessions page shows titled and untitled rows, and search has something
+	// to find.
+	it("titles the laptop's sessions and not the desktop's", () => {
+		const laptop = all.filter((s) => s.machine === "seed-laptop");
+		const others = all.filter((s) => s.machine !== "seed-laptop");
+		expect(laptop.length).toBeGreaterThan(0);
+		expect(laptop.every((s) => typeof s.body.title === "string")).toBe(true);
+		expect(others.every((s) => s.body.title === undefined)).toBe(true);
+		for (const s of laptop) {
+			expect([...(s.body.title ?? "")].length).toBeLessThanOrEqual(80);
+		}
+		// "pool" matches more than one, so a search has a list to show.
+		expect(
+			laptop.filter((s) => /pool/i.test(s.body.title ?? "")).length,
+		).toBeGreaterThan(1);
+	});
+
 	// Each kind of row Home's Plugins panel and the Sessions rows draw.
 	it("covers every kind of plugin activity", () => {
 		const types = week.flatMap((s) => Object.keys(s.body.counts_by_type ?? {}));

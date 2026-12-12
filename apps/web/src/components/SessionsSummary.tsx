@@ -24,10 +24,16 @@ import { Lead, LeadValue } from "./ui";
 export default function SessionsSummary({
 	rollup,
 	failedSessions = 0,
+	query = null,
 }: {
 	rollup: Rollup;
 	/** How many of the loaded sessions had a plugin fail. Zero says nothing. */
 	failedSessions?: number;
+	/**
+	 * The title search these rows answer, or null (ONL-340). The count is
+	 * then of matches, and the sentence says what matched.
+	 */
+	query?: string | null;
 }) {
 	// Not an empty state - SessionsPage owns those, and its three variants say
 	// different true things about machines. Rendering nothing lets them speak.
@@ -64,6 +70,31 @@ export default function SessionsSummary({
 		return (
 			<Lead testId="sessions-headline">
 				<AllSpawned n={rollup.subordinate} complete={rollup.complete} />
+			</Lead>
+		);
+	}
+
+	if (query) {
+		const from = rollup.range ? ` from ${rollup.range}` : "";
+		const matched = <LeadValue>{query}</LeadValue>;
+		return (
+			<Lead testId="sessions-headline">
+				{rollup.complete ? (
+					<>
+						<LeadValue>{counted}</LeadValue>
+						{from} {rollup.sessions === 1 ? "has" : "have"} {matched} in their
+						title{tail}.{failedTail}
+						{subordinateTail}
+					</>
+				) : (
+					<>
+						The most recent <LeadValue>{counted}</LeadValue> with {matched} in
+						their title{tail}
+						{tail && from ? "," : ""}
+						{from}.{failedTail}
+						{subordinateTail}
+					</>
+				)}
 			</Lead>
 		);
 	}

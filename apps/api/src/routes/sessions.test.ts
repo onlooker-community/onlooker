@@ -1,5 +1,5 @@
 import { env, exports } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	pruneSessionSummaries,
 	RETENTION_DAYS,
@@ -214,6 +214,7 @@ interface WireSummary {
 	event_count: number;
 	counts_by_prefix: Record<string, number>;
 	plugins: string[];
+	title: string | null;
 }
 
 describe("GET /api/sessions", () => {
@@ -1460,5 +1461,384 @@ describe("plugin_versions", () => {
 		});
 
 		expect(response.status).toBe(400);
+	});
+});
+
+describe("title", () => {
+	async function stored(machineId: string): Promise<string | null> {
+		const row = await db()
+			.prepare("SELECT title FROM session_summaries WHERE machine_id = ?")
+			.bind(machineId)
+			.first<{ title: string | null }>();
+		return row?.title ?? null;
+	}
+
+	async function titled(title: unknown): Promise<{
+		access: string;
+		machine: { id: string; token: string };
+		response: Response;
+	}> {
+		const access = await signup(`title-${crypto.randomUUID()}@example.com`);
+		const machine = await mint(access, "laptop");
+		const response = await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ title })],
+		});
+		return { access, machine, response };
+	}
+
+	it("stores a title and returns it from the list and the session's page", async () => {
+		const { access, machine, response } = await titled(
+			"Fix the flaky pool test",
+		);
+
+		expect(response.status).toBe(200);
+		const list = (await (await get(access)).json()) as {
+			sessions: WireSummary[];
+		};
+		expect(list.sessions[0].title).toBe("Fix the flaky pool test");
+		const detail = (await (
+			await get(access, detailPath(machine.id, "s1"))
+		).json()) as { session: WireSummary };
+		expect(detail.session.title).toBe("Fix the flaky pool test");
+	});
+
+	// Every CLI older than the field posts none, and so does one with titles
+	// off: absent means "leave what's stored".
+	it("reads a session with no title as null", async () => {
+		const access = await signup("title-none@example.com");
+		const machine = await mint(access, "laptop");
+		await post(machine.token, { schema_version: 1, sessions: [summary()] });
+
+		const list = (await (await get(access)).json()) as {
+			sessions: WireSummary[];
+		};
+		expect(list.sessions[0].title).toBeNull();
+	});
+
+	it("keeps a stored title when a re-report has none", async () => {
+		const { machine } = await titled("Fix the flaky pool test");
+
+		await post(machine.token, { schema_version: 1, sessions: [summary()] });
+
+		expect(await stored(machine.id)).toBe("Fix the flaky pool test");
+	});
+
+	it("clears a stored title when a re-report sends null", async () => {
+		const { machine } = await titled("Fix the flaky pool test");
+
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ title: null })],
+		});
+
+		expect(await stored(machine.id)).toBeNull();
+	});
+
+	it("lets a title replace a title", async () => {
+		const { machine } = await titled("Fix the flaky pool test");
+
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ title: "Move the pool to the async driver" })],
+		});
+
+		expect(await stored(machine.id)).toBe("Move the pool to the async driver");
+	});
+
+	// The CLI scrubs, and the server never trusts that it did.
+	it("strips control characters and folds whitespace to one line", async () => {
+		const { machine } = await titled(
+			"  Fix\u0007 the\u0000 pool\n\ttest\u202e\u200b  ",
+		);
+
+		expect(await stored(machine.id)).toBe("Fix the pool test");
+	});
+
+	it("stores a title with nothing left after stripping as null", async () => {
+		const { machine, response } = await titled("\u0000\n\t \u200b");
+
+		expect(response.status).toBe(200);
+		expect(await stored(machine.id)).toBeNull();
+	});
+
+	// Counted in characters, not UTF-16 units: eighty emoji are eighty.
+	it.each([
+		["80 letters", "a".repeat(80)],
+		["80 emoji", "🙂".repeat(80)],
+	])("accepts %s", async (_label, title) => {
+		const { machine, response } = await titled(title);
+
+		expect(response.status).toBe(200);
+		expect(await stored(machine.id)).toBe(title);
+	});
+
+	it.each([
+		["81 characters", "a".repeat(81)],
+		["a number", 42],
+		["an object", { text: "pool" }],
+	])("refuses %s, without repeating it", async (_label, title) => {
+		const { response } = await titled(title);
+
+		expect(response.status).toBe(400);
+		const text = await response.text();
+		expect(text).not.toContain("aaaa");
+		expect(text).not.toContain("pool");
+	});
+
+	describe("in the worker's logs", () => {
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		// Workers Logs keep whatever the worker writes to its console, and
+		// anyone who can read the account's telemetry can read those.
+		it("never writes a title or a search to the console", async () => {
+			const written: string[] = [];
+			for (const level of ["log", "info", "warn", "error", "debug"] as const) {
+				vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+					written.push(args.map((a) => String(a)).join(" "));
+				});
+			}
+
+			const { access } = await titled("Rotate the zebrafish credentials");
+			await get(access, "/api/sessions?q=zebrafish");
+			await get(access, `/api/sessions?q=${"zebrafish".repeat(20)}`);
+			await titled(`zebrafish ${"x".repeat(90)}`);
+
+			expect(written.join("\n")).not.toContain("zebrafish");
+		});
+	});
+});
+
+describe("DELETE /machine/session-titles", () => {
+	function clear(machineToken: string): Promise<Response> {
+		return exports.default.fetch(`${BASE}/machine/session-titles`, {
+			method: "DELETE",
+			headers: { Authorization: `Bearer ${machineToken}` },
+		});
+	}
+
+	async function titles(): Promise<Record<string, string | null>> {
+		const { results } = await db()
+			.prepare("SELECT session_id, title FROM session_summaries")
+			.all<{ session_id: string; title: string | null }>();
+		return Object.fromEntries(results.map((r) => [r.session_id, r.title]));
+	}
+
+	// Sync resends only the last 7 days, so a null on a summary can't reach an
+	// older session. This reaches every one.
+	it("clears every title this machine sent, and only this machine's", async () => {
+		const access = await signup("clear-titles@example.com");
+		const laptop = await mint(access, "laptop");
+		const desktop = await mint(access, "desktop");
+		await post(laptop.token, {
+			schema_version: 1,
+			sessions: [
+				summary({ session_id: "old", title: "Old pool work" }),
+				summary({ session_id: "new", title: "New pool work" }),
+				summary({ session_id: "untitled" }),
+			],
+		});
+		await post(desktop.token, {
+			schema_version: 1,
+			sessions: [summary({ session_id: "desk", title: "Desktop work" })],
+		});
+
+		const response = await clear(laptop.token);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ cleared: 2 });
+		expect(await titles()).toEqual({
+			old: null,
+			new: null,
+			untitled: null,
+			desk: "Desktop work",
+		});
+	});
+
+	it("refuses a browser session", async () => {
+		const access = await signup("clear-titles-browser@example.com");
+
+		const response = await clear(access);
+
+		expect(response.status).toBe(401);
+	});
+});
+
+describe("GET /api/sessions?q=", () => {
+	async function ids(response: Response): Promise<string[]> {
+		const body = (await response.json()) as { sessions: WireSummary[] };
+		return body.sessions.map((s) => s.session_id);
+	}
+
+	async function account(
+		email: string,
+		titles: Record<string, string | null>,
+	): Promise<{ access: string; machine: { id: string; token: string } }> {
+		const access = await signup(email);
+		const machine = await mint(access, "laptop");
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: Object.entries(titles).map(([session_id, title], i) =>
+				summary({
+					session_id,
+					title,
+					started_at: `2026-09-${String(20 - i).padStart(2, "0")}T12:00:00.000Z`,
+				}),
+			),
+		});
+		return { access, machine };
+	}
+
+	const q = (text: string) => `/api/sessions?q=${encodeURIComponent(text)}`;
+
+	it("finds sessions whose title holds the text, in any case", async () => {
+		const { access } = await account("q-match@example.com", {
+			a: "Move the connection pool to the async driver",
+			b: "Tidy the docs sidebar",
+			c: "Pool exhaustion in staging",
+			d: null,
+		});
+
+		expect(await ids(await get(access, q("POOL")))).toEqual(["a", "c"]);
+	});
+
+	it("never matches or returns another account's titles", async () => {
+		await account("q-theirs@example.com", { theirs: "Their pool work" });
+		const { access } = await account("q-mine@example.com", {
+			mine: "Tidy the docs sidebar",
+		});
+
+		const response = await get(access, q("pool"));
+
+		expect(response.status).toBe(200);
+		expect(await ids(response)).toEqual([]);
+	});
+
+	// LIKE's own wildcards are text here, and so is the escape character.
+	it.each([
+		["%", "pct"],
+		["_", "under"],
+		["\\", "slash"],
+	])("treats %s as itself", async (text, expected) => {
+		const { access } = await account(`q-wild-${expected}@example.com`, {
+			pct: "Cut retries by 50% overall",
+			under: "Rename max_retries",
+			slash: "Escape the C:\\ path",
+			plain: "Nothing special here",
+		});
+
+		expect(await ids(await get(access, q(text)))).toEqual([expected]);
+	});
+
+	it("pages across a search, every match once", async () => {
+		const { access } = await account("q-pages@example.com", {
+			p1: "pool one",
+			x1: "other",
+			p2: "pool two",
+			x2: "other",
+			p3: "pool three",
+		});
+
+		const seen: string[] = [];
+		let path = `${q("pool")}&limit=1`;
+		let hasMore = true;
+		while (hasMore) {
+			const body = (await (await get(access, path)).json()) as {
+				sessions: WireSummary[];
+				cursor: string | null;
+				has_more: boolean;
+			};
+			seen.push(...body.sessions.map((s) => s.session_id));
+			hasMore = body.has_more;
+			if (hasMore) {
+				path = `${q("pool")}&limit=1&cursor=${encodeURIComponent(body.cursor as string)}`;
+			}
+		}
+
+		expect(seen).toEqual(["p1", "p2", "p3"]);
+	});
+
+	it("combines with a project filter", async () => {
+		const access = await signup("q-project@example.com");
+		const machine = await mint(access, "laptop");
+		const KEY = "bbbbbbbbbbbb";
+		const remote = { [KEY]: { basis: "remote", event_count: 1 } };
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [
+				summary({
+					session_id: "in",
+					title: "pool in repo",
+					counts_by_project: remote,
+				}),
+				summary({ session_id: "out", title: "pool elsewhere" }),
+			],
+		});
+
+		const response = await get(access, `${q("pool")}&project=${KEY}`);
+
+		expect(await ids(response)).toEqual(["in"]);
+	});
+
+	it("reads a blank search as no search", async () => {
+		const { access } = await account("q-blank@example.com", {
+			a: "pool",
+			b: null,
+		});
+
+		expect(await ids(await get(access, q("   ")))).toEqual(["a", "b"]);
+	});
+
+	it("refuses a search over 100 characters", async () => {
+		const access = await signup("q-long@example.com");
+
+		const response = await get(access, q("a".repeat(101)));
+
+		expect(response.status).toBe(400);
+		expect(
+			(await response.json()) as { error: { code: string } },
+		).toMatchObject({ error: { code: "invalid_query" } });
+	});
+});
+
+describe("migration 0026", () => {
+	// The shipped statement, not a copy of it, run on a table that already has
+	// rows - the case production meets and an empty test database never does.
+	const ADD_TITLE =
+		env.TEST_MIGRATIONS.find((m) => m.name.startsWith("0026_"))?.queries.at(
+			-1,
+		) ?? "";
+
+	it("resolves the ALTER from the migration file", () => {
+		expect(ADD_TITLE).toContain("ADD `title`");
+	});
+
+	it("adds a null title to rows that were already there", async () => {
+		const table = "session_summaries_before_0026";
+		await db().prepare(`DROP TABLE IF EXISTS ${table}`).run();
+		await db()
+			.prepare(
+				`CREATE TABLE ${table} (session_id TEXT NOT NULL, plugin_versions TEXT)`,
+			)
+			.run();
+		await db()
+			.prepare(`INSERT INTO ${table} VALUES ('kept', '{"curator":["1.0.0"]}')`)
+			.run();
+
+		await db()
+			.prepare(ADD_TITLE.replace("`session_summaries`", `\`${table}\``))
+			.run();
+
+		const row = await db()
+			.prepare(`SELECT session_id, plugin_versions, title FROM ${table}`)
+			.first();
+		expect(row).toEqual({
+			session_id: "kept",
+			plugin_versions: '{"curator":["1.0.0"]}',
+			title: null,
+		});
+		await db().prepare(`DROP TABLE ${table}`).run();
 	});
 });

@@ -84,6 +84,7 @@ export {
 } from "./project-labels";
 export { handleGetProjects } from "./projects";
 export {
+	handleDeleteSessionTitles,
 	handleGetSession,
 	handleGetSessions,
 	handlePostSessions,

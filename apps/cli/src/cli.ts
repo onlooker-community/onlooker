@@ -5,6 +5,7 @@ import { doctor } from "./commands/doctor";
 import { link } from "./commands/link";
 import { playbook } from "./commands/playbook";
 import { projectLabels } from "./commands/project-labels";
+import { sessionTitles } from "./commands/session-titles";
 import { startCheck } from "./commands/start-check";
 import { status } from "./commands/status";
 import { sync } from "./commands/sync";
@@ -35,6 +36,7 @@ const COMMANDS: Array<[name: string, does: string]> = [
 	["config", "read and change plugin settings, per project or account"],
 	["crash-reports", "whether this CLI may report its own crashes"],
 	["project-labels", "whether sync may name your projects from git"],
+	["session-titles", "whether sync may title sessions from your first prompt"],
 ];
 
 export function usage(theme: Theme): string {
@@ -127,6 +129,8 @@ export async function run(
 			show("crash-reports", crashReports(argv[3], { theme: out }));
 		} else if (command === "project-labels") {
 			show("project-labels", await projectLabels(argv[3], { theme: out }));
+		} else if (command === "session-titles") {
+			show("session-titles", await sessionTitles(argv[3], { theme: out }));
 		} else if (
 			command === undefined ||
 			command === "--help" ||

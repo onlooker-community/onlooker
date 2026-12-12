@@ -17,7 +17,9 @@ import { type PullOutcome, pull } from "../pull";
 import { lessonDigest, writePushed } from "../pushed";
 import { reportProjectLabels } from "../report-labels";
 import { summarizeSessions } from "../sessions";
+import { deriveTitle } from "../title";
 import { muted, ok, PLAIN, type Theme, warn } from "../ui";
+import { clearWith } from "./session-titles";
 
 export interface SyncDeps {
 	env?: NodeJS.ProcessEnv;
@@ -104,15 +106,25 @@ async function reportSessions(
 	env: NodeJS.ProcessEnv,
 	collector: CandidateCollector,
 	since: string,
+	withTitles: boolean,
 ): Promise<{ note: string | null; reported: Set<string> }> {
 	const reported = new Set<string>();
 	// OR, not last-wins: a session resumed several times has several starts,
 	// and one that any start calls spawned was not a person's.
 	const subordinate = new Map<string, boolean>();
+	// ONL-340. Undefined unless titles are on, and then `onPrompt` is never
+	// passed, so no prompt text is read. The first prompt wins; only its
+	// derived title is kept, never the text.
+	const titles = withTitles ? new Map<string, string | null>() : undefined;
 	const { envelopes, unavailable } = await readEventEnvelopes(env, {
 		onSessionStart: (start) => collector.add(start),
 		onSubordinate: (id, spawned) =>
 			subordinate.set(id, spawned || (subordinate.get(id) ?? false)),
+		...(titles && {
+			onPrompt: (id: string, text: string) => {
+				if (!titles.has(id)) titles.set(id, deriveTitle(text));
+			},
+		}),
 	});
 	if (unavailable !== null) {
 		return { note: `Sessions not reported: ${unavailable}`, reported };
@@ -120,7 +132,11 @@ async function reportSessions(
 
 	let summaries: Awaited<ReturnType<typeof summarizeSessions>>;
 	try {
-		summaries = await summarizeSessions(envelopes, { since, subordinate });
+		summaries = await summarizeSessions(envelopes, {
+			since,
+			subordinate,
+			titles,
+		});
 	} catch (error) {
 		// A failure discovered mid-stream rather than up front - see
 		// `EventLogEnvelopes.unavailable`'s own docstring. Still a local
@@ -248,11 +264,21 @@ export async function sync({
 		Date.now() - SESSION_WINDOW_DAYS * 24 * 60 * 60 * 1000,
 	).toISOString();
 	const collector = new CandidateCollector(since);
+	// Before the report: an `off` whose clearing failed finishes first, so
+	// the report can't put back what is being cleared. While it still fails,
+	// no titles go at all, even if titles were turned back on meanwhile.
+	const titlesNote =
+		config.sessionTitlesPending === "clear"
+			? await clearWith(client, env)
+			: null;
+	const withTitles =
+		config.sessionTitles === true && titlesNote?.cleared !== false;
 	const { note: sessionsNote, reported } = await reportSessions(
 		client,
 		env,
 		collector,
 		since,
+		withTitles,
 	);
 	// Uploads only after the sessions landed, and only for the keys they
 	// carried: the server names a key only if this machine has reported it,
@@ -284,6 +310,8 @@ export async function sync({
 			notice(inventoryNote),
 			notice(sessionsNote),
 			notice(labelsNote),
+			// Only a failure is worth a line: a finished clear says nothing new.
+			titlesNote?.cleared === false ? notice(titlesNote.note) : null,
 		]
 			.filter((line): line is string => line !== null)
 			.join("\n");

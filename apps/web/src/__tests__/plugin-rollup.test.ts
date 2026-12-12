@@ -16,6 +16,7 @@ function session(counts_by_type: Record<string, number>): SessionSummary {
 		prompts: 1,
 		compactions: 0,
 		subordinate: null,
+		title: null,
 	};
 }
 

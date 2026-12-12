@@ -448,6 +448,22 @@ describe("/sessions day sections", () => {
 		expect(heading.nextElementSibling?.textContent).toBe("1 session · 42m");
 	});
 
+	// A running session has no duration yet. A day holding only that one has
+	// no total to give, and "<1m" would claim one.
+	it("gives no total for a day whose only session is still running", async () => {
+		mocks.listSessions.mockResolvedValue({
+			...TWO_DAYS,
+			sessions: [{ ...TWO_DAYS.sessions[0], ended_at: null }],
+		});
+		renderAppAt("/sessions");
+
+		const heading = await screen.findByRole("heading", {
+			level: 2,
+			name: /^Wednesday, September 16$/,
+		});
+		expect(heading.nextElementSibling?.textContent).toBe("1 session");
+	});
+
 	// ONL-305. A day counts the way the headline does, and says what it left
 	// out, so the two can't disagree and the rows below still add up.
 	it("leaves spawned sessions out of a day's count and says how many", async () => {
@@ -1571,5 +1587,298 @@ describe("/sessions per plugin", () => {
 
 		const row = await screen.findByTestId("session-row");
 		expect(within(row).queryByTestId("session-no-plugins")).toBeNull();
+	});
+});
+
+describe("/sessions titles and title search (ONL-340)", () => {
+	const base = { ...ONE_SESSION.sessions[0], subordinate: null };
+
+	/** One session per title, an hour apart on one day, newest first. */
+	function titled(
+		titles: Array<string | null>,
+		extra: { cursor?: string } = {},
+	) {
+		return {
+			sessions: titles.map((title, i) => ({
+				...base,
+				session_id: `t${i}-${title ?? "none"}`,
+				started_at: `2026-09-16T${String(20 - i).padStart(2, "0")}:00:00Z`,
+				ended_at: `2026-09-16T${String(20 - i).padStart(2, "0")}:30:00Z`,
+				title,
+			})),
+			cursor: extra.cursor ?? null,
+			has_more: extra.cursor !== undefined,
+		};
+	}
+
+	function deferred<T>() {
+		let resolve: (value: T) => void = () => {};
+		const promise = new Promise<T>((res) => {
+			resolve = res;
+		});
+		return { promise, resolve };
+	}
+
+	const titlesShown = () =>
+		screen.queryAllByTestId("session-title").map((el) => el.textContent);
+
+	async function searchBox(): Promise<HTMLInputElement> {
+		return (await screen.findByRole("searchbox", {
+			name: "Search sessions",
+		})) as HTMLInputElement;
+	}
+
+	async function search(text: string) {
+		const box = await searchBox();
+		fireEvent.change(box, { target: { value: text } });
+		fireEvent.click(screen.getByRole("button", { name: "Search" }));
+	}
+
+	beforeEach(() => {
+		mocks.listSessions.mockImplementation(async (options) =>
+			options.q
+				? titled(["Fix the flaky pool test", "Pool exhaustion in staging"])
+				: titled(["Fix the flaky pool test", null, "Write the migration"]),
+		);
+	});
+
+	it("shows a title as the row's first line, and nothing for a session without one", async () => {
+		renderAppAt("/sessions");
+
+		await waitFor(() =>
+			expect(titlesShown()).toEqual([
+				"Fix the flaky pool test",
+				"Write the migration",
+			]),
+		);
+		const rows = screen.getAllByTestId("session-row");
+		expect(rows[0].firstElementChild?.getAttribute("data-testid")).toBe(
+			"session-title",
+		);
+		expect(within(rows[1]).queryByTestId("session-title")).toBeNull();
+		expect(screen.queryByText(/untitled/i)).toBeNull();
+	});
+
+	it("is a real search form, labeled, with a 44px field and a submit button", async () => {
+		renderAppAt("/sessions");
+		const box = await searchBox();
+
+		const form = screen.getByRole("search");
+		expect(form.tagName).toBe("FORM");
+		expect(form.contains(box)).toBe(true);
+		expect(box.getAttribute("placeholder")).toBe("Search by title");
+		expect(box.style.minHeight).toBe("44px");
+		expect(box.maxLength).toBe(100);
+		const submit = within(form).getByRole("button", { name: "Search" });
+		expect(submit.getAttribute("type")).toBe("submit");
+		expect(submit.style.minHeight).toBe("44px");
+		// No Clear until there is a query to clear.
+		expect(within(form).queryByRole("button", { name: "Clear" })).toBeNull();
+	});
+
+	it("asks nothing while typing, and searches on submit", async () => {
+		renderAppAt("/sessions");
+		const box = await searchBox();
+		fireEvent.change(box, { target: { value: "pool" } });
+		await act(async () => {});
+		expect(mocks.listSessions).toHaveBeenCalledTimes(1);
+
+		fireEvent.submit(screen.getByRole("search"));
+
+		await waitFor(() =>
+			expect(mocks.listSessions).toHaveBeenLastCalledWith({
+				limit: 200,
+				q: "pool",
+			}),
+		);
+	});
+
+	it("says what matched: the lead, the status line, the marks and the end", async () => {
+		renderAppAt("/sessions");
+		await search("pool");
+
+		await waitFor(() =>
+			expect(screen.getByTestId("sessions-result").textContent).toBe(
+				"2 sessions match “pool”. Searching titles only.",
+			),
+		);
+		expect(screen.getByTestId("sessions-result").getAttribute("role")).toBe(
+			"status",
+		);
+		expect(screen.getByTestId("sessions-headline").textContent).toMatch(
+			/^2 sessions from Sep 16 have pool in their title, 1h 0m in all\.$/,
+		);
+		const marks = screen
+			.getAllByTestId("session-title")
+			.flatMap((title) =>
+				Array.from(title.querySelectorAll("mark")).map((m) => m.textContent),
+			);
+		expect(marks).toEqual(["pool", "Pool"]);
+		expect(
+			screen.getByText("That is every match in the last 180 days of history."),
+		).toBeTruthy();
+		// The shorthand: jsdom doesn't split one holding var() into longhands.
+		const box = await searchBox();
+		expect(box.style.border).toBe("2px solid var(--teal)");
+	});
+
+	it("clears back to every session", async () => {
+		renderAppAt("/sessions");
+		await search("pool");
+		const clear = await screen.findByRole("button", { name: "Clear" });
+		expect(clear.style.minHeight).toBe("44px");
+
+		fireEvent.click(clear);
+
+		await waitFor(() =>
+			expect(mocks.listSessions).toHaveBeenLastCalledWith({ limit: 200 }),
+		);
+		expect((await searchBox()).value).toBe("");
+		await waitFor(() => expect(titlesShown()).toContain("Write the migration"));
+		expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+		expect(screen.queryByText(/every match/)).toBeNull();
+	});
+
+	it("treats a blank search as no search", async () => {
+		renderAppAt("/sessions");
+		await search("   ");
+		await act(async () => {});
+		expect(mocks.listSessions).toHaveBeenCalledTimes(1);
+		expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+	});
+
+	it("combines with the repository, and keeps both when loading more", async () => {
+		mocks.listSessions.mockImplementation(async (options) =>
+			options.q
+				? titled(["Fix the flaky pool test"], {
+						cursor: options.cursor ? undefined : "q1",
+					})
+				: titled(["Fix the flaky pool test"]),
+		);
+		renderAppAt("/sessions");
+		await screen.findByLabelText("Repository");
+		fireEvent.change(screen.getByLabelText("Repository"), {
+			target: { value: KEY_A },
+		});
+		await search("pool");
+		await waitFor(() =>
+			expect(mocks.listSessions).toHaveBeenLastCalledWith({
+				limit: 200,
+				project: [KEY_A],
+				q: "pool",
+			}),
+		);
+		await waitFor(() =>
+			expect(screen.getByTestId("sessions-result").textContent).toBe(
+				"1 session matches “pool”, more to load. Searching titles only.",
+			),
+		);
+		// Not every match yet, so the lead doesn't claim a total.
+		expect(screen.getByTestId("sessions-headline").textContent).toMatch(
+			/^The most recent 1 session with pool in their title/,
+		);
+		expect(screen.queryByText(/every match/)).toBeNull();
+
+		fireEvent.click(screen.getByRole("button", { name: /load more/i }));
+
+		await waitFor(() =>
+			expect(mocks.listSessions).toHaveBeenLastCalledWith({
+				cursor: "q1",
+				limit: 200,
+				project: [KEY_A],
+				q: "pool",
+			}),
+		);
+	});
+
+	it("starts paging over for a new query", async () => {
+		mocks.listSessions.mockImplementation(async (options) =>
+			options.q === "pool"
+				? titled(["Fix the flaky pool test"], { cursor: "p1" })
+				: titled(["Fix the flaky pool test", null]),
+		);
+		renderAppAt("/sessions");
+		await search("pool");
+		await screen.findByRole("button", { name: /load more/i });
+
+		await search("flaky");
+
+		await waitFor(() =>
+			expect(mocks.listSessions).toHaveBeenLastCalledWith({
+				limit: 200,
+				q: "flaky",
+			}),
+		);
+	});
+
+	it("drops an answer to an earlier query that lands late", async () => {
+		const slow = deferred<ReturnType<typeof titled>>();
+		mocks.listSessions.mockImplementation((options) => {
+			if (options.q === "slow") return slow.promise;
+			if (options.q === "fast") return Promise.resolve(titled(["Fast match"]));
+			return Promise.resolve(titled(["Fix the flaky pool test"]));
+		});
+		renderAppAt("/sessions");
+		await search("slow");
+		await search("fast");
+		await waitFor(() => expect(titlesShown()).toEqual(["Fast match"]));
+
+		await act(async () => {
+			slow.resolve(titled(["Slow match"]));
+		});
+
+		expect(titlesShown()).toEqual(["Fast match"]);
+		expect(screen.getByTestId("sessions-result").textContent).toMatch(/“fast”/);
+	});
+
+	it("says nothing matched, and that it searched titles only", async () => {
+		mocks.listSessions.mockImplementation(async (options) =>
+			options.q ? EMPTY : titled(["Fix the flaky pool test"]),
+		);
+		renderAppAt("/sessions");
+		await search("zebra");
+
+		expect(
+			await screen.findByRole("heading", { name: "No sessions match “zebra”" }),
+		).toBeTruthy();
+		expect(screen.getByText(/searched session titles only/)).toBeTruthy();
+		expect(screen.queryByTestId("session-row")).toBeNull();
+		// The form stays, so the way back is right there.
+		expect(screen.getByRole("button", { name: "Clear" })).toBeTruthy();
+		expect(screen.getByTestId("sessions-result").textContent).toBe(
+			"No sessions match “zebra”. Searching titles only.",
+		);
+	});
+
+	it("says how to turn titles on when no session has one", async () => {
+		mocks.listSessions.mockResolvedValue(ONE_SESSION);
+		renderAppAt("/sessions");
+
+		const hint = await screen.findByTestId("titles-off");
+		expect(hint.textContent).toBe(
+			"Session titles are off. Turn them on with onlooker session-titles on.",
+		);
+		expect(within(hint).getByText("onlooker session-titles on").tagName).toBe(
+			"CODE",
+		);
+	});
+
+	it("says nothing about titles once any session has one", async () => {
+		renderAppAt("/sessions");
+		await waitFor(() => expect(titlesShown()).not.toEqual([]));
+		expect(screen.queryByTestId("titles-off")).toBeNull();
+	});
+
+	it("reports a failed search under the control, and keeps the form", async () => {
+		mocks.listSessions.mockImplementation(async (options) => {
+			if (options.q) throw new Error("offline");
+			return titled(["Fix the flaky pool test"]);
+		});
+		renderAppAt("/sessions");
+		await search("pool");
+
+		expect(await screen.findByRole("alert")).toBeTruthy();
+		expect(screen.getByRole("search")).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Clear" })).toBeTruthy();
 	});
 });

@@ -22,6 +22,7 @@ import {
 	handleDeleteAccount,
 	handleDeleteMachineProjectLabels,
 	handleDeleteOrg,
+	handleDeleteSessionTitles,
 	handleDeletionPreview,
 	handleForgotPassword,
 	handleGetInventory,
@@ -334,6 +335,13 @@ export const ROUTES: Route[] = [
 		auth: "machine",
 		cors: "app",
 		handler: handlePostSessions,
+	},
+	{
+		method: "DELETE",
+		path: "/machine/session-titles",
+		auth: "machine",
+		cors: "app",
+		handler: handleDeleteSessionTitles,
 	},
 	{
 		method: "PUT",
