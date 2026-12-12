@@ -589,6 +589,27 @@ else
 fi
 
 echo
+echo "source-guards: the CLI and API agree on how long a session title is"
+
+# ONL-340. The CLI cuts a title to TITLE_MAX and the API refuses a summary
+# whose title is longer, which refuses the whole chunk of sessions with it.
+# `on` also promises the person "at most 80 characters". A CLI limit above
+# the API's breaks the report; one below it breaks no code but makes that
+# promise wrong. So the two stay equal.
+cli_title="$(const_expr TITLE_MAX "${ROOT}/apps/cli/src/title.ts")"
+api_title="$(const_expr TITLE_MAX "${ROOT}/apps/api/src/routes/sessions.ts")"
+
+if [[ -z "${cli_title}" || -z "${api_title}" ]]; then
+	fail "both session title limits are still plain integer constants" \
+		"CLI '${cli_title:-none}', API '${api_title:-none}'"
+elif (( cli_title == api_title )); then
+	pass "the CLI and API both cut session titles at $(( cli_title )) characters"
+else
+	fail "the CLI and API cut session titles at the same length" \
+		"CLI $(( cli_title )), API $(( api_title ))"
+fi
+
+echo
 echo "source-guards: the CLI and API agree on what an event type looks like"
 
 # ONL-128. The CLI keys a session's counts by event type only for types that

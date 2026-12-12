@@ -475,6 +475,53 @@ describe("summarizeSessions / subordinate", () => {
 	});
 });
 
+describe("summarizeSessions / title", () => {
+	const events = [
+		...run("titled", filler(25)),
+		...run("scrubbed", filler(25), 30),
+		...run("unseen", filler(25), 60),
+	];
+
+	// Null is "the machine looked and there is no title", which clears a
+	// stored one. A session the map doesn't name sends no field at all, which
+	// leaves whatever is stored.
+	it("takes each session's title from the map, absent when it has none", async () => {
+		const titles = new Map<string, string | null>([
+			["titled", "Fix the flaky pool test"],
+			["scrubbed", null],
+		]);
+		const summaries = await summarizeSessions(events, { titles });
+
+		expect(summaries.find((s) => s.session_id === "titled")?.title).toBe(
+			"Fix the flaky pool test",
+		);
+		expect(
+			summaries.find((s) => s.session_id === "scrubbed")?.title,
+		).toBeNull();
+		const unseen = summaries.find((s) => s.session_id === "unseen");
+		expect(unseen).toBeDefined();
+		expect(unseen && "title" in unseen).toBe(false);
+	});
+
+	// Titles off: no map, and no field on any summary, so nothing on the wire
+	// says anything about titles.
+	it("sends no title field at all when no map is given", async () => {
+		const summaries = await summarizeSessions(events);
+		expect(summaries).toHaveLength(3);
+		expect(summaries.some((s) => "title" in s)).toBe(false);
+	});
+
+	it("reads the map after the events, not before", async () => {
+		const titles = new Map<string, string | null>();
+		async function* filling() {
+			for (const event of run("late", filler(25))) yield event;
+			titles.set("late", "Late title");
+		}
+		const [summary] = await summarizeSessions(filling(), { titles });
+		expect(summary.title).toBe("Late title");
+	});
+});
+
 describe("summarizeSessions / plugin_versions", () => {
 	/** One event per entry from `plugin`, each carrying that version. */
 	function versioned(

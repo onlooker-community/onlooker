@@ -1223,3 +1223,61 @@ describe("readEventEnvelopes onSubordinate", () => {
 		expect(text).not.toContain("subordinate");
 	});
 });
+
+describe("readEventEnvelopes onPrompt", () => {
+	const prompts = () =>
+		withEvents([
+			{
+				event_type: "session.prompt",
+				session_id: "s1",
+				timestamp: "2026-12-11T12:00:00.000Z",
+				payload: { turn_number: 1, input_summary: "Fix the flaky pool test" },
+			},
+			{
+				event_type: "session.prompt",
+				session_id: "s1",
+				timestamp: "2026-12-11T12:05:00.000Z",
+				payload: { turn_number: 2, input_summary: "Now the second one" },
+			},
+			{
+				// Not a prompt: a tool event carrying the same field is ignored.
+				event_type: "tool.used",
+				session_id: "s1",
+				timestamp: "2026-12-11T12:06:00.000Z",
+				payload: { input_summary: "not a prompt" },
+			},
+			{
+				event_type: "session.prompt",
+				session_id: "s2",
+				timestamp: "2026-12-11T12:07:00.000Z",
+				payload: { turn_number: 1, input_summary: 42 },
+			},
+		]);
+
+	it("hands each prompt's text to the callback and never to the envelope", async () => {
+		const calls: [string, string][] = [];
+		const { envelopes } = await readEventEnvelopes(prompts(), {
+			onPrompt: (id, text) => calls.push([id, text]),
+		});
+		const seen = await collect(envelopes);
+
+		expect(calls).toEqual([
+			["s1", "Fix the flaky pool test"],
+			["s1", "Now the second one"],
+		]);
+		expect(seen).toHaveLength(4);
+		const text = JSON.stringify(seen);
+		expect(text).not.toContain("pool");
+		expect(text).not.toContain("input_summary");
+	});
+
+	// The opt-in boundary (ONL-340): without the callback, no prompt text is
+	// read into anything, and the envelopes are the same as ever.
+	it("reads no prompt text when no callback is passed", async () => {
+		const { envelopes } = await readEventEnvelopes(prompts(), {});
+		const seen = await collect(envelopes);
+
+		expect(seen).toHaveLength(4);
+		expect(JSON.stringify(seen)).not.toContain("pool");
+	});
+});

@@ -17,6 +17,7 @@ import {
 	warn,
 } from "../ui";
 import { describeLabels } from "./project-labels";
+import { describeTitles } from "./session-titles";
 
 export interface StatusDeps {
 	env?: NodeJS.ProcessEnv;
@@ -48,6 +49,7 @@ export async function status({
 		field("Config:", configPath(env)),
 		field("Crashes:", describeConsent(crashConsent(env), theme)),
 		field("Labels:", describeLabels(config, theme)),
+		field("Titles:", describeTitles(config, theme)),
 	];
 
 	if (!config.machineToken) {

@@ -86,10 +86,20 @@ const routed = (
 		pull?: unknown;
 		push?: unknown;
 		labels?: unknown;
+		titles?: unknown;
 	} = {},
 ) =>
 	vi.fn().mockImplementation(async (url: unknown, init: { body: string }) => {
 		const path = String(url);
+		if (path.endsWith("/machine/session-titles")) {
+			return (
+				over.titles ?? {
+					ok: true,
+					status: 200,
+					json: async () => ({ cleared: 2 }),
+				}
+			);
+		}
 		if (path.endsWith("/machine/project-labels")) {
 			return (
 				over.labels ?? {
@@ -142,10 +152,11 @@ const routed = (
 
 const accepts = () => routed();
 
-/** Which of sync's four requests a URL is. */
+/** Which of sync's requests a URL is. */
 const leg = (
 	url: string,
-): "inventory" | "sessions" | "labels" | "pull" | "push" => {
+): "inventory" | "sessions" | "labels" | "titles" | "pull" | "push" => {
+	if (url.endsWith("/machine/session-titles")) return "titles";
 	if (url.endsWith("/machine/project-labels")) return "labels";
 	if (url.endsWith("/machine/inventory")) return "inventory";
 	if (url.endsWith("/machine/sessions")) return "sessions";
@@ -1304,6 +1315,156 @@ describe("sync reports project labels", () => {
 				(l: { project_key: string }) => l.project_key,
 			),
 		).toEqual(["6a7678979e31"]);
+	});
+});
+
+/** ONL-340: a title from the first prompt, only after `session-titles on`. */
+describe("sync reports session titles", () => {
+	const at = (minutesAgo: number) =>
+		new Date(Date.now() - minutesAgo * 60_000).toISOString();
+
+	/** A session of `count` events whose first ones are prompts. */
+	function promptedSession(
+		session_id: string,
+		prompts: string[],
+		count = 25,
+	): Record<string, unknown>[] {
+		return Array.from({ length: count }, (_, i) =>
+			i < prompts.length
+				? {
+						event_type: "session.prompt",
+						session_id,
+						timestamp: at(count - i),
+						payload: { turn_number: i + 1, input_summary: prompts[i] },
+					}
+				: {
+						event_type: "tool.shell.exec",
+						session_id,
+						timestamp: at(count - i),
+					},
+		);
+	}
+
+	function withEventLog(env: NodeJS.ProcessEnv, lines: unknown[]): void {
+		const dir = join(env.ONLOOKER_DIR as string, "logs");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(
+			join(dir, "onlooker-events.jsonl"),
+			`${lines.map((l) => JSON.stringify(l)).join("\n")}\n`,
+		);
+	}
+
+	const set = (env: NodeJS.ProcessEnv, extra: Partial<CliConfig>) =>
+		writeConfig({ ...readStoredConfig(env), ...extra }, env);
+
+	/** Every summary sync posted, across chunks. */
+	const sentSummaries = (fetchImpl: { mock: { calls: unknown[][] } }) =>
+		(fetchImpl.mock.calls as FetchCall[])
+			.filter(([url]) => leg(String(url)) === "sessions")
+			.flatMap(([, init]) => JSON.parse(init.body).sessions) as Array<
+			Record<string, unknown>
+		>;
+
+	const legs = (fetchImpl: { mock: { calls: unknown[][] } }) =>
+		(fetchImpl.mock.calls as FetchCall[]).map(([url]) => leg(String(url)));
+
+	const log = () => [
+		...promptedSession("s1", [
+			"Fix the flaky pool test. It fails on CI.",
+			"Now the second one",
+		]),
+		// A first prompt that scrubs to nothing.
+		...promptedSession("s2", ["https://example.com/a?b=c"]),
+	];
+
+	it("sends no title, and no title field, until turned on", async () => {
+		const env = linked();
+		withEventLog(env, log());
+		const fetchImpl = routed();
+
+		await sync({ env, fetchImpl });
+
+		const sent = sentSummaries(fetchImpl);
+		expect(sent).toHaveLength(2);
+		expect(sent.some((s) => "title" in s)).toBe(false);
+		expect(JSON.stringify(sent)).not.toContain("flaky");
+		expect(legs(fetchImpl)).not.toContain("titles");
+	});
+
+	it("sends nothing when turned off, the same as never turned on", async () => {
+		const env = linked();
+		set(env, { sessionTitles: false });
+		withEventLog(env, log());
+		const fetchImpl = routed();
+
+		await sync({ env, fetchImpl });
+
+		expect(sentSummaries(fetchImpl).some((s) => "title" in s)).toBe(false);
+	});
+
+	it("sends each session's title from its first prompt once on", async () => {
+		const env = linked();
+		set(env, { sessionTitles: true });
+		withEventLog(env, log());
+		const fetchImpl = routed();
+
+		const message = await sync({ env, fetchImpl });
+
+		const byId = Object.fromEntries(
+			sentSummaries(fetchImpl).map((s) => [s.session_id, s.title]),
+		);
+		expect(byId).toEqual({ s1: "Fix the flaky pool test.", s2: null });
+		// Only the finished title leaves: no prompt text beyond it.
+		const body = JSON.stringify(sentSummaries(fetchImpl));
+		expect(body).not.toContain("second one");
+		expect(body).not.toContain("example.com");
+		// And sync's own output never repeats a title.
+		expect(message).not.toContain("flaky");
+	});
+
+	it("finishes a pending clear before the report, and then sends titles", async () => {
+		const env = linked();
+		set(env, { sessionTitles: true, sessionTitlesPending: "clear" });
+		withEventLog(env, log());
+		const fetchImpl = routed();
+
+		await sync({ env, fetchImpl });
+
+		const order = legs(fetchImpl);
+		expect(order.indexOf("titles")).toBeGreaterThanOrEqual(0);
+		expect(order.indexOf("titles")).toBeLessThan(order.indexOf("sessions"));
+		expect(readConfig(env).sessionTitlesPending).toBeUndefined();
+		expect(
+			sentSummaries(fetchImpl).find((s) => s.session_id === "s1")?.title,
+		).toBe("Fix the flaky pool test.");
+	});
+
+	it("sends no titles, and says so, while the clear is refused", async () => {
+		const env = linked();
+		set(env, { sessionTitles: true, sessionTitlesPending: "clear" });
+		withEventLog(env, log());
+		const fetchImpl = routed({
+			titles: { ok: false, status: 503, json: async () => ({}) },
+		});
+
+		const message = await sync({ env, fetchImpl });
+
+		expect(sentSummaries(fetchImpl).some((s) => "title" in s)).toBe(false);
+		expect(readConfig(env).sessionTitlesPending).toBe("clear");
+		expect(message).toMatch(/Could not clear the titles/);
+	});
+
+	it("finishes a pending clear after off, and sends nothing", async () => {
+		const env = linked();
+		set(env, { sessionTitles: false, sessionTitlesPending: "clear" });
+		withEventLog(env, log());
+		const fetchImpl = routed();
+
+		await sync({ env, fetchImpl });
+
+		expect(legs(fetchImpl)).toContain("titles");
+		expect(sentSummaries(fetchImpl).some((s) => "title" in s)).toBe(false);
+		expect(readConfig(env).sessionTitlesPending).toBeUndefined();
 	});
 });
 
