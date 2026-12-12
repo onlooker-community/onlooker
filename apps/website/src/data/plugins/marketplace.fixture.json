@@ -1,9 +1,9 @@
 {
-	"commit": "3bb6d4190469fd8f717e89863972c366365d376b",
+	"commit": "a27e826571481098ca204f324642bf9e54116b24",
 	"plugins": [
 		{
 			"name": "ecosystem",
-			"version": "0.89.8",
+			"version": "0.90.1",
 			"description": "Observability substrate for Claude Code. Provides the shared $ONLOOKER_DIR storage root (default $HOME/.onlooker), canonical schema-validated event emission, session and tool tracking hooks, and prompt rules. Other Onlooker plugins emit their events through it: without it they still run and keep their own files, but write nothing to the shared event log.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/README.md"
 		},
@@ -39,13 +39,13 @@
 		},
 		{
 			"name": "compass",
-			"version": "0.10.10",
+			"version": "0.10.11",
 			"description": "Pre-write intent clarity gate. Intercepts write-class tool calls and requires a confidence threshold before allowing them to proceed. Evaluates the pending write against the prior assistant turn as context to avoid false positives on question-answer turns. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/compass/README.md"
 		},
 		{
 			"name": "scribe",
-			"version": "0.11.9",
+			"version": "0.11.10",
 			"description": "Intent documentation from agent activity. Captures why changes were made — problem context, decisions, tradeoffs — and distills them into readable artifacts at session end.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/scribe/README.md"
 		},
