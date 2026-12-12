@@ -71,6 +71,14 @@ export interface SessionSummary {
 	 * by a CLI older than 2.16.0. Never absent: the API defaults it on read.
 	 */
 	subordinate: boolean | null;
+	/**
+	 * A one-line title from the session's first prompt, at most 80
+	 * characters, or null (ONL-340). Null unless the machine that ran it has
+	 * `onlooker session-titles on`, and for every session older than that.
+	 * Never absent: the API defaults it on read. Shown only to its owner,
+	 * which is the only person this API returns it to.
+	 */
+	title: string | null;
 }
 
 /** One repository's share of a session. Mirrors apps/api's ProjectCount. */
@@ -132,6 +140,12 @@ export interface ListSessionsOptions {
 	project?: string[];
 	/** One machine's sessions only, for that machine's own page. */
 	machine?: string;
+	/**
+	 * Only sessions whose title contains this, ignoring ASCII case (ONL-340).
+	 * Trimmed here; blank is no search. At most 100 characters, or the route
+	 * answers 400 `invalid_query`.
+	 */
+	q?: string;
 }
 
 /**
@@ -149,6 +163,8 @@ export function listSessions(
 	if (options.limit) query.set("limit", String(options.limit));
 	for (const value of options.project ?? []) query.append("project", value);
 	if (options.machine) query.set("machine", options.machine);
+	const q = options.q?.trim();
+	if (q) query.set("q", q);
 
 	const search = query.toString();
 	return apiClient.get<SessionsPage>(

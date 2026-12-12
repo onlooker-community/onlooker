@@ -53,6 +53,17 @@ describe("listSessions", () => {
 			"/api/sessions?limit=200&machine=m+1",
 		);
 	});
+
+	// ONL-340. The route treats blank as no search, but sending `q=` would
+	// still make a different URL for the same page.
+	it("sends a title search, trimmed, and leaves a blank one off", async () => {
+		await listSessions({ limit: 200, q: "  pool & 100%  " });
+		expect(mocks.get).toHaveBeenLastCalledWith(
+			"/api/sessions?limit=200&q=pool+%26+100%25",
+		);
+		await listSessions({ limit: 200, q: "   " });
+		expect(mocks.get).toHaveBeenLastCalledWith("/api/sessions?limit=200");
+	});
 });
 
 describe("getSession", () => {

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { labelIdentity } from "../api/labelsApi";
 import type { SessionSummary } from "../api/sessionsApi";
 import HomeSessionsPanel from "../components/HomeSessionsPanel";
+import { sessionPath } from "../lib/sessionPath";
 
 const DAYS = [
 	"Wednesday, November 18",
@@ -31,6 +32,7 @@ function session(over: Partial<SessionSummary> = {}): SessionSummary {
 		prompts: 3,
 		compactions: 0,
 		subordinate: null,
+		title: null,
 		...over,
 	};
 }
@@ -376,6 +378,31 @@ describe("HomeSessionsPanel", () => {
 			expect(
 				cards.getByRole("link", { name: "Open Sessions" }).getAttribute("href"),
 			).toBe("/sessions");
+		});
+
+		// ONL-340: a title says which session far better than a date, and
+		// once it's named, the link can go straight there.
+		it("names a titled session, and links to it", () => {
+			renderPanel({
+				sessions: [
+					{
+						...failing("a", "2026-11-17T10:00:00Z", 2),
+						machine_id: "m1",
+						title: "Move the connection pool to the async driver",
+					},
+				],
+			});
+			const cards = within(screen.getByTestId("home-worth-a-look"));
+			expect(
+				cards.getByText(
+					/^Historian failed twice during “Move the connection pool to the async driver” on Tuesday, November 17\./,
+				),
+			).toBeTruthy();
+			expect(
+				cards
+					.getByRole("link", { name: "Open the session" })
+					.getAttribute("href"),
+			).toBe(sessionPath("m1", "a"));
 		});
 
 		it("names the worst first and says how many it left out", () => {

@@ -21,6 +21,7 @@
 import { Link } from "react-router-dom";
 import type { PluginActivity } from "../lib/pluginActivity";
 import type { Shape } from "../lib/sessionRollup";
+import { matchParts } from "../lib/titleMatch";
 import { PALETTE } from "./palette";
 
 /** How many event types line two names before it starts counting instead. */
@@ -152,6 +153,54 @@ function Activity({ activity }: { activity: PluginActivity }) {
 	);
 }
 
+/** How a search match reads inside a title: the accent, underlined. */
+const MARK_STYLE = {
+	background: "none",
+	color: PALETTE.accent,
+	textDecoration: "underline",
+	textDecorationThickness: "2px",
+	textUnderlineOffset: "3px",
+} as const;
+
+/**
+ * The session's title as the row's first line (ONL-340). It wraps, with no
+ * CSS ellipsis: it is at most 80 characters already, and the end of a
+ * sentence is often the part that tells two sessions apart.
+ */
+export function SessionTitle({
+	title,
+	query = null,
+}: {
+	title: string;
+	query?: string | null;
+}) {
+	return (
+		<p
+			data-testid="session-title"
+			style={{
+				margin: "0 0 6px",
+				fontSize: "1.15rem",
+				fontWeight: 700,
+				lineHeight: 1.4,
+				color: "var(--ink-hi)",
+				textWrap: "pretty",
+				overflowWrap: "anywhere",
+			}}
+		>
+			{matchParts(title, query).map((part, index) =>
+				// Keyed by position: the parts of one title never reorder.
+				part.match ? (
+					<mark key={index} style={MARK_STYLE}>
+						{part.text}
+					</mark>
+				) : (
+					part.text
+				),
+			)}
+		</p>
+	);
+}
+
 export default function SessionRow({
 	time,
 	href,
@@ -166,7 +215,18 @@ export default function SessionRow({
 	repos,
 	repoCount,
 	spawned,
+	title = null,
+	query = null,
 }: {
+	/**
+	 * A one-line title from the session's first prompt, or null for none
+	 * (ONL-340). No placeholder when null: "Untitled" on every row from a
+	 * machine with titles off would be a column of noise, and the time line
+	 * already identifies the session.
+	 */
+	title?: string | null;
+	/** The search these rows answer, marked in the title. */
+	query?: string | null;
 	time: string;
 	/** The session's own page. The time links there (ONL-317). */
 	href: string;
@@ -227,6 +287,7 @@ export default function SessionRow({
 				borderBottom: `2px solid ${PALETTE.border}`,
 			}}
 		>
+			{title ? <SessionTitle title={title} query={query} /> : null}
 			<div
 				style={{
 					display: "flex",

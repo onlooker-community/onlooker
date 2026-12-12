@@ -76,6 +76,7 @@ describe("SessionsSummary", () => {
 						prompts: 1,
 						compactions: 1,
 						subordinate: null,
+						title: null,
 					},
 					longestMs: 1_800_000,
 				})}
@@ -89,6 +90,33 @@ describe("SessionsSummary", () => {
 		render(<SessionsSummary rollup={rollup()} failedSessions={2} />);
 		expect(screen.getByTestId("sessions-headline").textContent).toMatch(
 			/Plugins failed in 2 of them\.$/,
+		);
+	});
+
+	// ONL-340. A search narrows the count to the titles that matched, and the
+	// lead says so in the sentence rather than reading as the whole history.
+	it("says how many titles matched, and the time they ran, when searching", () => {
+		render(<SessionsSummary rollup={rollup({ sessions: 3 })} query="pool" />);
+		const lead = screen.getByTestId("sessions-headline");
+		expect(lead.textContent).toBe(
+			"3 sessions from Sep 3 – Sep 24 have pool in their title, 18h 20m in all.",
+		);
+		// The count and the query carry the emphasis.
+		const values = Array.from(lead.querySelectorAll("strong")).map(
+			(el) => el.textContent,
+		);
+		expect(values).toEqual(["3 sessions", "pool", "18h 20m"]);
+	});
+
+	it("says the most recent matches, not a total, when more are unread", () => {
+		render(
+			<SessionsSummary
+				rollup={rollup({ sessions: 3, complete: false })}
+				query="pool"
+			/>,
+		);
+		expect(screen.getByTestId("sessions-headline").textContent).toBe(
+			"The most recent 3 sessions with pool in their title, 18h 20m in all, from Sep 3 – Sep 24.",
 		);
 	});
 

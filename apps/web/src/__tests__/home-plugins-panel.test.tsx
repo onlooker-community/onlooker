@@ -20,6 +20,7 @@ function session(over: Partial<SessionSummary>): SessionSummary {
 		prompts: 1,
 		compactions: 0,
 		subordinate: null,
+		title: null,
 		...over,
 	};
 }

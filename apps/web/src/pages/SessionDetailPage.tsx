@@ -10,6 +10,7 @@ import {
 } from "../api/sessionsApi";
 import { RepositoryName } from "../components/ProjectName";
 import { PALETTE } from "../components/palette";
+import { SessionTitle } from "../components/SessionRow";
 import StatBand from "../components/StatBand";
 import {
 	Caption,
@@ -278,6 +279,8 @@ function Detail({
 
 	return (
 		<>
+			{/* What the session was about, when its machine had titles on (ONL-340). */}
+			{session.title ? <SessionTitle title={session.title} /> : null}
 			<p
 				data-testid="session-header"
 				style={{ ...MONO, margin: "0 0 var(--space-2)" }}

@@ -8,6 +8,7 @@ import { LoadMore } from "../components/LoadMore";
 import ProjectFilter from "../components/ProjectFilter";
 import { PALETTE } from "../components/palette";
 import SessionRow, { REPO_LIMIT, SHAPE_LIMIT } from "../components/SessionRow";
+import SessionSearch from "../components/SessionSearch";
 import SessionsSummary from "../components/SessionsSummary";
 import { EmptyState, Loading, Panel, Plate } from "../components/ui";
 import { describeError } from "../lib/apiErrors";
@@ -34,6 +35,8 @@ import {
 
 /** " · 2h 41m" for a day's finished sessions, or nothing if none has an end. */
 function dayTotal(sessions: SessionSummary[]): string {
+	// Checked first: summing no durations gives 0, which formats as "<1m".
+	if (sessions.every((s) => durationMsOf(s) === null)) return "";
 	const ms = sessions.reduce((sum, s) => sum + (durationMsOf(s) ?? 0), 0);
 	const total = formatDurationMs(ms);
 	return total ? ` · ${total}` : "";
@@ -127,6 +130,34 @@ function machineName(machines: Machine[], machineId: string): string {
  * named an https clone and an ssh clone of one repository the same has said
  * they are one, and the line should not drop half the events to disagree.
  */
+/**
+ * What the list is asked for, past the cursor: the repository and the title
+ * search. Only what is set, so an unfiltered first load asks for exactly
+ * what it did before either existed.
+ */
+function listOptions(filterKey: string, query: string) {
+	return {
+		limit: 200,
+		...(filterKey ? { project: filterKey.split("\n") } : {}),
+		...(query ? { q: query } : {}),
+	};
+}
+
+/** The rows on screen answer this repository and this search. */
+interface Shown {
+	filter: string;
+	query: string;
+}
+
+/** What the page says the search is, in the curly quotes it prints. */
+const quoted = (query: string) => `“${query}”`;
+
+/** Said wherever the search speaks, so no one takes it for a full-text one. */
+const TITLES_ONLY = "Searching titles only.";
+
+/** The end of a search's last page: the server keeps 180 days. */
+const EVERY_MATCH = "That is every match in the last 180 days of history.";
+
 function reposOf(
 	session: SessionSummary,
 	labels: LabelMap,
@@ -165,13 +196,23 @@ export default function SessionsPage() {
 	// stale set of keys behind: `entry` below is always read from current names.
 	const [selected, setSelected] = useState<string | null>(null);
 	const [filterError, setFilterError] = useState<string | null>(null);
-	// Which filter the rows on screen answer. The empty states speak for an
-	// answer, so they wait for one: leaving a filter that held nothing would
-	// otherwise read its empty rows as an empty account until the reload lands.
-	const [shownFilter, setShownFilter] = useState("");
-	// Counts the loads the filter has started. A counter rather than the filter
-	// itself, because A, then B, then A is the same value as the first A while
-	// being a different list.
+	// The title search (ONL-340): what is typed, and what was submitted. Only
+	// the submitted one is asked of the server; trimmed, and "" for none.
+	const [draft, setDraft] = useState("");
+	const [query, setQuery] = useState("");
+	// Whether any session loaded has had a title. Only ever turns true: it is
+	// what decides whether to say titles are off, and a search that matched
+	// nothing says nothing about that.
+	const [titlesSeen, setTitlesSeen] = useState(false);
+	// Which filter and search the rows on screen answer. The empty states
+	// speak for an answer, so they wait for one: leaving a filter that held
+	// nothing would otherwise read its empty rows as an empty account until
+	// the reload lands. The rows mark the search they answer, not the one
+	// being typed.
+	const [shown, setShown] = useState<Shown>({ filter: "", query: "" });
+	// Counts the loads the filter and search have started. A counter rather
+	// than the filter itself, because A, then B, then A is the same value as
+	// the first A while being a different list.
 	const request = useRef(0);
 
 	// A project with no sessions has nothing to show here.
@@ -249,9 +290,9 @@ export default function SessionsPage() {
 		};
 	}, [checkMachines]);
 
-	// Reruns per filter. `active` is what drops a slow answer to the previous
-	// choice. The rows stay until the new ones land, so the control keeps its
-	// focus and the page doesn't flash a loading state.
+	// Reruns per filter and per search. `active` is what drops a slow answer
+	// to the previous choice. The rows stay until the new ones land, so the
+	// control keeps its focus and the page doesn't flash a loading state.
 	useEffect(() => {
 		let active = true;
 		request.current += 1;
@@ -259,32 +300,30 @@ export default function SessionsPage() {
 		setMoreError(null);
 		// A Load more still out belongs to the previous list and is dropped, and
 		// so is its cursor: it pages the old list, and sent with the new project
-		// it would be refused or skip rows.
+		// or search it would be refused or skip rows.
 		setLoadingMore(false);
 		setCursor(null);
-		listSessions({
-			limit: 200,
-			...(filterKey ? { project: filterKey.split("\n") } : {}),
-		})
+		listSessions(listOptions(filterKey, query))
 			.then((page) => {
 				if (!active) return;
 				setSessions(page.sessions);
 				setCursor(page.has_more ? page.cursor : null);
 				setHasMore(page.has_more);
 				setEnded(false);
-				setShownFilter(filterKey);
+				setShown({ filter: filterKey, query });
+				if (page.sessions.some((s) => s.title)) setTitlesSeen(true);
 			})
 			.catch((error: unknown) => {
 				if (!active) return;
 				const message = describeError(error, "Could not load your sessions.");
-				// Filtered, the failure belongs under the control, because a
-				// full-page error would take away the way back to all projects.
-				if (filterKey) {
+				// Filtered or searched, the failure belongs under the control,
+				// because a full-page error would take away the way back.
+				if (filterKey || query) {
 					setSessions([]);
 					setCursor(null);
 					setHasMore(false);
 					setFilterError(message);
-					setShownFilter(filterKey);
+					setShown({ filter: filterKey, query });
 				} else {
 					setLoadError(message);
 				}
@@ -292,22 +331,23 @@ export default function SessionsPage() {
 		return () => {
 			active = false;
 		};
-	}, [filterKey]);
+	}, [filterKey, query]);
 
 	const loadMore = async () => {
 		if (!cursor || loadingMore) return;
 		const requested = filterKey;
+		const requestedQuery = query;
 		const issued = request.current;
 		setLoadingMore(true);
 		setMoreError(null);
 		try {
 			const page = await listSessions({
 				cursor,
-				limit: 200,
-				...(requested ? { project: requested.split("\n") } : {}),
+				...listOptions(requested, requestedQuery),
 			});
 			// A page for the previous choice has nowhere to go.
 			if (request.current !== issued) return;
+			if (page.sessions.some((s) => s.title)) setTitlesSeen(true);
 			setSessions((current) => [...(current ?? []), ...page.sessions]);
 			setCursor(page.has_more ? page.cursor : null);
 			setEnded(!page.has_more);
@@ -334,7 +374,13 @@ export default function SessionsPage() {
 
 	if (sessions === null) return <Loading label="Loading your sessions…" />;
 
-	if (sessions.length === 0 && !entry && shownFilter === "") {
+	if (
+		sessions.length === 0 &&
+		!entry &&
+		!query &&
+		shown.filter === "" &&
+		shown.query === ""
+	) {
 		// Not yet known which empty state is true. Both assert a fact about
 		// machines, and rendering either one now would be a guess dressed up
 		// as an answer - the exact failure mode this type exists to close off.
@@ -411,49 +457,99 @@ export default function SessionsPage() {
 		);
 	}
 
-	const landed = shownFilter === filterKey && !filterError;
+	const landed =
+		shown.filter === filterKey && shown.query === query && !filterError;
+	// Searching, the line is shown, not only announced: it is the one place
+	// that says the search read titles and nothing else.
+	const searched = landed && query !== "";
 	const resultSummary = !landed
 		? ""
-		: sessions.length > 0
-			? `Showing ${plural(sessions.length, "session")}${hasMore ? ", more to load" : ""}`
-			: entry
-				? `No sessions in ${entry.name}`
-				: "";
+		: query
+			? sessions.length > 0
+				? `${plural(sessions.length, "session")} ${sessions.length === 1 ? "matches" : "match"} ${quoted(query)}${hasMore ? ", more to load" : ""}. ${TITLES_ONLY}`
+				: `No sessions match ${quoted(query)}. ${TITLES_ONLY}`
+			: sessions.length > 0
+				? `Showing ${plural(sessions.length, "session")}${hasMore ? ", more to load" : ""}`
+				: entry
+					? `No sessions in ${entry.name}`
+					: "";
+	// Only when nothing loaded has a title. "Off" is the likely reason, and
+	// the command is the whole remedy, so the line names it.
+	const titlesOff = !titlesSeen ? (
+		<p data-testid="titles-off" style={{ margin: 0, color: PALETTE.muted }}>
+			Session titles are off. Turn them on with{" "}
+			<code style={{ fontFamily: "var(--font-data)" }}>
+				onlooker session-titles on
+			</code>
+			.
+		</p>
+	) : null;
 
 	return (
 		<div style={{ display: "grid", gap: "var(--space-4)" }}>
-			{entries.length > 0 || sessions.length > 0 ? (
-				<ProjectFilter
-					entries={entries}
-					value={entry?.name ?? null}
-					onChange={setSelected}
-					disabled={entries.length === 0}
+			<div
+				style={{
+					display: "flex",
+					flexWrap: "wrap",
+					alignItems: "flex-end",
+					gap: "var(--space-4)",
+					// A grid item grows to its content's minimum width by default,
+					// and a search field's built-in width put Clear off a phone.
+					minWidth: 0,
+				}}
+			>
+				<SessionSearch
+					draft={draft}
+					onDraft={setDraft}
+					query={query}
+					onSearch={(value) => {
+						const next = value.trim();
+						setDraft(next);
+						setQuery(next);
+					}}
+					onClear={() => {
+						setDraft("");
+						setQuery("");
+					}}
 				/>
-			) : null}
+				{entries.length > 0 || sessions.length > 0 ? (
+					<ProjectFilter
+						entries={entries}
+						value={entry?.name ?? null}
+						onChange={setSelected}
+						disabled={entries.length === 0}
+					/>
+				) : null}
+			</div>
 
 			{/*
 			  One persistent region, as LessonsPage keeps: a screen reader
 			  announces content changing inside a region that is already
 			  there, and does not reliably announce one that appears with its
-			  own text. Visually hidden because the summary below already says
-			  this to the eye. Silent until the answer to the current choice
-			  has landed, so it never speaks for the list being replaced.
+			  own text. Visually hidden unless searching, because the summary
+			  below already says this to the eye. Silent until the answer to
+			  the current choice has landed, so it never speaks for the list
+			  being replaced.
 			*/}
 			<p
 				role="status"
 				aria-live="polite"
 				data-testid="sessions-result"
-				style={{
-					position: "absolute",
-					width: "1px",
-					height: "1px",
-					margin: "-1px",
-					padding: 0,
-					overflow: "hidden",
-					clip: "rect(0, 0, 0, 0)",
-					whiteSpace: "nowrap",
-					border: 0,
-				}}
+				style={
+					searched
+						? { margin: 0, color: PALETTE.muted }
+						: {
+								position: "absolute",
+								width: "1px",
+								height: "1px",
+								margin: "-1px",
+								padding: 0,
+								overflow: "hidden",
+								clip: "rect(0, 0, 0, 0)",
+								whiteSpace: "nowrap",
+								border: 0,
+							}
+				}
 			>
 				{resultSummary}
 			</p>
@@ -464,13 +560,21 @@ export default function SessionsPage() {
 				</div>
 			) : null}
 
-			{entry &&
-			shownFilter === filterKey &&
-			sessions.length === 0 &&
-			!filterError ? (
+			{!query && sessions.length > 0 ? titlesOff : null}
+
+			{entry && !query && landed && sessions.length === 0 ? (
 				<EmptyState title={`No sessions in ${entry.name}`}>
 					Sessions past the last 180 days are gone, and anything the CLI
 					reported before it knew about repositories has no project.
+				</EmptyState>
+			) : null}
+
+			{searched && sessions.length === 0 ? (
+				<EmptyState title={`No sessions match ${quoted(query)}`}>
+					This searched session titles only
+					{entry ? `, in ${entry.name}` : ""}, over the last 180 days. A session
+					has a title only if its machine had titles on.
+					{titlesOff}
 				</EmptyState>
 			) : null}
 
@@ -478,6 +582,7 @@ export default function SessionsPage() {
 				<SessionsSummary
 					rollup={rollupSessions(sessions, hasMore)}
 					failedSessions={failuresIn(countedSessions(sessions)).sessions}
+					query={shown.query || null}
 				/>
 			) : null}
 			{/* Same grouping rollupSessions's own day totals use - see
@@ -573,11 +678,22 @@ export default function SessionsPage() {
 								repos={repos}
 								repoCount={Object.keys(session.counts_by_project).length}
 								spawned={session.subordinate === true}
+								title={session.title ?? null}
+								query={shown.query || null}
 							/>
 						);
 					})}
 				</section>
 			))}
+
+			{/*
+			  A search whose first page was its last never presses Load more, so
+			  LoadMore has no end to announce. Said here instead: "every match"
+			  is the claim a reader needs before trusting a short list.
+			*/}
+			{searched && sessions.length > 0 && !hasMore && !ended ? (
+				<p style={{ margin: 0, color: PALETTE.muted }}>{EVERY_MATCH}</p>
+			) : null}
 
 			{sessions.length > 0 ? (
 				<LoadMore
@@ -588,7 +704,9 @@ export default function SessionsPage() {
 					// (see RETENTION_DAYS, apps/api's session-summaries.ts), so this
 					// names the actual boundary rather than a claim the data doesn't
 					// back.
-					endLabel="That's the last 180 days of history."
+					endLabel={
+						shown.query ? EVERY_MATCH : "That's the last 180 days of history."
+					}
 					error={moreError}
 					onLoadMore={() => void loadMore()}
 				/>

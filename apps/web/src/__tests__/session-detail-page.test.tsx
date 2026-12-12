@@ -119,6 +119,34 @@ describe("SessionDetailPage", () => {
 		expect(header.textContent).toContain("Spawned");
 	});
 
+	// ONL-340.
+	it("leads with the session's title above the date", async () => {
+		mocks.getSession.mockResolvedValue({
+			session: session({ title: "Fix the flaky pool test" }),
+			earlier: null,
+			later: null,
+		});
+		renderAt();
+		const title = await screen.findByTestId("session-title");
+		expect(title.textContent).toBe("Fix the flaky pool test");
+		const header = screen.getByTestId("session-header");
+		expect(
+			title.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
+
+	it("shows no title line, and no placeholder, for a session without one", async () => {
+		mocks.getSession.mockResolvedValue({
+			session: session({ title: null }),
+			earlier: null,
+			later: null,
+		});
+		renderAt();
+		await screen.findByTestId("session-header");
+		expect(screen.queryByTestId("session-title")).toBeNull();
+		expect(screen.queryByText(/untitled/i)).toBeNull();
+	});
+
 	it("says a running session has been running", async () => {
 		mocks.getSession.mockResolvedValue({
 			session: session({ ended_at: null }),

@@ -314,7 +314,26 @@ export interface SessionBody {
 	subordinate?: boolean;
 	/** Plugin -> the versions that ran (ONL-331). Absent for an older CLI. */
 	plugin_versions?: Record<string, string[]>;
+	/** From the first prompt (ONL-340). Absent when titles are off. */
+	title?: string | null;
 }
+
+/**
+ * Titles for the laptop, the machine with `session-titles on`; the desktop
+ * has them off. Cycled by session, and shaped like what `deriveTitle` makes:
+ * one sentence, under 80 characters, and several with "pool" in them so a
+ * search has more than one match.
+ */
+const TITLES = [
+	"Move the connection pool to the async driver",
+	"Fix the flaky pool test",
+	"Add retries to the nightly sync",
+	"Why does the session list skip a day at midnight?",
+	"Write the migration for session titles",
+	"Pool exhaustion in the staging database",
+	"Tidy the docs sidebar order",
+	"Refactor the lesson pool so every filter reads from one hook and the notice…",
+];
 
 export interface SeedSession {
 	machine: string;
@@ -615,6 +634,7 @@ export function sessions(now: Date): SeedSession[] {
 			if (profile.types) body.counts_by_type = profile.types;
 			if (spawned) body.subordinate = true;
 			if (versions) body.plugin_versions = versions;
+			if (machine === "seed-laptop") body.title = TITLES[index % TITLES.length];
 			return { machine, body };
 		},
 	);

@@ -33,6 +33,7 @@ function session(overrides: Partial<SessionSummary>): SessionSummary {
 		prompts: 1,
 		compactions: 0,
 		subordinate: false,
+		title: null,
 		...overrides,
 	};
 }
