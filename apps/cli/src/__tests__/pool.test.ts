@@ -1,15 +1,18 @@
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+	atomicWrite,
 	cursorPath,
 	migrateLegacyPool,
 	mirrorDir,
@@ -17,6 +20,7 @@ import {
 	writeCursor,
 	writeLesson,
 } from "../pool";
+import { writeSettingsFile } from "../settings";
 
 const ID = "01KZ45MKAM734ZS7JK24D2DK0R";
 const OTHER = "01KZ45MKAM734ZS7JK24D2DK0S";
@@ -215,5 +219,67 @@ describe("migrateLegacyPool", () => {
 		expect(migrateLegacyPool(e)).toMatch(/both/i);
 		expect(existsSync(join(e.ONLOOKER_DIR as string, "pool"))).toBe(true);
 		expect(readCursor(e).seq).toBe(3);
+	});
+});
+
+// The rename put a new file in place, with the default mode, so `onlooker
+// config set` turned a 600 settings file into 644: readable by every account
+// on the machine, env values included (ONL-342).
+describe("atomicWrite file mode", () => {
+	const mode = (path: string) => statSync(path).mode & 0o777;
+	const dir = () => mkdtempSync(join(tmpdir(), "onlooker-atomic-"));
+
+	it("keeps the mode of the file it replaces", () => {
+		const path = join(dir(), "settings.json");
+		writeFileSync(path, "{}\n");
+		chmodSync(path, 0o600);
+
+		atomicWrite(path, '{"a":1}\n');
+
+		expect(readFileSync(path, "utf8")).toBe('{"a":1}\n');
+		expect(mode(path)).toBe(0o600);
+	});
+
+	it("keeps a mode wider than the default too", () => {
+		const path = join(dir(), "shared.json");
+		writeFileSync(path, "{}\n");
+		chmodSync(path, 0o664);
+
+		atomicWrite(path, "{}\n");
+
+		expect(mode(path)).toBe(0o664);
+	});
+
+	it("keeps the mode when a temp file was left behind", () => {
+		const path = join(dir(), "settings.json");
+		writeFileSync(path, "{}\n");
+		chmodSync(path, 0o600);
+		writeFileSync(`${path}.tmp`, "stale\n", { mode: 0o644 });
+
+		atomicWrite(path, "{}\n");
+
+		expect(mode(path)).toBe(0o600);
+	});
+
+	it("gives a new file the default mode", () => {
+		const d = dir();
+		const control = join(d, "control.json");
+		writeFileSync(control, "{}\n");
+
+		atomicWrite(join(d, "new.json"), "{}\n");
+
+		expect(mode(join(d, "new.json"))).toBe(mode(control));
+	});
+
+	it("keeps a settings file at 600 through writeSettingsFile", () => {
+		const path = join(dir(), "settings.json");
+		writeFileSync(path, "{}\n");
+		chmodSync(path, 0o600);
+
+		writeSettingsFile(path, {
+			compass: { transcript: { user_turn_chars_max: 800 } },
+		});
+
+		expect(mode(path)).toBe(0o600);
 	});
 });

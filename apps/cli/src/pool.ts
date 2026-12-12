@@ -1,8 +1,10 @@
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	readFileSync,
 	renameSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -150,10 +152,17 @@ export function writeLesson(
  * it is a number nobody can trust, which is the one thing this design cannot
  * afford. Rename is atomic within a directory, so a reader sees either the old
  * content or the new one and never a partial write.
+ *
+ * The rename puts a new file in place, so it carries the old file's mode over:
+ * without that, `onlooker config set` turned a 600 settings file into 644,
+ * readable by every account on the machine (ONL-342). The chmod is separate
+ * from the write because a temp file left by a crash keeps its own mode.
  */
 export function atomicWrite(path: string, contents: string): void {
 	const tmp = `${path}.tmp`;
-	writeFileSync(tmp, contents);
+	const mode = existsSync(path) ? statSync(path).mode & 0o777 : undefined;
+	writeFileSync(tmp, contents, mode === undefined ? undefined : { mode });
+	if (mode !== undefined) chmodSync(tmp, mode);
 	renameSync(tmp, path);
 }
 
