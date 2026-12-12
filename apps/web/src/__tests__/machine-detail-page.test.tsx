@@ -171,9 +171,13 @@ afterEach(() => {
 describe("MachineDetailPage", () => {
 	it("asks the API for this machine's sessions, not everyone's", async () => {
 		renderAt();
-		await screen.findByTestId("machine-headline");
-		expect(mocks.listSessions).toHaveBeenCalledWith(
-			expect.objectContaining({ machine: "m1" }),
+		// Waited for, not read once the headline shows: the request goes out
+		// from an effect that runs after the render that drew the headline,
+		// and on a busy runner the headline can be found first.
+		await waitFor(() =>
+			expect(mocks.listSessions).toHaveBeenCalledWith(
+				expect.objectContaining({ machine: "m1" }),
+			),
 		);
 	});
 
