@@ -388,11 +388,18 @@ export async function listSessionSummaries(
 		cursor?: string | null;
 		limit: number;
 		projects?: ProjectFilter[];
+		/** One machine's sessions only. Null or absent for every machine. */
+		machineId?: string | null;
 	},
 ): Promise<SessionSummariesPage> {
 	const limit = Math.min(Math.max(1, opts.limit), BROWSE_MAX_LIMIT);
 	const binds: unknown[] = [userId];
 	let where = "user_id = ?";
+
+	if (opts.machineId) {
+		where += " AND machine_id = ?";
+		binds.push(opts.machineId);
+	}
 
 	if (opts.projects && opts.projects.length > 0) {
 		const clause = projectFilterClause(userId, opts.projects);

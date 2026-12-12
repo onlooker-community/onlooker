@@ -775,6 +775,131 @@ describe("GET /api/sessions?project=", () => {
 	});
 });
 
+describe("GET /api/sessions?machine=", () => {
+	async function ids(response: Response): Promise<string[]> {
+		const body = (await response.json()) as { sessions: WireSummary[] };
+		return body.sessions.map((s) => s.session_id);
+	}
+
+	it("finds one machine's sessions and no other's", async () => {
+		const access = await signup("machine-filter@example.com");
+		const laptop = await mint(access, "laptop");
+		const desktop = await mint(access, "desktop");
+		await post(laptop.token, {
+			schema_version: 1,
+			sessions: [summary({ session_id: "on-laptop" })],
+		});
+		await post(desktop.token, {
+			schema_version: 1,
+			sessions: [summary({ session_id: "on-desktop" })],
+		});
+
+		const response = await get(access, `/api/sessions?machine=${laptop.id}`);
+
+		expect(response.status).toBe(200);
+		expect(await ids(response)).toEqual(["on-laptop"]);
+	});
+
+	it("pages across the filter, every match once", async () => {
+		const access = await signup("machine-filter-pages@example.com");
+		const laptop = await mint(access, "laptop");
+		const desktop = await mint(access, "desktop");
+		const day = (n: number) =>
+			`2026-09-${String(10 + n).padStart(2, "0")}T00:00:00.000Z`;
+		await post(laptop.token, {
+			schema_version: 1,
+			sessions: [0, 2, 4].map((n) =>
+				summary({ session_id: `l${n}`, started_at: day(20 - n) }),
+			),
+		});
+		await post(desktop.token, {
+			schema_version: 1,
+			sessions: [1, 3].map((n) =>
+				summary({ session_id: `d${n}`, started_at: day(20 - n) }),
+			),
+		});
+
+		const seen: string[] = [];
+		let path = `/api/sessions?machine=${laptop.id}&limit=1`;
+		let hasMore = true;
+		while (hasMore) {
+			const body = (await (await get(access, path)).json()) as {
+				sessions: WireSummary[];
+				cursor: string | null;
+				has_more: boolean;
+			};
+			seen.push(...body.sessions.map((s) => s.session_id));
+			hasMore = body.has_more;
+			if (hasMore) {
+				path = `/api/sessions?machine=${laptop.id}&limit=1&cursor=${encodeURIComponent(body.cursor as string)}`;
+			}
+		}
+
+		expect(seen).toEqual(["l0", "l2", "l4"]);
+	});
+
+	it("never reaches another account's machine", async () => {
+		const mine = await signup("machine-filter-mine@example.com");
+		await mint(mine, "laptop");
+		const theirs = await signup("machine-filter-theirs@example.com");
+		const theirMachine = await mint(theirs, "laptop");
+		await post(theirMachine.token, {
+			schema_version: 1,
+			sessions: [summary({ session_id: "theirs" })],
+		});
+
+		const response = await get(
+			mine,
+			`/api/sessions?machine=${theirMachine.id}`,
+		);
+
+		expect(response.status).toBe(200);
+		expect(await ids(response)).toEqual([]);
+	});
+
+	it("combines with a project filter", async () => {
+		const access = await signup("machine-filter-project@example.com");
+		const laptop = await mint(access, "laptop");
+		const desktop = await mint(access, "desktop");
+		const KEY = "aaaaaaaaaaaa";
+		const remote = { [KEY]: { basis: "remote", event_count: 1 } };
+		await post(laptop.token, {
+			schema_version: 1,
+			sessions: [
+				summary({ session_id: "laptop-in", counts_by_project: remote }),
+				summary({ session_id: "laptop-out" }),
+			],
+		});
+		await post(desktop.token, {
+			schema_version: 1,
+			sessions: [
+				summary({ session_id: "desktop-in", counts_by_project: remote }),
+			],
+		});
+
+		const response = await get(
+			access,
+			`/api/sessions?machine=${laptop.id}&project=${KEY}`,
+		);
+
+		expect(await ids(response)).toEqual(["laptop-in"]);
+	});
+
+	it("refuses an empty or repeated machine", async () => {
+		const access = await signup("machine-filter-bad@example.com");
+
+		const empty = await get(access, "/api/sessions?machine=");
+		const twice = await get(access, "/api/sessions?machine=a&machine=b");
+
+		for (const response of [empty, twice]) {
+			expect(response.status).toBe(400);
+			expect(
+				(await response.json()) as { error: { code: string } },
+			).toMatchObject({ error: { code: "invalid_machine" } });
+		}
+	});
+});
+
 describe("pruneSessionSummaries", () => {
 	// A fixed anchor rather than the real clock, so the boundary test below is
 	// exact instead of racing the few milliseconds between seeding a row and

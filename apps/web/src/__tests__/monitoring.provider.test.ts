@@ -37,6 +37,11 @@ describe("routeName", () => {
 		expect(routeName("/plugins/librarian")).toBe("/plugins/:name");
 	});
 
+	it("names every machine page as one route", () => {
+		expect(routeName("/machines/m-123")).toBe("/machines/:id");
+		expect(routeName("/machines")).toBe("/machines");
+	});
+
 	it("leaves a route with no parameter as it is", () => {
 		expect(routeName("/lessons")).toBe("/lessons");
 		expect(routeName("/settings")).toBe("/settings");

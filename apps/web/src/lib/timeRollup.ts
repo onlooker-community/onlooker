@@ -105,6 +105,19 @@ export function heatLevel(minutes: number): HeatLevel {
 	return 4;
 }
 
+/**
+ * The same five levels for a whole day: none, up to half an hour, two hours,
+ * four hours, or more. heatLevel's bands are an hour's worth and would put
+ * nearly every working day at the top.
+ */
+export function dayLevel(minutes: number): HeatLevel {
+	if (minutes <= 0) return 0;
+	if (minutes <= 30) return 1;
+	if (minutes <= 120) return 2;
+	if (minutes <= 240) return 3;
+	return 4;
+}
+
 /** "9 am", "noon", "3 pm", "midnight". 24 is the midnight a day ends on. */
 export function hourLabel(hour: number): string {
 	const h = hour % 24;

@@ -27,3 +27,17 @@ export const PALETTE = {
 	muted: "var(--ink-dim)",
 	track: "var(--panel)",
 } as const;
+
+/**
+ * The five steps of a time heatmap, fill and the ink that reads on it. Kept
+ * out of PALETTE, whose exact shape palette.test.ts pins. Shared by the
+ * Sessions page's By time view and a machine's 14-day strip, so a level means
+ * the same color on both.
+ */
+export const HEAT: Record<0 | 1 | 2 | 3 | 4, { fill: string; ink: string }> = {
+	0: { fill: "var(--heat-none)", ink: PALETTE.muted },
+	1: { fill: "var(--heat-low)", ink: "var(--heat-ink-low)" },
+	2: { fill: "var(--heat-mid)", ink: "var(--heat-ink-low)" },
+	3: { fill: "var(--heat-high)", ink: "var(--heat-ink-high)" },
+	4: { fill: "var(--heat-peak)", ink: "var(--heat-ink-high)" },
+};

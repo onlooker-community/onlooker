@@ -1188,6 +1188,16 @@ export async function mockDataApi(
 			throw new AuthApiError(400, "invalid_project", "That is not a project");
 		}
 
+		// Mirrors parseMachineFilter in the same file: one machine, not empty.
+		const machine = query.getAll("machine");
+		if (machine.length > 1 || machine[0] === "") {
+			throw new AuthApiError(
+				400,
+				"invalid_machine",
+				"Ask for one machine at a time",
+			);
+		}
+
 		const cursor = query.get("cursor");
 		if (cursor) {
 			let decoded: string | null = null;
