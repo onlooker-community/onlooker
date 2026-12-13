@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from "vitest";
 import {
 	lesson_feed,
+	lesson_triggers,
 	lessons,
 	login_attempts,
 	machine_tokens,
@@ -372,24 +373,40 @@ describe("project_labels", () => {
 	});
 });
 
+describe("lesson_triggers", () => {
+	it("cascades from both its user and its lesson", () => {
+		const fks = getTableConfig(lesson_triggers).foreignKeys;
+		expect(fks).toHaveLength(2);
+		for (const fk of fks) expect(fk.onDelete).toBe("cascade");
+	});
+
+	it("allows no null in any column", () => {
+		for (const column of getTableConfig(lesson_triggers).columns) {
+			expect(column.notNull, column.name).toBe(true);
+		}
+	});
+});
+
 describe("the schema as a whole", () => {
 	// The deferred tables are deferred on purpose. If one reappears, it should
-	// arrive with the feature that needs it, not by accident. Seventeen, as of
-	// session_usage landing with estimated spend (ONL-343); sixteen before
-	// that, as of lesson_stacks landing with the stack filter (ONL-14); fifteen before
-	// that, as of session_projects landing with the Projects page (ONL-209);
+	// arrive with the feature that needs it, not by accident. Eighteen, as of
+	// lesson_triggers landing with personal lesson triggers (ONL-352);
+	// seventeen before that, as of session_usage landing with estimated spend
+	// (ONL-343); sixteen before that, as of lesson_stacks landing with the
+	// stack filter (ONL-14); fifteen before that, as of session_projects
+	// landing with the Projects page (ONL-209);
 	// fourteen before that, as of mail_sends landing with the mail cap
 	// (ONL-222);
 	// thirteen before that, as of project_labels landing with repository
 	// aliases (ONL-189); twelve before that, as of login_attempts landing with
 	// the failed-login backoff (onlooker-9s0m); eleven before that, since
 	// orgs/org_memberships/org_invites arrived with org accounts (ONL-12).
-	it("declares only the seventeen tables in use", async () => {
+	it("declares only the eighteen tables in use", async () => {
 		const schema = await import("../schema.js");
 		// is(v, SQLiteTable) rather than "_" in v: drizzle-orm moved table
 		// metadata behind a symbol in 0.31, so the string key no longer matches.
 		const tables = Object.values(schema).filter((v) => is(v, SQLiteTable));
-		expect(tables).toHaveLength(17);
+		expect(tables).toHaveLength(18);
 	});
 });
 

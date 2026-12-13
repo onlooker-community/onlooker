@@ -19,6 +19,7 @@ import { reportProjectLabels } from "../report-labels";
 import { summarizeSessions } from "../sessions";
 import { deriveTitle } from "../title";
 import { claudeConfigDir, usageForSessions } from "../transcripts";
+import { pullTriggers } from "../triggers";
 import { muted, ok, PLAIN, type Theme, warn } from "../ui";
 import { clearWith } from "./session-titles";
 import { clearUsageWith } from "./usage";
@@ -335,9 +336,19 @@ export async function sync({
 	 */
 	const withNote = async (message: string): Promise<string> => {
 		const received = describePull(await pull({ client, env }), theme);
+		// After the lesson pull, and a notice only on failure: a trigger list
+		// that did not arrive leaves the last good file armed.
+		const triggers = await pullTriggers(client, env);
 		return [
 			message,
 			received,
+			triggers.kind === "failed"
+				? notice(`Triggers not pulled: ${triggers.message}`)
+				: triggers.skipped > 0
+					? notice(
+							`${triggers.skipped} ${triggers.skipped === 1 ? "trigger needs" : "triggers need"} a newer onlooker; the rest are armed.`,
+						)
+					: null,
 			notice(inventoryNote),
 			notice(sessionsNote),
 			notice(labelsNote),

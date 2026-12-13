@@ -197,6 +197,13 @@
 			"when": 1797111798107,
 			"tag": "0027_reflective_metal_master",
 			"breakpoints": true
+		},
+		{
+			"idx": 28,
+			"version": "6",
+			"when": 1797191333688,
+			"tag": "0028_damp_fixer",
+			"breakpoints": true
 		}
 	]
 }

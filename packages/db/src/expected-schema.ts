@@ -93,6 +93,88 @@ export const EXPECTED_SCHEMA = {
 		],
 		indexes: [],
 	},
+	lesson_triggers: {
+		columns: [
+			{
+				name: "id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 1,
+			},
+			{
+				name: "user_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "lesson_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "kind",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "pattern",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "timing",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "status",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "author",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "revision",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "created_at",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "updated_at",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+		],
+		indexes: [
+			{
+				name: "lesson_triggers_lesson_status_idx",
+				unique: false,
+				columns: ["lesson_id", "status"],
+			},
+			{
+				name: "lesson_triggers_user_idx",
+				unique: false,
+				columns: ["user_id"],
+			},
+		],
+	},
 	lessons: {
 		columns: [
 			{

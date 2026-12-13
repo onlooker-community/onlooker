@@ -314,6 +314,26 @@ export async function probeLessonId(
 }
 
 /**
+ * Did this user write this lesson?
+ *
+ * Authorized by ownership alone, which is the whole question for a lesson
+ * trigger: a person may only say when their own lesson applies. A missing id
+ * and someone else's both answer false, so a caller cannot use it to learn that
+ * another user's lesson exists.
+ */
+export async function isOwnLesson(
+	db: D1Database,
+	userId: string,
+	lessonId: string,
+): Promise<boolean> {
+	const row = await db
+		.prepare("SELECT 1 AS ok FROM lessons WHERE id = ? AND user_id = ?")
+		.bind(lessonId, userId)
+		.first();
+	return row !== null;
+}
+
+/**
  * The seq of the newest feed entry for one lesson, or null if it has none.
  *
  * Scoped by user_id as well as lesson_id: `lesson_feed_lesson_id_idx` is not

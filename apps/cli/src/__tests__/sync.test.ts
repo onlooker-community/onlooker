@@ -22,6 +22,7 @@ import { parseLesson } from "../lessons";
 import { projectKey } from "../project-key";
 import { lessonDigest, readPushed } from "../pushed";
 import * as transcripts from "../transcripts";
+import { readTriggers } from "../triggers";
 import { stripSgr } from "../ui";
 
 const FIXTURE_PATH = join(__dirname, "fixtures", "lesson.json");
@@ -90,6 +91,7 @@ const routed = (
 		labels?: unknown;
 		titles?: unknown;
 		usage?: unknown;
+		triggers?: unknown;
 	} = {},
 ) =>
 	vi.fn().mockImplementation(async (url: unknown, init: { body: string }) => {
@@ -100,6 +102,15 @@ const routed = (
 					ok: true,
 					status: 200,
 					json: async () => ({ cleared: 3 }),
+				}
+			);
+		}
+		if (path.endsWith("/machine/lesson-triggers")) {
+			return (
+				over.triggers ?? {
+					ok: true,
+					status: 200,
+					json: async () => ({ triggers: [] }),
 				}
 			);
 		}
@@ -173,9 +184,11 @@ const leg = (
 	| "labels"
 	| "titles"
 	| "usage"
+	| "triggers"
 	| "pull"
 	| "push" => {
 	if (url.endsWith("/machine/session-usage")) return "usage";
+	if (url.endsWith("/machine/lesson-triggers")) return "triggers";
 	if (url.endsWith("/machine/session-titles")) return "titles";
 	if (url.endsWith("/machine/project-labels")) return "labels";
 	if (url.endsWith("/machine/inventory")) return "inventory";
@@ -734,9 +747,10 @@ describe("sync inventory reporting", () => {
 		await sync({ env, fetchImpl });
 
 		const order = fetchImpl.mock.calls.map(([url]) => leg(String(url)));
-		// Three legs now, and the order is the design: describe this machine,
-		// send what it has, then receive what it does not.
-		expect(order).toEqual(["inventory", "push", "pull"]);
+		// Four legs now, and the order is the design: describe this machine,
+		// send what it has, then receive what it does not - lessons, then
+		// triggers.
+		expect(order).toEqual(["inventory", "push", "pull", "triggers"]);
 	});
 
 	it("sends a schema_version 1 document naming what is installed", async () => {
@@ -1708,6 +1722,79 @@ describe("sync reports token counts", () => {
  * while the pool is empty that is every machine, and a machine with nothing to
  * send is exactly the one that most needs to receive.
  */
+describe("sync pulls triggers", () => {
+	const trigger = {
+		id: "01KZ45MKAM734ZS7JK24D2DK0S",
+		lesson_id: "01KZ45MKAM734ZS7JK24D2DK0R",
+		kind: "command",
+		pattern: "git push",
+		timing: "after",
+		revision: 1,
+		status: "active",
+		author: "person",
+		created_at: "2026-12-13T00:00:00.000Z",
+		updated_at: "2026-12-13T00:00:00.000Z",
+	};
+
+	it("sync pulls triggers into triggers.json", async () => {
+		const env = linked();
+		const fetchImpl = routed({
+			triggers: {
+				ok: true,
+				status: 200,
+				json: async () => ({ triggers: [trigger] }),
+			},
+		});
+		const text = stripSgr(await sync({ env, fetchImpl }));
+		const file = readTriggers(env);
+		expect(file?.triggers).toEqual([trigger]);
+		expect(file?.pulled_at).not.toBe("");
+		expect(text).not.toMatch(/Triggers not pulled/);
+	});
+
+	it("a failed trigger pull is one notice line and the rest of sync still reports", async () => {
+		const env = linked();
+		const fetchImpl = routed({
+			triggers: {
+				ok: false,
+				status: 503,
+				json: async () => ({ error: { message: "down" } }),
+			},
+		});
+		const text = stripSgr(await sync({ env, fetchImpl }));
+		const lines = text.split("\n").filter((l) => /Triggers not pulled/.test(l));
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toMatch(/^○ Triggers not pulled: /);
+		// The rest of sync still said its piece.
+		expect(text).toMatch(/Nothing to sync/);
+		expect(readTriggers(env)).toBeNull();
+	});
+
+	it("keeps the triggers it understands and says how many need a newer CLI", async () => {
+		const env = linked();
+		const fetchImpl = routed({
+			triggers: {
+				ok: true,
+				status: 200,
+				json: async () => ({
+					triggers: [
+						trigger,
+						{
+							...trigger,
+							id: "01KZ45MKAM734ZS7JK24D2DK0T",
+							timing: "before",
+						},
+					],
+				}),
+			},
+		});
+		const text = stripSgr(await sync({ env, fetchImpl }));
+		expect(readTriggers(env)?.triggers).toEqual([trigger]);
+		expect(text).toMatch(/^○ 1 trigger needs a newer onlooker/m);
+		expect(text).not.toMatch(/Triggers not pulled/);
+	});
+});
+
 describe("sync receives as well as pushes", () => {
 	const FIXTURE = JSON.parse(readFileSync(FIXTURE_PATH, "utf8"));
 
@@ -1732,6 +1819,7 @@ describe("sync receives as well as pushes", () => {
 			"inventory",
 			"push",
 			"pull",
+			"triggers",
 		]);
 	});
 

@@ -1,16 +1,18 @@
 import { execFileSync } from "node:child_process";
+import { globToRegexSource } from "@onlooker/lesson-triggers";
 
 /**
  * Files the working tree has changed, relative to the repository root.
  *
- * One of three `git` subprocess sites in the CLI; the others are the root
- * lookup in `settings.ts` and the project key derivation in `project-key.ts`.
- * The only other subprocesses are `start-check`'s (`ps`, `git`, `bd`, `gh`,
- * through `inflight.ts`'s `execQuiet`), because that command's whole job is
- * asking them. Keeping the rest of the CLI off the shell was a property worth
- * keeping - but the alternatives are parsing `.git` by hand or
- * asking a person to list their own changed files, and both are worse than
- * one well-guarded `git` call.
+ * One of five `git` subprocess sites in the CLI; the others are
+ * `repoToplevel` below, the root lookup in `settings.ts`, the project key
+ * derivation in `project-key.ts`, and the `ls-files` dry run in
+ * `commands/trigger.ts`. The only other subprocesses are `start-check`'s
+ * (`ps`, `git`, `bd`, `gh`, through `inflight.ts`'s `execQuiet`), because that
+ * command's whole job is asking them. Keeping the rest of the CLI off the
+ * shell was a property worth keeping - but the alternatives are parsing `.git`
+ * by hand or asking a person to list their own changed files, and both are
+ * worse than one well-guarded `git` call.
  *
  * Null on every failure: no git on PATH, not a repository, a git that errors.
  * Relevance only ever splits the output into "about what you are changing" and
@@ -42,6 +44,26 @@ export function changedFiles(cwd: string): string[] | null {
 }
 
 /**
+ * The repository `cwd` is inside, as git's own `--show-toplevel`, or null
+ * outside one (or when git cannot say).
+ *
+ * `playbook --armed` stamps this on its output: a trigger only counts in the
+ * repository the session started in.
+ */
+export function repoToplevel(cwd: string): string | null {
+	try {
+		const out = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+			cwd,
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+		}).trim();
+		return out === "" ? null : out;
+	} catch {
+		return null;
+	}
+}
+
+/**
  * Glob matching, deliberately small: `*` within a segment, `**` across them,
  * `?` for a single character.
  *
@@ -52,19 +74,5 @@ export function changedFiles(cwd: string): string[] | null {
  * shown.
  */
 export function matchesPattern(file: string, pattern: string): boolean {
-	const expanded = pattern
-		.split(/(\*\*\/|\*\*|\*|\?)/)
-		.filter(Boolean)
-		.map((part) => {
-			// `**/` may match nothing at all, so `src/**/*.ts` covers
-			// `src/worker.ts` as well as `src/deep/worker.ts`.
-			if (part === "**/") return "(?:.*/)?";
-			if (part === "**") return ".*";
-			if (part === "*") return "[^/]*";
-			if (part === "?") return "[^/]";
-			return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		})
-		.join("");
-
-	return new RegExp(`^${expanded}$`).test(file);
+	return new RegExp(globToRegexSource(pattern)).test(file);
 }

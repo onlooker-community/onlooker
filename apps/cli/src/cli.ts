@@ -9,6 +9,7 @@ import { sessionTitles } from "./commands/session-titles";
 import { startCheck } from "./commands/start-check";
 import { status } from "./commands/status";
 import { sync } from "./commands/sync";
+import { trigger } from "./commands/trigger";
 import { usage as usageCommand } from "./commands/usage";
 import { isCrash } from "./errors";
 import { reportCrash } from "./monitoring";
@@ -39,6 +40,7 @@ const COMMANDS: Array<[name: string, does: string]> = [
 	["project-labels", "whether sync may name your projects from git"],
 	["session-titles", "whether sync may title sessions from your first prompt"],
 	["usage", "whether sync may send token counts for estimated spend"],
+	["trigger", "add, list, edit or retire when a lesson is shown"],
 ];
 
 export function usage(theme: Theme): string {
@@ -99,7 +101,8 @@ export async function run(
 			);
 		} else if (command === "playbook") {
 			const json = argv.includes("--json");
-			const text = await playbook({ json, theme: out });
+			const armed = argv.includes("--armed");
+			const text = await playbook({ json, armed, theme: out });
 			if (json) console.log(text);
 			else show("playbook", text);
 		} else if (command === "status") {
@@ -135,6 +138,8 @@ export async function run(
 			show("session-titles", await sessionTitles(argv[3], { theme: out }));
 		} else if (command === "usage") {
 			show("usage", await usageCommand(argv[3], { theme: out }));
+		} else if (command === "trigger") {
+			show("trigger", await trigger(argv.slice(3), { env, theme: out }));
 		} else if (
 			command === undefined ||
 			command === "--help" ||

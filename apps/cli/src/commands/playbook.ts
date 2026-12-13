@@ -1,11 +1,17 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+	commandToRegexSource,
+	globToRegexSource,
+} from "@onlooker/lesson-triggers";
 import { ZLesson } from "@onlooker-community/lesson-contract";
+import { CliError } from "../errors";
 import { judge, type Verdict } from "../playbook";
 import { migrateLegacyPool, mirrorDir } from "../pool";
 import { resolveStack } from "../stack";
+import { readTriggers } from "../triggers";
 import { accent, heading, muted, PLAIN, type Theme } from "../ui";
-import { changedFiles } from "../worktree";
+import { changedFiles, repoToplevel } from "../worktree";
 
 interface Entry {
 	id: string;
@@ -26,11 +32,18 @@ export async function playbook(opts: {
 	env?: NodeJS.ProcessEnv;
 	cwd?: string;
 	json?: boolean;
+	/** The compiled list of armed lessons, for the delivery plugin. */
+	armed?: boolean;
 	theme?: Theme;
 }): Promise<string> {
 	const env = opts.env ?? process.env;
 	const cwd = opts.cwd ?? process.cwd();
 	const theme = opts.theme ?? PLAIN;
+
+	// Before any work: it is a malformed invocation, not an empty answer.
+	if (opts.armed && !opts.json) {
+		throw new CliError("--armed only works with --json.");
+	}
 
 	// First, so a machine that pulled before the rename is not quietly reading
 	// an empty new directory beside its populated old one.
@@ -91,6 +104,10 @@ export async function playbook(opts: {
 	const cannotTell = entries.filter((e) => e.verdict.kind === "cannot-tell");
 	const excluded = entries.filter((e) => e.verdict.kind === "excluded");
 
+	if (opts.armed) {
+		return JSON.stringify(armedList(entries, cwd, env), null, 2);
+	}
+
 	if (opts.json) {
 		return JSON.stringify(
 			{
@@ -136,6 +153,68 @@ export async function playbook(opts: {
 	}
 
 	return lines.join("\n").trimStart();
+}
+
+/**
+ * The lessons the delivery plugin may surface, with their triggers compiled.
+ *
+ * Armed means not excluded - delivery gates on that, so "cannot tell" still
+ * arms - and at least one active trigger. The regexes are anchored source
+ * strings the plugin tests with `jq test()`; the shape is a contract. A
+ * trigger of a kind or timing this version does not know never reaches here:
+ * `readTriggers` skips it rather than arm it as something it is not.
+ *
+ * Only the repository the session started in counts, so outside one there is
+ * nothing to arm. A corrupt trigger file throws here and nowhere else in this
+ * command: plain `playbook` never reads it.
+ */
+function armedList(entries: Entry[], cwd: string, env: NodeJS.ProcessEnv) {
+	const repoRoot = repoToplevel(cwd);
+	const lessons: {
+		id: string;
+		claim: string;
+		triggers: { id: string; revision: number; kind: string; regex: string }[];
+	}[] = [];
+
+	const file = readTriggers(env);
+	if (repoRoot !== null && file !== null) {
+		for (const entry of entries) {
+			if (entry.verdict.kind === "excluded") continue;
+			const triggers = file.triggers
+				.filter((t) => t.lesson_id === entry.id && t.status === "active")
+				.map((t) => ({
+					id: t.id,
+					revision: t.revision,
+					kind: t.kind,
+					regex:
+						t.kind === "file"
+							? globToRegexSource(t.pattern)
+							: commandToRegexSource(t.pattern),
+				}));
+			if (triggers.length === 0) continue;
+			lessons.push({ id: entry.id, claim: shortClaim(entry.claim), triggers });
+		}
+	}
+
+	return { armed_version: 1, repo_root: repoRoot, lessons };
+}
+
+/** The longest claim `--armed` hands the plugin, before the "…". */
+const ARMED_CLAIM_LENGTH = 200;
+
+/**
+ * The claim's first line, cut to 200 characters with "…" when it is longer.
+ *
+ * The plugin puts it in the agent's context on a match, so the length is part
+ * of the contract: the note has to stay short whatever a lesson's claim holds.
+ * Cut by code point, so a character outside the BMP is never split in half.
+ */
+function shortClaim(claim: string): string {
+	const line = claim.split("\n")[0] ?? "";
+	const chars = Array.from(line);
+	return chars.length > ARMED_CLAIM_LENGTH
+		? `${chars.slice(0, ARMED_CLAIM_LENGTH).join("")}…`
+		: line;
 }
 
 function describe(entry: Entry) {

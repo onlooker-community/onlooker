@@ -1,3 +1,8 @@
+import type {
+	TTriggerAuthor,
+	TTriggerKind,
+	TTriggerStatus,
+} from "@onlooker/lesson-triggers";
 import { DERIVATION } from "./project-label";
 import type { SessionSummary } from "./sessions";
 
@@ -20,8 +25,8 @@ export interface LabelUpload {
  */
 export type Failure =
 	| { kind: "unauthorized"; message: string }
-	| { kind: "gone"; message: string }
-	| { kind: "rejected"; message: string }
+	| { kind: "gone"; message: string; code?: string }
+	| { kind: "rejected"; message: string; code?: string }
 	| { kind: "transient"; message: string };
 
 export class ApiError extends Error {
@@ -38,6 +43,10 @@ interface ErrorEnvelope {
 
 export function classify(status: number, url: string, body: unknown): Failure {
 	const detail = (body as ErrorEnvelope)?.error?.message;
+	// The API's own name for a refusal, kept so a command can say it in its own
+	// words. Only on the two kinds a refusal of a request arrives as.
+	const code = (body as ErrorEnvelope)?.error?.code;
+	const named = typeof code === "string" ? { code } : {};
 
 	if (status === 401) {
 		return {
@@ -65,6 +74,7 @@ export function classify(status: number, url: string, body: unknown): Failure {
 	if (status === 404) {
 		return {
 			kind: "gone",
+			...named,
 			message:
 				`${url} returned 404. The endpoint this CLI expects is not there, ` +
 				"which is a version mismatch rather than something a retry fixes.",
@@ -72,6 +82,7 @@ export function classify(status: number, url: string, body: unknown): Failure {
 	}
 	return {
 		kind: "rejected",
+		...named,
 		message: detail
 			? `The API rejected the request: ${detail}`
 			: `The API rejected the request with ${status}.`,
@@ -205,6 +216,25 @@ export interface ApiClient {
 	 * number of sessions that had some.
 	 */
 	clearSessionUsage(): Promise<{ cleared: number }>;
+	/**
+	 * Every trigger on this account.
+	 *
+	 * The trigger replies are typed `unknown` on purpose: the API may be newer
+	 * than this CLI, so each entry goes through `readTriggerEntry` before use.
+	 */
+	listTriggers(): Promise<{ triggers: unknown }>;
+	/** Attach a trigger to a pool lesson. */
+	createTrigger(input: {
+		lesson_id: string;
+		kind: TTriggerKind;
+		pattern: string;
+		author: TTriggerAuthor;
+	}): Promise<{ trigger: unknown }>;
+	/** Change a trigger's pattern or status; retiring is a status change. */
+	updateTrigger(
+		id: string,
+		patch: { pattern?: string; status?: TTriggerStatus },
+	): Promise<{ trigger: unknown }>;
 }
 
 /** The longest a 429 may hold a request, whatever its Retry-After says. */
@@ -349,5 +379,16 @@ export function createClient(
 			call<{ cleared: number }>("/machine/session-usage", {
 				method: "DELETE",
 			}),
+		listTriggers: () => call<{ triggers: unknown }>("/machine/lesson-triggers"),
+		createTrigger: (input) =>
+			call<{ trigger: unknown }>("/machine/lesson-triggers", {
+				method: "POST",
+				body: JSON.stringify(input),
+			}),
+		updateTrigger: (id, patch) =>
+			call<{ trigger: unknown }>(
+				`/machine/lesson-triggers/${encodeURIComponent(id)}`,
+				{ method: "PATCH", body: JSON.stringify(patch) },
+			),
 	};
 }
