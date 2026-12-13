@@ -17,6 +17,7 @@ import {
 	handleChangePassword,
 	handleClientError,
 	handleCreateInvite,
+	handleCreateLessonTrigger,
 	handleCreateMachine,
 	handleCreateOrg,
 	handleDeleteAccount,
@@ -38,6 +39,7 @@ import {
 	handleGetSpend,
 	handleGetUserProfile,
 	handleListInvites,
+	handleListLessonTriggers,
 	handleListMachines,
 	handleListMembers,
 	handleListOrgs,
@@ -45,6 +47,7 @@ import {
 	handleLogout,
 	handleMe,
 	handleOperatorRetract,
+	handlePatchLessonTrigger,
 	handlePostSessions,
 	handlePublicLesson,
 	handlePushLessons,
@@ -365,6 +368,28 @@ export const ROUTES: Route[] = [
 		auth: "machine",
 		cors: "app",
 		handler: handleDeleteMachineProjectLabels,
+	},
+
+	{
+		method: "GET",
+		path: "/machine/lesson-triggers",
+		auth: "machine",
+		cors: "app",
+		handler: handleListLessonTriggers,
+	},
+	{
+		method: "POST",
+		path: "/machine/lesson-triggers",
+		auth: "machine",
+		cors: "app",
+		handler: handleCreateLessonTrigger,
+	},
+	{
+		method: "PATCH",
+		path: "/machine/lesson-triggers/:id",
+		auth: "machine",
+		cors: "app",
+		handler: handlePatchLessonTrigger,
 	},
 
 	// =========================================================================

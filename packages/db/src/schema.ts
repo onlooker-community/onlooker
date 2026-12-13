@@ -446,6 +446,49 @@ export const lesson_feed = sqliteTable(
 );
 
 /**
+ * A user's own triggers on a pool lesson - when the lesson should surface for
+ * them, in words they chose.
+ *
+ * Personal, so keyed to user_id as well as lesson_id. For now a user can put
+ * triggers only on lessons they wrote; the user key is there so sharing can
+ * come later without reshaping the table. Triggers live beside the lesson
+ * rather than on it because a lesson's content is immutable once published,
+ * and a trigger is something its reader edits.
+ *
+ * A retired trigger keeps its row (status), so a showing recorded against it
+ * still resolves to the pattern that fired. `revision` counts edits to the
+ * pattern for the same reason. `author` is who wrote it, the user or an agent
+ * on their behalf.
+ */
+export const lesson_triggers = sqliteTable(
+	"lesson_triggers",
+	{
+		id: text("id").primaryKey(),
+		user_id: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		lesson_id: text("lesson_id")
+			.notNull()
+			.references(() => lessons.id, { onDelete: "cascade" }),
+		kind: text("kind").notNull(),
+		pattern: text("pattern").notNull(),
+		timing: text("timing").notNull(),
+		status: text("status").notNull(),
+		author: text("author").notNull(),
+		revision: integer("revision").notNull(),
+		created_at: text("created_at").notNull(),
+		updated_at: text("updated_at").notNull(),
+	},
+	(table) => ({
+		userIdx: index("lesson_triggers_user_idx").on(table.user_id),
+		lessonStatusIdx: index("lesson_triggers_lesson_status_idx").on(
+			table.lesson_id,
+			table.status,
+		),
+	}),
+);
+
+/**
  * Author keys whose lessons are served to nobody.
  *
  * Keyed on author_key rather than user_id because author_key is what the
@@ -864,6 +907,8 @@ export type Lesson = typeof lessons.$inferSelect;
 export type NewLesson = typeof lessons.$inferInsert;
 export type LessonFeedEntry = typeof lesson_feed.$inferSelect;
 export type NewLessonFeedEntry = typeof lesson_feed.$inferInsert;
+export type LessonTrigger = typeof lesson_triggers.$inferSelect;
+export type NewLessonTrigger = typeof lesson_triggers.$inferInsert;
 
 export type SessionSummary = typeof session_summaries.$inferSelect;
 export type NewSessionSummary = typeof session_summaries.$inferInsert;

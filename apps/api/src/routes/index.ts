@@ -46,6 +46,11 @@ export {
 	handlePutInventory,
 } from "./machine-inventory";
 export {
+	handleCreateLessonTrigger,
+	handleListLessonTriggers,
+	handlePatchLessonTrigger,
+} from "./machine-lesson-triggers";
+export {
 	handleDeleteMachineProjectLabels,
 	handlePutMachineProjectLabels,
 } from "./machine-project-labels";
