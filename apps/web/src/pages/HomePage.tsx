@@ -1,5 +1,6 @@
 import type { IconName } from "@onlooker/brand";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { type LabelMap, listLabels } from "../api/labelsApi";
 import {
 	type ActivityEvent,
@@ -17,6 +18,7 @@ import HomePluginsPanel, {
 	type Installed,
 } from "../components/HomePluginsPanel";
 import HomeSessionsPanel from "../components/HomeSessionsPanel";
+import { PALETTE } from "../components/palette";
 import { Loading, Panel } from "../components/ui";
 import { describeError } from "../lib/apiErrors";
 import { type Windowed, windowDays, withinWindow } from "../lib/homeWindow";
@@ -25,6 +27,7 @@ import {
 	reportingMachines,
 } from "../lib/installedPlugins";
 import type { Load } from "../lib/load";
+import { formatUsd } from "../lib/money";
 
 // The landing page for a signed-in person (ONL-298): a summary of the last 7
 // days, each panel linking through to its section. Every panel loads and
@@ -65,6 +68,33 @@ function PanelFor<T>({
 			</Panel>
 		);
 	return <>{children(load.value)}</>;
+}
+
+/**
+ * One line pointing at Spend (ONL-343), from the week's sessions already on
+ * the page. Nothing at all while none has token counts: no usage is not $0.
+ */
+function SpendLine({ sessions }: { sessions: SessionSummary[] }) {
+	const priced = sessions.filter((session) => session.cost !== null);
+	if (priced.length === 0) return null;
+	const usd = priced.reduce(
+		(sum, session) => sum + (session.cost?.usd ?? 0),
+		0,
+	);
+	return (
+		<p
+			data-testid="home-spend"
+			style={{ margin: "var(--space-3) 0 0", color: PALETTE.muted }}
+		>
+			{priced.length === 1
+				? "One of these sessions has token counts; it"
+				: `${priced.length.toLocaleString()} of these sessions have token counts; they`}{" "}
+			came to about {formatUsd(usd)} at API list prices.{" "}
+			<Link to="/spend" style={{ color: PALETTE.accent }}>
+				See Spend
+			</Link>
+		</p>
+	);
 }
 
 export default function HomePage() {
@@ -192,12 +222,15 @@ export default function HomePage() {
 				)}
 			>
 				{(windowed) => (
-					<HomeSessionsPanel
-						sessions={windowed.rows}
-						complete={windowed.complete}
-						days={windowDays(now)}
-						labels={labels}
-					/>
+					<>
+						<HomeSessionsPanel
+							sessions={windowed.rows}
+							complete={windowed.complete}
+							days={windowDays(now)}
+							labels={labels}
+						/>
+						<SpendLine sessions={windowed.rows} />
+					</>
 				)}
 			</PanelFor>
 			<PanelFor

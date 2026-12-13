@@ -83,6 +83,10 @@ describe("GET /api/projects", () => {
 					sessions: 1,
 					events: 7,
 					last_seen_at: "2026-01-01T00:00:00.000Z",
+					// No usage reported, so no cost: null, never 0.
+					sessions_with_usage: 0,
+					cost: null,
+					cost_has_unpriced: false,
 				},
 			],
 		});
@@ -170,6 +174,9 @@ describe("GET /api/projects", () => {
 						sessions: 0,
 						events: 0,
 						last_seen_at: null,
+						sessions_with_usage: 0,
+						cost: null,
+						cost_has_unpriced: false,
 					},
 				],
 			});

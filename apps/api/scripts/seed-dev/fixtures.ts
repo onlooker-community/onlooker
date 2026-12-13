@@ -316,6 +316,54 @@ export interface SessionBody {
 	plugin_versions?: Record<string, string[]>;
 	/** From the first prompt (ONL-340). Absent when titles are off. */
 	title?: string | null;
+	/** Token counts by model (ONL-343). Absent when usage is off. */
+	usage?: Record<
+		string,
+		{
+			input: number;
+			cache_write_5m: number;
+			cache_write_1h: number;
+			cache_read: number;
+			output: number;
+		}
+	>;
+}
+
+/**
+ * Usage for the laptop, the machine with `usage on`; the desktop has it off,
+ * so Spend shows a period only partly counted. Shaped like a real session's:
+ * cache reads dominate, mostly Opus with a little Haiku, scaled per session
+ * so days and repositories differ. One session also used a model with no
+ * list price, so the page has an unpriced one to name.
+ */
+function usageOf(index: number): NonNullable<SessionBody["usage"]> {
+	const scale = 1 + ((index * 7) % 11);
+	const usage: NonNullable<SessionBody["usage"]> = {
+		"claude-opus-5-5": {
+			input: 400 * scale,
+			cache_write_5m: 20_000 * scale,
+			cache_write_1h: 60_000 * scale,
+			cache_read: 1_500_000 * scale,
+			output: 15_000 * scale,
+		},
+		"claude-haiku-4-5-20251001": {
+			input: 30 * scale,
+			cache_write_5m: 0,
+			cache_write_1h: 4_000 * scale,
+			cache_read: 16_000 * scale,
+			output: 100 * scale,
+		},
+	};
+	if (index === 3) {
+		usage["claude-mystery-1"] = {
+			input: 1_000,
+			cache_write_5m: 0,
+			cache_write_1h: 0,
+			cache_read: 0,
+			output: 500,
+		};
+	}
+	return usage;
 }
 
 /**
@@ -635,6 +683,7 @@ export function sessions(now: Date): SeedSession[] {
 			if (spawned) body.subordinate = true;
 			if (versions) body.plugin_versions = versions;
 			if (machine === "seed-laptop") body.title = TITLES[index % TITLES.length];
+			if (machine === "seed-laptop") body.usage = usageOf(index);
 			return { machine, body };
 		},
 	);

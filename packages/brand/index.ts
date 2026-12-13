@@ -127,6 +127,8 @@ export const UNPLATED_ICONS = [
 	"Plug",
 	// The Projects nav link and its panel title.
 	"Document",
+	// The Spend nav link and its panel titles (ONL-343).
+	"Cash",
 	// Panel titles, through `Panel`'s own h2.
 	"Letter",
 	"Locked",

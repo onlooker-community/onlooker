@@ -2111,6 +2111,9 @@ describe("the project filter", () => {
 			sessions,
 			events: sessions * 10,
 			last_seen_at: null,
+			sessions_with_usage: 0,
+			cost: null,
+			cost_has_unpriced: false,
 		};
 	}
 

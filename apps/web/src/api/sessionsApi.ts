@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { Cost, SessionUsage } from "./spendApi";
 
 // A person's own read of what POST /machine/sessions has written. Beside
 // lessonsApi.ts and machinesApi.ts, deliberately the same shape: transport -
@@ -79,6 +80,13 @@ export interface SessionSummary {
 	 * which is the only person this API returns it to.
 	 */
 	title: string | null;
+	/**
+	 * Token counts by model (ONL-343), or null: null unless the machine that
+	 * ran it has `onlooker usage on`. Never absent.
+	 */
+	usage: SessionUsage | null;
+	/** What `usage` comes to at list prices; null exactly when it is. */
+	cost: Cost | null;
 }
 
 /** One repository's share of a session. Mirrors apps/api's ProjectCount. */

@@ -15,6 +15,13 @@ const db = () => env.DB;
 const REMOTE = "aaaaaaaaaaaa";
 const ROOT = "bbbbbbbbbbbb";
 
+/** A project none of whose sessions reported usage: no cost, never $0. */
+const NO_USAGE = {
+	sessions_with_usage: 0,
+	cost: null,
+	cost_has_unpriced: false,
+};
+
 // Sourced from the migration itself, for the reason backfill.test.ts gives.
 // The backfill is 0020's last statement by construction.
 const BACKFILL =
@@ -205,6 +212,7 @@ describe("listProjects", () => {
 				sessions: 2,
 				events: 12,
 				last_seen_at: "2026-01-05T00:00:00.000Z",
+				...NO_USAGE,
 			},
 		]);
 	});
@@ -270,6 +278,7 @@ describe("listProjects", () => {
 				sessions: 0,
 				events: 0,
 				last_seen_at: null,
+				...NO_USAGE,
 			},
 			{
 				project_key: ROOT,
@@ -278,6 +287,7 @@ describe("listProjects", () => {
 				sessions: 0,
 				events: 0,
 				last_seen_at: null,
+				...NO_USAGE,
 			},
 		]);
 	});

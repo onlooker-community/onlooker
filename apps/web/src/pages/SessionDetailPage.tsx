@@ -33,6 +33,7 @@ import {
 } from "../lib/sessionDetail";
 import { sessionPath } from "../lib/sessionPath";
 import { durationMsOf, formatDurationMs, plural } from "../lib/sessionRollup";
+import { sessionCostStat } from "../lib/spend";
 
 // One session, on its own page (ONL-317). Reached from a Sessions row's time.
 // Everything here comes from the one session summary the API stores; nothing
@@ -248,6 +249,7 @@ function Detail({
 	const failures = rows ? failuresOf(rows) : [];
 	const output = (rows ?? []).reduce((sum, row) => sum + row.output, 0);
 	const failedCount = failures.reduce((sum, f) => sum + f.count, 0);
+	const costStat = sessionCostStat(session.usage, session.cost);
 	const bars = kindBars(session.counts_by_prefix);
 	const repos = repoShares(session.counts_by_project, session.machine_id);
 
@@ -330,6 +332,8 @@ function Detail({
 							label: "plugin failures",
 							danger: failedCount > 0,
 						},
+						// Only with usage on record (ONL-343): none is not $0.
+						...(costStat ? [costStat] : []),
 					]}
 				/>
 			</div>

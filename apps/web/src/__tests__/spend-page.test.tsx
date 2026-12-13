@@ -1,0 +1,362 @@
+import {
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Spend } from "../api/spendApi";
+
+// ONL-343. The four reads are the seams; labelIdentity stays real, as on the
+// Projects page's test, so the page and this file agree on a name's key.
+const mocks = vi.hoisted(() => ({
+	getSpend: vi.fn(),
+	listProjects: vi.fn(),
+	listLabels: vi.fn(),
+	listMachines: vi.fn(),
+}));
+
+vi.mock("../api/spendApi", async () => {
+	const actual =
+		await vi.importActual<typeof import("../api/spendApi")>("../api/spendApi");
+	return { ...actual, getSpend: mocks.getSpend };
+});
+
+vi.mock("../api/projectsApi", () => ({
+	PROJECT_ENDPOINTS: { projects: "/api/projects" },
+	listProjects: mocks.listProjects,
+}));
+
+vi.mock("../api/labelsApi", async () => {
+	const actual =
+		await vi.importActual<typeof import("../api/labelsApi")>(
+			"../api/labelsApi",
+		);
+	return { ...actual, listLabels: mocks.listLabels };
+});
+
+vi.mock("../api/machinesApi", () => ({
+	MACHINE_ENDPOINTS: { machines: "/api/machines" },
+	listMachines: mocks.listMachines,
+}));
+
+const { default: SpendPage } = await import("../pages/SpendPage");
+const { labelIdentity } = await import("../api/labelsApi");
+
+const KEY_A = "a1b2c3d4e5f6";
+
+const counts = (partial = {}) => ({
+	input: 0,
+	cache_write_5m: 0,
+	cache_write_1h: 0,
+	cache_read: 0,
+	output: 0,
+	...partial,
+});
+
+/** 30 dates ending 2026-12-11, $0 each unless set. */
+function days(usd: Record<string, number> = {}) {
+	return Array.from({ length: 30 }, (_, i) => {
+		const date = new Date(Date.UTC(2026, 10, 12 + i))
+			.toISOString()
+			.slice(0, 10);
+		return { date, usd: usd[date] ?? 0, sessions: usd[date] ? 1 : 0 };
+	});
+}
+
+function spend(over: Partial<Spend> = {}): Spend {
+	return {
+		days: 30,
+		from: "2026-11-12",
+		to: "2026-12-11",
+		prices_as_of: "2026-12-12",
+		sessions_in_period: 4,
+		sessions_with_usage: 4,
+		sessions_with_unpriced: 0,
+		usd: 48.2,
+		tokens: counts({
+			input: 1_000_000,
+			cache_write_5m: 500_000,
+			cache_write_1h: 500_000,
+			cache_read: 6_000_000,
+			output: 2_000_000,
+		}),
+		by_day: days({ "2026-12-07": 5.1, "2026-12-10": 2.3 }),
+		by_repository: [
+			{
+				project_key: KEY_A,
+				basis: "remote",
+				machine_id: null,
+				sessions: 3,
+				tokens: 6_000_000,
+				usd: 29.4,
+			},
+			{
+				project_key: null,
+				basis: null,
+				machine_id: null,
+				sessions: 1,
+				tokens: 4_000_000,
+				usd: 18.8,
+			},
+		],
+		by_model: [
+			{
+				model: "claude-opus-5-5",
+				tokens: 9_000_000,
+				usd: 48.2,
+				unpriced_tokens: 0,
+			},
+		],
+		top_sessions: [
+			{
+				machine_id: "m1",
+				session_id: "s1",
+				started_at: "2026-12-07T15:00:00.000Z",
+				title: "Rework the plugin loader",
+				tokens: 3_000_000,
+				usd: 4.62,
+			},
+		],
+		unpriced_models: [],
+		...over,
+	};
+}
+
+function renderPage() {
+	return render(
+		<MemoryRouter>
+			<SpendPage />
+		</MemoryRouter>,
+	);
+}
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	mocks.getSpend.mockResolvedValue(spend());
+	mocks.listProjects.mockResolvedValue({
+		projects: [
+			{
+				project_key: KEY_A,
+				basis: "remote",
+				machine_id: null,
+				sessions: 3,
+				events: 30,
+				last_seen_at: null,
+				sessions_with_usage: 3,
+				cost: 29.4,
+				cost_has_unpriced: false,
+			},
+		],
+	});
+	mocks.listLabels.mockResolvedValue(
+		new Map([[labelIdentity(KEY_A, null), "api-server"]]),
+	);
+	mocks.listMachines.mockResolvedValue({
+		machines: [
+			{
+				id: "m1",
+				name: "work laptop",
+				created_at: "2026-08-01T10:00:00.000Z",
+				last_used_at: null,
+				revoked_at: null,
+				removed_at: null,
+			},
+		],
+	});
+});
+
+describe("SpendPage", () => {
+	it("leads with the estimate, the sessions and the repository that took most", async () => {
+		renderPage();
+		const lead = await screen.findByTestId("spend-headline");
+		await waitFor(() => expect(lead.textContent).toContain("api-server"));
+		expect(lead.textContent).toBe(
+			"You spent about $48.20 in the last 30 days across 4 sessions. api-server took 61% of it.",
+		);
+	});
+
+	// Never "charged" or "billed" as a claim: an estimate at list prices.
+	it("says it is an estimate, at prices of a given date", async () => {
+		renderPage();
+		const caveat = await screen.findByTestId("spend-caveat");
+		expect(caveat.textContent).toContain(
+			"An estimate at Anthropic’s API list prices as of 12 December 2026.",
+		);
+		expect(caveat.textContent).toContain("not what you were charged");
+		expect(document.body.textContent).not.toMatch(/billed|you were charged \$/);
+	});
+
+	it("asks for token counts, and shows no dollars, with none on record", async () => {
+		mocks.getSpend.mockResolvedValue(
+			spend({
+				sessions_with_usage: 0,
+				usd: 0,
+				by_repository: [],
+				by_model: [],
+			}),
+		);
+		renderPage();
+		expect((await screen.findByTestId("spend-off")).textContent).toBe(
+			"Spend needs token counts. Turn them on with onlooker usage on.",
+		);
+		expect(document.body.textContent).not.toContain("$");
+		// The period can still be changed from here.
+		expect(screen.getByLabelText("Period")).toBeTruthy();
+	});
+
+	it("says how many sessions used a model with no price", async () => {
+		mocks.getSpend.mockResolvedValue(
+			spend({
+				sessions_with_unpriced: 2,
+				unpriced_models: ["claude-mystery-1"],
+			}),
+		);
+		renderPage();
+		expect((await screen.findByTestId("spend-unpriced")).textContent).toMatch(
+			/^2 sessions used a model with no list price here \(claude-mystery-1\)\. Its tokens are counted, and left out of every dollar figure\.$/,
+		);
+	});
+
+	it("says when some of the period's sessions have no counts", async () => {
+		mocks.getSpend.mockResolvedValue(
+			spend({ sessions_in_period: 10, sessions_with_usage: 4 }),
+		);
+		renderPage();
+		expect((await screen.findByTestId("spend-partial")).textContent).toMatch(
+			/^6 sessions in this period have no token counts/,
+		);
+	});
+
+	it("puts the period in numbers", async () => {
+		renderPage();
+		const band = await screen.findByTestId("stat-band");
+		expect(band.textContent).toContain("$48.20estimated spend");
+		expect(band.textContent).toContain("10Mtokens");
+		expect(band.textContent).toContain("$12.05per session, on average");
+		// 6M read of 8M input.
+		expect(band.textContent).toContain("75%of input read from cache");
+	});
+
+	it("draws the last 14 days with the peak in gold, and says it in words", async () => {
+		renderPage();
+		const chart = await screen.findByRole("img", {
+			name: /^Estimated spend per day/,
+		});
+		expect(chart.children).toHaveLength(14);
+		expect(chart.getAttribute("aria-label")).toContain(
+			"Saturday 28 November to Friday 11 December",
+		);
+		expect(chart.getAttribute("aria-label")).toContain("$5.10");
+		const peak = chart.querySelectorAll("[data-peak]");
+		expect(peak).toHaveLength(1);
+		expect((peak[0] as HTMLElement).style.background).toBe("var(--gold)");
+		expect(document.body.textContent).toContain(
+			"The last 14 days came to $7.40. Your most expensive day was Monday 7 December, at $5.10.",
+		);
+	});
+
+	it("lists repositories in a table, linked, with the rest together", async () => {
+		renderPage();
+		const table = await screen.findByRole("table", {
+			name: "Spend by repository",
+		});
+		await waitFor(() =>
+			expect(
+				within(table).getByRole("link", { name: "api-server" }),
+			).toBeTruthy(),
+		);
+		expect(
+			within(table)
+				.getByRole("link", { name: "api-server" })
+				.getAttribute("href"),
+		).toBe(`/projects/${KEY_A}`);
+		const rows = within(table).getAllByRole("row").slice(1);
+		expect(rows.map((row) => row.textContent)).toEqual([
+			"api-server36M$29.4061%",
+			"No repository14M$18.8039%",
+		]);
+		expect(
+			within(table).queryByRole("link", { name: "No repository" }),
+		).toBeNull();
+	});
+
+	it("says which machine a root key's checkout is on", async () => {
+		mocks.getSpend.mockResolvedValue(
+			spend({
+				by_repository: [
+					{
+						project_key: KEY_A,
+						basis: "root",
+						machine_id: "m1",
+						sessions: 1,
+						tokens: 10,
+						usd: 48.2,
+					},
+				],
+			}),
+		);
+		renderPage();
+		const table = await screen.findByRole("table", {
+			name: "Spend by repository",
+		});
+		await waitFor(() =>
+			expect(within(table).getAllByRole("row")[1].textContent).toContain(
+				" on work laptop",
+			),
+		);
+	});
+
+	it("names each model and links the costliest sessions", async () => {
+		renderPage();
+		expect(await screen.findByText("Opus 5.5")).toBeTruthy();
+		const link = screen.getByRole("link", { name: "Rework the plugin loader" });
+		expect(link.getAttribute("href")).toBe("/sessions/m1/s1");
+	});
+
+	it("says only counts leave the machine", async () => {
+		renderPage();
+		await screen.findByTestId("spend-headline");
+		expect(document.body.textContent).toContain(
+			"Only counts leave your machine, never prompts or replies.",
+		);
+	});
+
+	it("asks again for the period, machine and repository chosen", async () => {
+		renderPage();
+		await screen.findByTestId("spend-headline");
+		await waitFor(() =>
+			expect(
+				screen.getAllByRole("option", { name: "work laptop" }),
+			).toHaveLength(1),
+		);
+
+		fireEvent.change(screen.getByLabelText("Period"), {
+			target: { value: "7" },
+		});
+		fireEvent.change(screen.getByLabelText("Machine"), {
+			target: { value: "m1" },
+		});
+		fireEvent.change(screen.getByLabelText("Repository"), {
+			target: { value: KEY_A },
+		});
+
+		await waitFor(() =>
+			expect(mocks.getSpend).toHaveBeenLastCalledWith(
+				expect.objectContaining({ days: 7, machine: "m1", project: KEY_A }),
+			),
+		);
+		expect(mocks.getSpend.mock.calls[0][0]).toMatchObject({
+			days: 30,
+			tz: expect.any(String),
+		});
+	});
+
+	it("says so when the read fails", async () => {
+		mocks.getSpend.mockRejectedValue(new Error("boom"));
+		renderPage();
+		expect(await screen.findByText("Could not load your spend")).toBeTruthy();
+	});
+});

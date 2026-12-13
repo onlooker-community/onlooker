@@ -29,6 +29,7 @@ import { When } from "../components/When";
 import { useRead } from "../hooks/useRead";
 import { sessionFilterValue } from "../lib/projectPath";
 import { durationMsOf, formatDurationMs, plural } from "../lib/sessionRollup";
+import { projectCost } from "../lib/spend";
 
 // One project, on its own page: what the server saw of it, its recent
 // sessions, and the lessons that apply to it. Reached from the Projects list.
@@ -227,6 +228,17 @@ export default function ProjectDetailPage() {
 					{ value: project.sessions.toLocaleString(), label: "sessions" },
 					{ value: project.events.toLocaleString(), label: "events" },
 					{ value: lessonCount, label: "lessons" },
+					// Only once a session in it has usage on record (ONL-343).
+					...(project.cost === null
+						? []
+						: [
+								{
+									value: projectCost(project).text,
+									label: project.cost_has_unpriced
+										? "estimated cost, priced tokens only"
+										: "estimated cost",
+								},
+							]),
 				]}
 			/>
 

@@ -708,6 +708,43 @@ export function authenticatedCases(): ContractCase[] {
 			forbidden: NO_SECRETS,
 		},
 		{
+			// Estimated spend (ONL-343). Only the periods the page offers.
+			name: "spend, unknown period",
+			path: "/api/spend?days=14&tz=UTC",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_period" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			// Days are the reader's, so the zone is required, as for plugins.
+			name: "spend, no time zone",
+			path: "/api/spend?days=30",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_timezone" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			// Arrays and counts even for a fresh account: the page reads them,
+			// and no usage is zero sessions with usage, not a missing field.
+			name: "spend, valid token",
+			path: "/api/spend?days=30&tz=UTC",
+			init: { method: "GET" },
+			status: 200,
+			body: {
+				prices_as_of: expectString,
+				sessions_with_usage: 0,
+				tokens: expectObject,
+				by_day: expectArray,
+				by_repository: expectArray,
+				by_model: expectArray,
+				top_sessions: expectArray,
+				unpriced_models: expectArray,
+			},
+			forbidden: NO_SECRETS,
+		},
+		{
 			name: "plugins, valid token",
 			path: "/api/plugins?tz=America%2FNew_York",
 			init: { method: "GET" },

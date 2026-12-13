@@ -200,6 +200,11 @@ export interface ApiClient {
 	deleteProjectLabels(): Promise<{ deleted: number }>;
 	/** Clear every session title this machine sent (ONL-340). */
 	clearSessionTitles(): Promise<{ cleared: number }>;
+	/**
+	 * Clear every token count this machine sent (ONL-343). `cleared` is the
+	 * number of sessions that had some.
+	 */
+	clearSessionUsage(): Promise<{ cleared: number }>;
 }
 
 /** The longest a 429 may hold a request, whatever its Retry-After says. */
@@ -338,6 +343,10 @@ export function createClient(
 			}),
 		clearSessionTitles: () =>
 			call<{ cleared: number }>("/machine/session-titles", {
+				method: "DELETE",
+			}),
+		clearSessionUsage: () =>
+			call<{ cleared: number }>("/machine/session-usage", {
 				method: "DELETE",
 			}),
 	};

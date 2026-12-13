@@ -5,6 +5,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +21,7 @@ import {
 import { parseLesson } from "../lessons";
 import { projectKey } from "../project-key";
 import { lessonDigest, readPushed } from "../pushed";
+import * as transcripts from "../transcripts";
 import { stripSgr } from "../ui";
 
 const FIXTURE_PATH = join(__dirname, "fixtures", "lesson.json");
@@ -87,10 +89,20 @@ const routed = (
 		push?: unknown;
 		labels?: unknown;
 		titles?: unknown;
+		usage?: unknown;
 	} = {},
 ) =>
 	vi.fn().mockImplementation(async (url: unknown, init: { body: string }) => {
 		const path = String(url);
+		if (path.endsWith("/machine/session-usage")) {
+			return (
+				over.usage ?? {
+					ok: true,
+					status: 200,
+					json: async () => ({ cleared: 3 }),
+				}
+			);
+		}
 		if (path.endsWith("/machine/session-titles")) {
 			return (
 				over.titles ?? {
@@ -155,7 +167,15 @@ const accepts = () => routed();
 /** Which of sync's requests a URL is. */
 const leg = (
 	url: string,
-): "inventory" | "sessions" | "labels" | "titles" | "pull" | "push" => {
+):
+	| "inventory"
+	| "sessions"
+	| "labels"
+	| "titles"
+	| "usage"
+	| "pull"
+	| "push" => {
+	if (url.endsWith("/machine/session-usage")) return "usage";
 	if (url.endsWith("/machine/session-titles")) return "titles";
 	if (url.endsWith("/machine/project-labels")) return "labels";
 	if (url.endsWith("/machine/inventory")) return "inventory";
@@ -1465,6 +1485,219 @@ describe("sync reports session titles", () => {
 		expect(legs(fetchImpl)).toContain("titles");
 		expect(sentSummaries(fetchImpl).some((s) => "title" in s)).toBe(false);
 		expect(readConfig(env).sessionTitlesPending).toBeUndefined();
+	});
+});
+
+/** ONL-343: token counts from the transcripts, only after `usage on`. */
+describe("sync reports token counts", () => {
+	const at = (minutesAgo: number) =>
+		new Date(Date.now() - minutesAgo * 60_000).toISOString();
+
+	/** A session of 25 tool events, enough to be reported. */
+	const session = (session_id: string) =>
+		Array.from({ length: 25 }, (_, i) => ({
+			event_type: "tool.shell.exec",
+			session_id,
+			timestamp: at(25 - i),
+		}));
+
+	function withEventLog(env: NodeJS.ProcessEnv, lines: unknown[]): void {
+		const dir = join(env.ONLOOKER_DIR as string, "logs");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(
+			join(dir, "onlooker-events.jsonl"),
+			`${lines.map((l) => JSON.stringify(l)).join("\n")}\n`,
+		);
+	}
+
+	/** An assistant record as Claude Code writes one, text and all. */
+	const assistant = (id: string, output: number) => ({
+		type: "assistant",
+		message: {
+			id,
+			model: "claude-opus-5-5",
+			content: [{ type: "text", text: "SECRET-REPLY-TEXT" }],
+			usage: {
+				input_tokens: 10,
+				cache_creation_input_tokens: 0,
+				cache_creation: {
+					ephemeral_5m_input_tokens: 0,
+					ephemeral_1h_input_tokens: 0,
+				},
+				cache_read_input_tokens: 0,
+				output_tokens: output,
+				speed: "standard",
+				service_tier: "standard",
+				inference_geo: "global",
+			},
+		},
+	});
+
+	/** A Claude config dir holding one transcript for `s1`. */
+	function withTranscript(env: NodeJS.ProcessEnv): void {
+		const configDir = join(env.ONLOOKER_DIR as string, "claude");
+		const project = join(configDir, "projects", "-repo");
+		mkdirSync(project, { recursive: true });
+		writeFileSync(
+			join(project, "s1.jsonl"),
+			[
+				{ type: "user", message: { content: "SECRET-PROMPT-TEXT" } },
+				assistant("msg_1", 5),
+				// The same request, once per content block.
+				assistant("msg_1", 5),
+				assistant("msg_2", 7),
+			]
+				.map((line) => JSON.stringify(line))
+				.join("\n"),
+		);
+		env.CLAUDE_CONFIG_DIR = configDir;
+	}
+
+	const set = (env: NodeJS.ProcessEnv, extra: Partial<CliConfig>) =>
+		writeConfig({ ...readStoredConfig(env), ...extra }, env);
+
+	const sentSummaries = (fetchImpl: { mock: { calls: unknown[][] } }) =>
+		(fetchImpl.mock.calls as FetchCall[])
+			.filter(([url]) => leg(String(url)) === "sessions")
+			.flatMap(([, init]) => JSON.parse(init.body).sessions) as Array<
+			Record<string, unknown>
+		>;
+
+	const legs = (fetchImpl: { mock: { calls: unknown[][] } }) =>
+		(fetchImpl.mock.calls as FetchCall[]).map(([url]) => leg(String(url)));
+
+	it("reads no transcript, and sends no usage field, until turned on", async () => {
+		const env = linked();
+		withEventLog(env, [...session("s1"), ...session("s2")]);
+		withTranscript(env);
+		const fetchImpl = routed();
+		const read = vi.spyOn(transcripts, "usageForSessions");
+
+		await sync({ env, fetchImpl });
+
+		expect(read).not.toHaveBeenCalled();
+		read.mockRestore();
+		const sent = sentSummaries(fetchImpl);
+		expect(sent).toHaveLength(2);
+		expect(sent.some((s) => "usage" in s)).toBe(false);
+		expect(legs(fetchImpl)).not.toContain("usage");
+	});
+
+	it("sends nothing when turned off, the same as never turned on", async () => {
+		const env = linked();
+		set(env, { usage: false });
+		withEventLog(env, session("s1"));
+		withTranscript(env);
+		const fetchImpl = routed();
+
+		await sync({ env, fetchImpl });
+
+		expect(sentSummaries(fetchImpl).some((s) => "usage" in s)).toBe(false);
+	});
+
+	it("sends each session's counts once on, counting a request once", async () => {
+		const env = linked();
+		set(env, { usage: true });
+		withEventLog(env, [...session("s1"), ...session("s2")]);
+		withTranscript(env);
+		const fetchImpl = routed();
+
+		await sync({ env, fetchImpl });
+
+		const sent = sentSummaries(fetchImpl);
+		expect(sent.find((s) => s.session_id === "s1")?.usage).toEqual({
+			"claude-opus-5-5": {
+				input: 20,
+				cache_write_5m: 0,
+				cache_write_1h: 0,
+				cache_read: 0,
+				output: 12,
+			},
+		});
+		// No transcript: no field, so whatever was stored stays.
+		expect(sent.find((s) => s.session_id === "s2")).not.toHaveProperty("usage");
+		// Counts only: nothing of the prompt or the reply goes.
+		expect(JSON.stringify(sent)).not.toContain("SECRET");
+	});
+
+	it("still reports the sessions when a transcript can't be read", async () => {
+		const env = linked();
+		set(env, { usage: true });
+		withEventLog(env, session("s1"));
+		withTranscript(env);
+		// A directory where the transcript file should be.
+		const path = join(env.CLAUDE_CONFIG_DIR as string, "projects", "-repo");
+		rmSync(join(path, "s1.jsonl"));
+		mkdirSync(join(path, "s1.jsonl"));
+		const fetchImpl = routed();
+
+		await sync({ env, fetchImpl });
+
+		const sent = sentSummaries(fetchImpl);
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).not.toHaveProperty("usage");
+	});
+
+	it("still reports the sessions when reading throws", async () => {
+		const env = linked();
+		set(env, { usage: true });
+		withEventLog(env, session("s1"));
+		const fetchImpl = routed();
+		const read = vi
+			.spyOn(transcripts, "usageForSessions")
+			.mockRejectedValue(new Error("disk on fire"));
+
+		const message = await sync({ env, fetchImpl });
+		read.mockRestore();
+
+		expect(sentSummaries(fetchImpl)).toHaveLength(1);
+		expect(message).toMatch(/Token counts not read: disk on fire/);
+	});
+
+	it("finishes a pending clear before the report, and then sends counts", async () => {
+		const env = linked();
+		set(env, { usage: true, usagePending: "clear" });
+		withEventLog(env, session("s1"));
+		withTranscript(env);
+		const fetchImpl = routed();
+
+		await sync({ env, fetchImpl });
+
+		const order = legs(fetchImpl);
+		expect(order.indexOf("usage")).toBeGreaterThanOrEqual(0);
+		expect(order.indexOf("usage")).toBeLessThan(order.indexOf("sessions"));
+		expect(readConfig(env).usagePending).toBeUndefined();
+		expect(sentSummaries(fetchImpl)[0]).toHaveProperty("usage");
+	});
+
+	it("sends no counts, and says so, while the clear is refused", async () => {
+		const env = linked();
+		set(env, { usage: true, usagePending: "clear" });
+		withEventLog(env, session("s1"));
+		withTranscript(env);
+		const fetchImpl = routed({
+			usage: { ok: false, status: 503, json: async () => ({}) },
+		});
+
+		const message = await sync({ env, fetchImpl });
+
+		expect(sentSummaries(fetchImpl).some((s) => "usage" in s)).toBe(false);
+		expect(readConfig(env).usagePending).toBe("clear");
+		expect(message).toMatch(/Could not clear the token counts/);
+	});
+
+	it("finishes a pending clear after off, and sends nothing", async () => {
+		const env = linked();
+		set(env, { usage: false, usagePending: "clear" });
+		withEventLog(env, session("s1"));
+		withTranscript(env);
+		const fetchImpl = routed();
+
+		await sync({ env, fetchImpl });
+
+		expect(legs(fetchImpl)).toContain("usage");
+		expect(sentSummaries(fetchImpl).some((s) => "usage" in s)).toBe(false);
+		expect(readConfig(env).usagePending).toBeUndefined();
 	});
 });
 

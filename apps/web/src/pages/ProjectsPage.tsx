@@ -25,6 +25,7 @@ import { When } from "../components/When";
 import { describeError } from "../lib/apiErrors";
 import { projectPath } from "../lib/projectPath";
 import { plural } from "../lib/sessionRollup";
+import { projectCost } from "../lib/spend";
 
 // Every project key the server knows, with the user's name for it (ONL-209).
 // Sessions names the keys among its loaded sessions; this lists them all, so
@@ -71,6 +72,32 @@ function seenOn(project: Project, machines: Machine[] | null): string {
 	if (project.basis === null) return "Seen on a lesson";
 	const name = machines?.find((m) => m.id === project.machine_id)?.name;
 	return `${name ?? "one machine"} only`;
+}
+
+/**
+ * Its estimated cost at list prices over every session on record (ONL-343).
+ * A dash with no usage, never $0; a note in words, not only a mark, when
+ * some usage is left out.
+ */
+function CostCell({ project }: { project: Project }) {
+	const { text, note } = projectCost(project);
+	return (
+		<td style={{ ...CELL, ...NUMERIC }}>
+			{text}
+			{note ? (
+				<div
+					style={{
+						fontSize: "0.85em",
+						color: PALETTE.muted,
+						whiteSpace: "normal",
+						minWidth: "10rem",
+					}}
+				>
+					{note}
+				</div>
+			) : null}
+		</td>
+	);
 }
 
 export default function ProjectsPage() {
@@ -205,6 +232,9 @@ export default function ProjectsPage() {
 								<th scope="col" style={{ ...HEADER, ...NUMERIC }}>
 									Last seen
 								</th>
+								<th scope="col" style={{ ...HEADER, ...NUMERIC }}>
+									Estimated cost
+								</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -278,6 +308,7 @@ export default function ProjectsPage() {
 												"—"
 											)}
 										</td>
+										<CostCell project={project} />
 									</tr>
 								);
 							})}

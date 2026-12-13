@@ -40,6 +40,17 @@ export interface CliConfig {
 	 * sync retries the clearing first, and sends no titles until it succeeds.
 	 */
 	sessionTitlesPending?: "clear";
+	/**
+	 * Whether `sync` may read token counts from Claude Code's transcripts and
+	 * send them (ONL-343). Absent until `onlooker usage on|off`; absent and
+	 * false both mean no transcript is opened and no count is sent.
+	 */
+	usage?: boolean;
+	/**
+	 * Set when `off` could not clear the counts already sent. Every later
+	 * sync retries the clearing first, and sends no counts until it succeeds.
+	 */
+	usagePending?: "clear";
 }
 
 const DEFAULT_API = "https://api.onlooker.dev";
@@ -112,6 +123,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): CliConfig {
 				: undefined,
 		sessionTitlesPending:
 			stored.sessionTitlesPending === "clear" ? "clear" : undefined,
+		usage: typeof stored.usage === "boolean" ? stored.usage : undefined,
+		usagePending: stored.usagePending === "clear" ? "clear" : undefined,
 	};
 }
 

@@ -15,6 +15,15 @@ export interface Project {
 	sessions: number;
 	events: number;
 	last_seen_at: string | null;
+	/** Its sessions with token counts on record (ONL-343). */
+	sessions_with_usage: number;
+	/**
+	 * Its share of their estimated cost, split by event share; null when none
+	 * has usage on record, which is not the same as costing nothing.
+	 */
+	cost: number | null;
+	/** Whether some usage has no price, and so is left out of `cost`. */
+	cost_has_unpriced: boolean;
 }
 
 export function listProjects(): Promise<{ projects: Project[] }> {

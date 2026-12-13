@@ -27,6 +27,8 @@ function session(over: Partial<SessionSummary> = {}): SessionSummary {
 		compactions: 0,
 		subordinate: null,
 		title: null,
+		usage: null,
+		cost: null,
 		...over,
 	};
 }

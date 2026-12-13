@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { client } from "./client.js";
 import { projectFilterClause, titleContains } from "./session-summaries.js";
+import { usageColumn } from "./session-usage.js";
 
 /**
  * How SQLite finds one session's session_projects rows.
@@ -17,6 +18,28 @@ import { projectFilterClause, titleContains } from "./session-summaries.js";
  * The statement is built with the same drizzle expression putSessionSummaries
  * uses, and its SQL is read back with toSQL() rather than retyped.
  */
+/**
+ * A session's usage is folded into every session read by a correlated
+ * subquery (ONL-343). Without session_usage_session_idx each row of a page
+ * would scan every usage row the account has.
+ */
+describe("the session_usage lookup by session", () => {
+	it("uses session_usage_session_idx for a session read", async () => {
+		const { results } = await env.DB.prepare(
+			`EXPLAIN QUERY PLAN
+			 SELECT session_id, ${usageColumn("s")} AS usage
+			   FROM session_summaries s
+			  WHERE s.user_id = ? AND s.started_at >= ?`,
+		)
+			.bind("u1", "2026-01-01")
+			.all<{ detail: string }>();
+		const plan = (results ?? []).map((row) => row.detail).join("\n");
+
+		expect(plan).toContain("session_usage_session_idx");
+		expect(plan).toContain("session_summaries_user_started_idx");
+	});
+});
+
 describe("the session_projects lookup by session", () => {
 	it("uses session_projects_session_idx for the sync's delete", async () => {
 		const { sql, params } = client(env.DB)

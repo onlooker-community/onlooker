@@ -55,6 +55,14 @@ function formatterFor(tz: string): Intl.DateTimeFormat {
 	return formatter;
 }
 
+/** "2026-12-09": the calendar date `instant` falls on, in `tz`. */
+export function dayOf(instant: Date, tz: string): string {
+	const parts = formatterFor(tz).formatToParts(instant);
+	const part = (type: Intl.DateTimeFormatPartTypes) =>
+		parts.find((p) => p.type === type)?.value ?? "";
+	return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
 /** "2026-12-07": the Monday starting the week `instant` falls in, in `tz`. */
 export function weekOf(instant: Date, tz: string): string {
 	const parts = formatterFor(tz).formatToParts(instant);

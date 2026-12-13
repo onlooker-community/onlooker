@@ -1,3 +1,5 @@
+import type { SessionUsage } from "./usage";
+
 /**
  * One session, folded down to what may leave the machine.
  *
@@ -132,6 +134,16 @@ export interface SessionSummary {
 	 * whose first prompt this read didn't see.
 	 */
 	title?: string | null;
+	/**
+	 * Token counts by model and variant (ONL-343), present only when
+	 * `onlooker usage on` is set.
+	 *
+	 * Never produced by this fold: `sync` reads them from Claude Code's
+	 * transcripts (transcripts.ts) for the summaries this returns, and adds
+	 * them after. On the wire, absent leaves the stored counts as they are,
+	 * null clears them, and a map replaces them.
+	 */
+	usage?: SessionUsage | null;
 }
 
 /**

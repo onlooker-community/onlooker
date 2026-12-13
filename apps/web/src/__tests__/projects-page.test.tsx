@@ -70,6 +70,9 @@ function project(overrides: Record<string, unknown> = {}) {
 		sessions: 3,
 		events: 120,
 		last_seen_at: "2026-08-20T09:30:00.000Z",
+		sessions_with_usage: 0,
+		cost: null,
+		cost_has_unpriced: false,
 		...overrides,
 	};
 }
@@ -144,8 +147,37 @@ describe("ProjectsPage", () => {
 		await findRows();
 		expect(
 			screen.getAllByRole("columnheader").map((th) => th.textContent),
-		).toEqual(["Project", "Seen on", "Sessions", "Events", "Last seen"]);
-		expect(within(rows()[0]).getAllByRole("cell")).toHaveLength(5);
+		).toEqual([
+			"Project",
+			"Seen on",
+			"Sessions",
+			"Events",
+			"Last seen",
+			"Estimated cost",
+		]);
+		expect(within(rows()[0]).getAllByRole("cell")).toHaveLength(6);
+	});
+
+	// ONL-343: a project with no usage on record costs nothing known, not $0.
+	it("shows an estimated cost only for usage on record", async () => {
+		mocks.listProjects.mockResolvedValue({
+			projects: [
+				project({ cost: 29.4, sessions_with_usage: 3 }),
+				project({ project_key: KEY_B, cost: null }),
+			],
+		});
+		render(
+			<MemoryRouter>
+				<ProjectsPage />
+			</MemoryRouter>,
+		);
+
+		await findRows();
+		const costs = rows().map(
+			(row) => within(row).getAllByRole("cell")[5].textContent,
+		);
+		expect(costs).toEqual(["$29.40", "—"]);
+		expect(document.body.textContent).not.toContain("$0.00");
 	});
 
 	it("marks a project never seen in a session", async () => {
@@ -159,7 +191,8 @@ describe("ProjectsPage", () => {
 		);
 
 		const [row] = await findRows();
-		expect(within(row).getByRole("cell", { name: "—" })).toBeTruthy();
+		// Last seen, the fifth column; the cost after it is a dash too.
+		expect(within(row).getAllByRole("cell")[4].textContent).toBe("—");
 		expect(row.querySelector("time")).toBeNull();
 	});
 
