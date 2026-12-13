@@ -1,0 +1,106 @@
+import { apiClient } from "./client";
+
+// Estimated spend (ONL-343): token counts a machine sent with `onlooker usage
+// on`, priced on the server at Anthropic's API list prices as of
+// `prices_as_of`. Every dollar here is an estimate, never what was charged.
+// Mirrors Spend in apps/api/src/db/session-usage.ts.
+
+export const SPEND_ENDPOINTS = {
+	spend: "/api/spend",
+} as const;
+
+/** The periods the route offers; any other is a 400 `invalid_period`. */
+export const SPEND_PERIODS = [7, 30, 180] as const;
+export type SpendPeriod = (typeof SPEND_PERIODS)[number];
+
+export interface UsageCounts {
+	input: number;
+	cache_write_5m: number;
+	cache_write_1h: number;
+	cache_read: number;
+	output: number;
+}
+
+/** `model` or `model@variant` -> counts. */
+export type SessionUsage = Record<string, UsageCounts>;
+
+/** What a session's usage comes to. Mirrors Cost in apps/api's pricing.ts. */
+export interface Cost {
+	/** Over every key the price table covers. */
+	usd: number;
+	/** The keys it doesn't, whose tokens are not in `usd`. */
+	unpriced: string[];
+}
+
+export interface SpendDay {
+	/** The reader's local date, "2026-12-09". */
+	date: string;
+	usd: number;
+	sessions: number;
+}
+
+export interface SpendRepository {
+	/** Null for the share no repository was attributable to. */
+	project_key: string | null;
+	basis: "remote" | "root" | null;
+	machine_id: string | null;
+	sessions: number;
+	tokens: number;
+	usd: number;
+}
+
+export interface SpendModel {
+	model: string;
+	tokens: number;
+	/** Null when some of this model's tokens have no price. */
+	usd: number | null;
+	unpriced_tokens: number;
+}
+
+export interface SpendSession {
+	machine_id: string;
+	session_id: string;
+	started_at: string;
+	title: string | null;
+	tokens: number;
+	usd: number;
+}
+
+export interface Spend {
+	days: SpendPeriod;
+	from: string;
+	to: string;
+	/** The date the price table was read, "2026-12-12". */
+	prices_as_of: string;
+	sessions_in_period: number;
+	sessions_with_usage: number;
+	sessions_with_unpriced: number;
+	/** Priced usage only. */
+	usd: number;
+	/** Every token on record, priced or not. */
+	tokens: UsageCounts;
+	/** Every date in the period, oldest first, empty ones included. */
+	by_day: SpendDay[];
+	by_repository: SpendRepository[];
+	by_model: SpendModel[];
+	top_sessions: SpendSession[];
+	unpriced_models: string[];
+}
+
+export interface SpendOptions {
+	days: SpendPeriod;
+	/** The reader's IANA zone, which days are counted in. */
+	tz: string;
+	machine?: string;
+	/** `<key>` or `<machine_id>:<key>`, as for listSessions. */
+	project?: string;
+}
+
+export function getSpend(options: SpendOptions): Promise<Spend> {
+	const query = new URLSearchParams();
+	query.set("days", String(options.days));
+	query.set("tz", options.tz);
+	if (options.machine) query.set("machine", options.machine);
+	if (options.project) query.set("project", options.project);
+	return apiClient.get<Spend>(`${SPEND_ENDPOINTS.spend}?${query}`);
+}

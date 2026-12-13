@@ -71,6 +71,8 @@ function session(overrides: Partial<SessionSummary>): SessionSummary {
 		compactions: 0,
 		subordinate: false,
 		title: null,
+		usage: null,
+		cost: null,
 		...overrides,
 	};
 }

@@ -17,6 +17,8 @@ function session(counts_by_type: Record<string, number>): SessionSummary {
 		compactions: 0,
 		subordinate: null,
 		title: null,
+		usage: null,
+		cost: null,
 	};
 }
 

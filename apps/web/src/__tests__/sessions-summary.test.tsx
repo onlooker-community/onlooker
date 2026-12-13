@@ -77,6 +77,8 @@ describe("SessionsSummary", () => {
 						compactions: 1,
 						subordinate: null,
 						title: null,
+						usage: null,
+						cost: null,
 					},
 					longestMs: 1_800_000,
 				})}

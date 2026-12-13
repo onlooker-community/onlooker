@@ -939,6 +939,20 @@ let mockMachineCounter = 0;
  * different one would let a leaked token through on the side the gate cannot
  * see. The raw value is returned and then dropped; nothing here retains it.
  */
+/** The `days` local dates ending today in `tz`, oldest first. */
+function mockPeriod(days: number, tz: string): string[] {
+	const format = new Intl.DateTimeFormat("en-CA", {
+		timeZone: tz,
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	});
+	const now = Date.now();
+	return Array.from({ length: days }, (_, i) =>
+		format.format(new Date(now - (days - 1 - i) * 86_400_000)),
+	);
+}
+
 function mintMockMachineToken(): string {
 	mockMachineCounter += 1;
 	return `onlk_${mockMachineCounter.toString(16).padStart(64, "0")}`;
@@ -1393,7 +1407,64 @@ export async function mockDataApi(
 				sessions: 0,
 				events: 0,
 				last_seen_at: null,
+				sessions_with_usage: 0,
+				cost: null,
+				cost_has_unpriced: false,
 			})),
+		});
+	}
+
+	// GET /api/spend (ONL-343). Priced from session usage, and this mock holds
+	// no sessions (see /api/sessions), so it answers what apps/api answers an
+	// account with none: every day of the period, all empty. The period and
+	// tz checks run in the route's order.
+	if (poolPath === "/api/spend" && (options.method ?? "GET") === "GET") {
+		requireAuth(options);
+		const query = new URLSearchParams(path.split("?")[1] ?? "");
+		const days = Number(query.get("days"));
+		if (![7, 30, 180].includes(days)) {
+			throw new AuthApiError(
+				400,
+				"invalid_period",
+				"Ask for 7, 30 or 180 days",
+			);
+		}
+		const tz = query.get("tz") ?? "";
+		let valid = tz !== "";
+		try {
+			if (valid) new Intl.DateTimeFormat("en-US", { timeZone: tz });
+		} catch {
+			valid = false;
+		}
+		if (!valid) {
+			throw new AuthApiError(
+				400,
+				"invalid_timezone",
+				"Send the reader's IANA timezone as tz, e.g. America/New_York",
+			);
+		}
+		const dates = mockPeriod(days, tz);
+		return json({
+			days,
+			from: dates[0],
+			to: dates[dates.length - 1],
+			prices_as_of: "2026-12-12",
+			sessions_in_period: 0,
+			sessions_with_usage: 0,
+			sessions_with_unpriced: 0,
+			usd: 0,
+			tokens: {
+				input: 0,
+				cache_write_5m: 0,
+				cache_write_1h: 0,
+				cache_read: 0,
+				output: 0,
+			},
+			by_day: dates.map((date) => ({ date, usd: 0, sessions: 0 })),
+			by_repository: [],
+			by_model: [],
+			top_sessions: [],
+			unpriced_models: [],
 		});
 	}
 

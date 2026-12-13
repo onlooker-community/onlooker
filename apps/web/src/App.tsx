@@ -28,6 +28,7 @@ import SessionsPage from "./pages/SessionsPage";
 import SessionsTimePage from "./pages/SessionsTimePage";
 import SettingsPage from "./pages/SettingsPage";
 import SignupPage from "./pages/SignupPage";
+import SpendPage from "./pages/SpendPage";
 import VerifyEmailPage from "./pages/VerifyEmailPage";
 import { InertWhileRevealed, RevealHost, RevealProvider } from "./reveal";
 import { useDocumentTitle } from "./titles";
@@ -327,6 +328,14 @@ export default function App() {
 							element={
 								<Protected>
 									<ProjectDetailPage />
+								</Protected>
+							}
+						/>
+						<Route
+							path="/spend"
+							element={
+								<Protected>
+									<SpendPage />
 								</Protected>
 							}
 						/>

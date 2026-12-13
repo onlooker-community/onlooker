@@ -162,6 +162,18 @@ describe("seed sessions", () => {
 		).toBeGreaterThan(1);
 	});
 
+	// ONL-343: usage on the laptop only, so Spend shows a partly counted
+	// period, and one unpriced model, so it has one to name.
+	it("counts the laptop's tokens and not the desktop's", () => {
+		const laptop = all.filter((s) => s.machine === "seed-laptop");
+		const others = all.filter((s) => s.machine !== "seed-laptop");
+		expect(laptop.every((s) => s.body.usage !== undefined)).toBe(true);
+		expect(others.every((s) => s.body.usage === undefined)).toBe(true);
+		expect(
+			laptop.filter((s) => s.body.usage?.["claude-mystery-1"]),
+		).toHaveLength(1);
+	});
+
 	// Each kind of row Home's Plugins panel and the Sessions rows draw.
 	it("covers every kind of plugin activity", () => {
 		const types = week.flatMap((s) => Object.keys(s.body.counts_by_type ?? {}));

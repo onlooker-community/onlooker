@@ -19,6 +19,9 @@ function project(
 		sessions: 1,
 		events: 1,
 		last_seen_at: null,
+		sessions_with_usage: 0,
+		cost: null,
+		cost_has_unpriced: false,
 	};
 }
 

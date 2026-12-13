@@ -33,6 +33,11 @@ export const SECTIONS = [
 	// the 25% floor in packages/brand/assets.test.ts, and Document clears it
 	// (48% at worst). The By repository panel uses Document too (ONL-234).
 	{ to: "/projects", label: "Projects", icon: "Document" },
+	// Cash over Coin, both unused before this: measured 2026-12-12 with the
+	// probe in packages/brand/assets.test.ts, Cash's worst ground is 41% (the
+	// day panel and day ground) where Coin's is 31%, against the 25% floor.
+	// Placed after Projects, the page whose costs it adds up (ONL-343).
+	{ to: "/spend", label: "Spend", icon: "Cash" },
 	// Home over Letter: Letter already passes the contrast floor with no
 	// brand change needed, but it reads as mail - and this page is more than
 	// its invitation flow, so a mail icon would mislabel it. Home costs one
