@@ -1,0 +1,26 @@
+{
+	"name": "@onlooker/lesson-triggers",
+	"private": true,
+	"description": "The shape, limits and pattern meaning of a lesson's personal triggers, shared by apps/api and apps/cli so the two can't disagree on what a pattern matches",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"sideEffects": false,
+	"scripts": {
+		"lint": "biome check src",
+		"lint:fix": "biome check --write src",
+		"test": "vitest run",
+		"typecheck": "tsc --noEmit",
+		"clean": "rimraf node_modules .turbo"
+	},
+	"dependencies": {
+		"zod": "4.4.3"
+	},
+	"devDependencies": {
+		"@onlooker/config-biome": "workspace:*",
+		"@onlooker/config-typescript": "workspace:*",
+		"typescript": "^5.6.3",
+		"vitest": "^4.1.9"
+	}
+}
