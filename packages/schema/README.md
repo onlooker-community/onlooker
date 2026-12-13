@@ -149,6 +149,8 @@ npm run deploy:schemas
 
 CI deploys when a GitHub release is published (after a successful `v*.*.*` tag release and npm publish) via `.github/workflows/deploy-schemas.yml`. Set repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, then attach the custom domain `schema.onlooker.dev` to the `onlooker-schemas` Worker in the Cloudflare dashboard.
 
+That workflow must be the only thing that deploys the Worker. Leave Cloudflare Workers Builds (the dashboard's Git integration) disconnected: it deploys on every push to `main` without running `prepare:assets`, so it ships a `public/` with no schemas in it and every schema path returns 404. On 2026-12-11 it replaced a correct release deploy 17 seconds after CI finished.
+
 ## Development
 
 ```bash
