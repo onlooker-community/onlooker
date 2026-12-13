@@ -465,3 +465,38 @@ describe("project labels", () => {
 		expect(got.deleted).toBe(2);
 	});
 });
+
+describe("trigger methods", () => {
+	function recording() {
+		const calls: { url: string; init?: RequestInit }[] = [];
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			calls.push({ url, init });
+			return new Response(JSON.stringify({ triggers: [] }), {
+				status: 200,
+				headers: { "content-type": "application/json" },
+			});
+		}) as unknown as typeof fetch;
+		return { calls, fetchImpl };
+	}
+
+	it("lists, creates, and updates through the machine route", async () => {
+		const { calls, fetchImpl } = recording();
+		const client = createClient("https://api.test", "tok", fetchImpl);
+		await client.listTriggers();
+		await client.createTrigger({
+			lesson_id: "L",
+			kind: "command",
+			pattern: "git push",
+			author: "person",
+		});
+		await client.updateTrigger("a/b", { status: "retired" });
+		expect(calls.map((c) => [c.init?.method ?? "GET", c.url])).toEqual([
+			["GET", "https://api.test/machine/lesson-triggers"],
+			["POST", "https://api.test/machine/lesson-triggers"],
+			["PATCH", "https://api.test/machine/lesson-triggers/a%2Fb"],
+		]);
+		expect(JSON.parse(String(calls[2]?.init?.body))).toEqual({
+			status: "retired",
+		});
+	});
+});
