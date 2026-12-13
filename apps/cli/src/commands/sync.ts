@@ -18,8 +18,10 @@ import { lessonDigest, writePushed } from "../pushed";
 import { reportProjectLabels } from "../report-labels";
 import { summarizeSessions } from "../sessions";
 import { deriveTitle } from "../title";
+import { claudeConfigDir, usageForSessions } from "../transcripts";
 import { muted, ok, PLAIN, type Theme, warn } from "../ui";
 import { clearWith } from "./session-titles";
+import { clearUsageWith } from "./usage";
 
 export interface SyncDeps {
 	env?: NodeJS.ProcessEnv;
@@ -107,6 +109,7 @@ async function reportSessions(
 	collector: CandidateCollector,
 	since: string,
 	withTitles: boolean,
+	withUsage = false,
 ): Promise<{ note: string | null; reported: Set<string> }> {
 	const reported = new Set<string>();
 	// OR, not last-wins: a session resumed several times has several starts,
@@ -148,6 +151,28 @@ async function reportSessions(
 	}
 	if (summaries.length === 0) return { note: null, reported };
 
+	// ONL-343. Only with usage on, and only for the sessions about to be
+	// reported: the transcripts are read after the fold, so the fold itself
+	// still never sees one. A session whose transcript can't be found or read
+	// gets no field, which keeps what an earlier sync stored.
+	let usageNote: string | null = null;
+	if (withUsage) {
+		try {
+			const usage = await usageForSessions(
+				claudeConfigDir(env),
+				summaries.map((summary) => summary.session_id),
+			);
+			summaries = summaries.map((summary) =>
+				usage.has(summary.session_id)
+					? { ...summary, usage: usage.get(summary.session_id) ?? null }
+					: summary,
+			);
+		} catch (error) {
+			// Counting is extra; reporting the sessions is not.
+			usageNote = `Token counts not read: ${(error as Error).message}`;
+		}
+	}
+
 	// Several requests rather than one (ONL-188): a busy week is larger than
 	// the API takes in a single body, and one refused body reported nothing.
 	// Stops at the first refusal, because whatever refused one chunk - a
@@ -177,7 +202,7 @@ async function reportSessions(
 			}
 		}
 	}
-	return { note: null, reported };
+	return { note: usageNote, reported };
 }
 
 /**
@@ -273,12 +298,18 @@ export async function sync({
 			: null;
 	const withTitles =
 		config.sessionTitles === true && titlesNote?.cleared !== false;
+	// The same order for usage (ONL-343): a pending clear lands first, and
+	// while it fails no counts are read or sent.
+	const usageNote =
+		config.usagePending === "clear" ? await clearUsageWith(client, env) : null;
+	const withUsage = config.usage === true && usageNote?.cleared !== false;
 	const { note: sessionsNote, reported } = await reportSessions(
 		client,
 		env,
 		collector,
 		since,
 		withTitles,
+		withUsage,
 	);
 	// Uploads only after the sessions landed, and only for the keys they
 	// carried: the server names a key only if this machine has reported it,
@@ -312,6 +343,7 @@ export async function sync({
 			notice(labelsNote),
 			// Only a failure is worth a line: a finished clear says nothing new.
 			titlesNote?.cleared === false ? notice(titlesNote.note) : null,
+			usageNote?.cleared === false ? notice(usageNote.note) : null,
 		]
 			.filter((line): line is string => line !== null)
 			.join("\n");

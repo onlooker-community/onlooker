@@ -9,6 +9,7 @@ import { sessionTitles } from "./commands/session-titles";
 import { startCheck } from "./commands/start-check";
 import { status } from "./commands/status";
 import { sync } from "./commands/sync";
+import { usage as usageCommand } from "./commands/usage";
 import { isCrash } from "./errors";
 import { reportCrash } from "./monitoring";
 import { promptForToken } from "./prompt";
@@ -37,6 +38,7 @@ const COMMANDS: Array<[name: string, does: string]> = [
 	["crash-reports", "whether this CLI may report its own crashes"],
 	["project-labels", "whether sync may name your projects from git"],
 	["session-titles", "whether sync may title sessions from your first prompt"],
+	["usage", "whether sync may send token counts for estimated spend"],
 ];
 
 export function usage(theme: Theme): string {
@@ -131,6 +133,8 @@ export async function run(
 			show("project-labels", await projectLabels(argv[3], { theme: out }));
 		} else if (command === "session-titles") {
 			show("session-titles", await sessionTitles(argv[3], { theme: out }));
+		} else if (command === "usage") {
+			show("usage", await usageCommand(argv[3], { theme: out }));
 		} else if (
 			command === undefined ||
 			command === "--help" ||
