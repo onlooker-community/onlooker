@@ -76,10 +76,15 @@ describe("validatePattern", () => {
 				true,
 			);
 			const re = new RegExp(source(pattern));
+			// A warm-up keeps the regex's first compile out of the timing. The
+			// limit is for catastrophic backtracking, not speed: these take 5-14 ms
+			// locally and about 60 ms on a CI runner, one more wildcard run took
+			// 267-653 ms locally, and the uncapped 60-star pattern took 49 s.
+			re.test("warm");
 			const start = performance.now();
 			re.test(input);
 			re.test(`x${input}`);
-			expect(performance.now() - start).toBeLessThan(50);
+			expect(performance.now() - start).toBeLessThan(250);
 		}
 	});
 
