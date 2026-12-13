@@ -85,8 +85,10 @@ export {
 export { handleGetProjects } from "./projects";
 export {
 	handleDeleteSessionTitles,
+	handleDeleteSessionUsage,
 	handleGetSession,
 	handleGetSessions,
+	handleGetSpend,
 	handlePostSessions,
 } from "./sessions";
 export { handleClientError } from "./telemetry";

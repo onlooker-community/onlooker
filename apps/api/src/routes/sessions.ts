@@ -17,9 +17,18 @@ import {
 	MAX_PROJECT_FILTERS,
 	putSessionSummaries,
 } from "../db/session-summaries.js";
+import {
+	clearSessionUsage,
+	isValidUsage,
+	readSpend,
+	SPEND_PERIODS,
+	type SpendPeriod,
+} from "../db/session-usage.js";
 import { requireMachineToken } from "../middleware/machine-auth.js";
+import { PRICES_AS_OF } from "../pricing.js";
 import type { RouteParams, WorkerEnv } from "../types";
 import { ApiError } from "../types";
+import { isTimeZone } from "../utils/weeks.js";
 
 /**
  * Bounded so a machine credential cannot write an unbounded blob into D1. The
@@ -259,7 +268,8 @@ function isValidSummary(value: unknown): value is SessionSummaryInput {
 		typeof candidate.compactions === "number" &&
 		isValidSubordinate(candidate.subordinate) &&
 		isValidPluginVersions(candidate.plugin_versions) &&
-		isValidTitle(candidate.title)
+		isValidTitle(candidate.title) &&
+		isValidUsage(candidate.usage)
 	);
 }
 
@@ -356,6 +366,66 @@ export async function handleDeleteSessionTitles(
 	return Response.json({
 		cleared: await clearSessionTitles(env.DB, userId, machineId),
 	});
+}
+
+/**
+ * DELETE /machine/session-usage
+ *
+ * Clears every token count this machine sent (ONL-343), for `onlooker usage
+ * off`. Machine-authenticated, like the delete for titles: another machine's
+ * counts stay.
+ */
+export async function handleDeleteSessionUsage(
+	request: Request,
+	env: WorkerEnv,
+): Promise<Response> {
+	const { userId, machineId } = await requireMachineToken(request, env);
+	return Response.json({
+		cleared: await clearSessionUsage(env.DB, userId, machineId),
+	});
+}
+
+/**
+ * GET /api/spend?days=7|30|180&tz=&project=&machine=
+ *
+ * What the viewer's sessions in a period would cost at list prices
+ * (ONL-343), with the same filters as /api/sessions. Browser-authenticated
+ * like the list; every figure is from the viewer's own rows.
+ */
+export async function handleGetSpend(
+	request: Request,
+	env: WorkerEnv,
+	_params: RouteParams,
+	principal: Principal | null,
+): Promise<Response> {
+	// Non-null for the reason given in handleGetSessions.
+	const { userId } = principal as Principal;
+	const url = new URL(request.url);
+
+	const days = Number(url.searchParams.get("days"));
+	if (!(SPEND_PERIODS as readonly number[]).includes(days)) {
+		throw new ApiError(
+			400,
+			"invalid_period",
+			`days must be one of ${SPEND_PERIODS.join(", ")}`,
+		);
+	}
+	const tz = url.searchParams.get("tz") ?? "";
+	if (!isTimeZone(tz)) {
+		throw new ApiError(
+			400,
+			"invalid_timezone",
+			"Send the reader's IANA timezone as tz, e.g. America/New_York",
+		);
+	}
+
+	const spend = await readSpend(env.DB, userId, {
+		days: days as SpendPeriod,
+		tz,
+		machineId: parseMachineFilter(url),
+		projects: parseProjectFilters(url),
+	});
+	return Response.json({ ...spend, prices_as_of: PRICES_AS_OF });
 }
 
 /**

@@ -23,6 +23,7 @@ import {
 	handleDeleteMachineProjectLabels,
 	handleDeleteOrg,
 	handleDeleteSessionTitles,
+	handleDeleteSessionUsage,
 	handleDeletionPreview,
 	handleForgotPassword,
 	handleGetInventory,
@@ -34,6 +35,7 @@ import {
 	handleGetProjects,
 	handleGetSession,
 	handleGetSessions,
+	handleGetSpend,
 	handleGetUserProfile,
 	handleListInvites,
 	handleListMachines,
@@ -344,6 +346,13 @@ export const ROUTES: Route[] = [
 		handler: handleDeleteSessionTitles,
 	},
 	{
+		method: "DELETE",
+		path: "/machine/session-usage",
+		auth: "machine",
+		cors: "app",
+		handler: handleDeleteSessionUsage,
+	},
+	{
 		method: "PUT",
 		path: "/machine/project-labels",
 		auth: "machine",
@@ -437,6 +446,13 @@ export const ROUTES: Route[] = [
 		auth: "session",
 		cors: "app",
 		handler: handleGetSession,
+	},
+	{
+		method: "GET",
+		path: "/api/spend",
+		auth: "session",
+		cors: "app",
+		handler: handleGetSpend,
 	},
 
 	// =========================================================================

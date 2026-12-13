@@ -1,8 +1,15 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { session_projects, session_summaries } from "@onlooker/db";
 import { and, eq, sql } from "drizzle-orm";
+import type { Cost, SessionUsage } from "../pricing.js";
 import { client } from "./client.js";
 import { BROWSE_MAX_LIMIT, InvalidCursorError } from "./lessons.js";
+import {
+	parseUsage,
+	usageColumn,
+	usageStatements,
+	withCost,
+} from "./session-usage.js";
 
 /**
  * One session summary as the route has validated it, ready to store.
@@ -58,6 +65,13 @@ export interface SessionSummaryInput {
 	 * "unknown": the machine looked and there is no title to keep.
 	 */
 	title?: string | null;
+	/**
+	 * Token counts by model and variant (ONL-343), already validated by the
+	 * route. Absent keeps what's stored, which is what every CLI older than
+	 * the field, and one with usage off, sends. Null clears it, as for
+	 * `title`.
+	 */
+	usage?: SessionUsage | null;
 }
 
 /** One repository's share of a session. Mirrors the CLI's own ProjectCount. */
@@ -188,7 +202,19 @@ export async function putSessionSummaries(
 				}),
 		);
 
-		return [upsert, clear, ...inserts];
+		return [
+			upsert,
+			clear,
+			...inserts,
+			// After the summary, for the same foreign key reason.
+			...usageStatements(
+				drizzle,
+				userId,
+				machineId,
+				summary.session_id,
+				summary.usage,
+			),
+		];
 	});
 
 	// batch()'s type requires a non-empty tuple, not a plain array, to
@@ -224,6 +250,10 @@ export interface SessionSummaryRow {
 	subordinate: boolean | null;
 	/** Null when the session has none - see SessionSummaryInput. */
 	title: string | null;
+	/** Null when the session has no usage on record, which is not zero. */
+	usage: SessionUsage | null;
+	/** Estimated at list prices from `usage`; null exactly when it is. */
+	cost: Cost | null;
 }
 
 export interface SessionSummariesPage {
@@ -323,7 +353,8 @@ export function projectFilterClause(
 
 const SESSION_COLUMNS = `machine_id, session_id, started_at, ended_at, event_count,
 	counts_by_prefix, counts_by_type, counts_by_project, plugins,
-	prompts, compactions, subordinate, title`;
+	prompts, compactions, subordinate, title,
+	${usageColumn("session_summaries")} AS usage`;
 
 /** A session_summaries row as D1 returns it, JSON columns still TEXT. */
 interface StoredSessionRow {
@@ -340,6 +371,7 @@ interface StoredSessionRow {
 	compactions: number;
 	subordinate?: number | null;
 	title?: string | null;
+	usage?: string | null;
 }
 
 /**
@@ -378,6 +410,7 @@ function toSessionSummaryRow(r: StoredSessionRow): SessionSummaryRow {
 		// existed, and every session whose start the CLI did not read.
 		subordinate: r.subordinate == null ? null : r.subordinate === 1,
 		title: r.title ?? null,
+		...withCost(parseUsage(r.usage)),
 	};
 }
 

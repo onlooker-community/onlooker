@@ -628,6 +628,62 @@ export const session_projects = sqliteTable(
 );
 
 /**
+ * A session's token counts, one row per (model, variant) it used (ONL-343).
+ *
+ * Counts only, never dollars: cost is applied when read, from the price table
+ * in apps/api/src/pricing.ts, so correcting a price corrects history. Sent
+ * only after `onlooker usage on`, and read on the machine from Claude Code's
+ * transcript; nothing of a prompt or a reply reaches this table.
+ *
+ * `variant` is what made one request cost differently from another of the same
+ * model - fast mode, a prompt over 100,000 tokens, US-only inference - as a
+ * `+`-joined set, or '' for none. See
+ * docs/superpowers/specs/2026-12-12-estimated-spend-design.md.
+ *
+ * A table rather than a JSON column on the summary, because the Spend page
+ * sums these by day, repository, model and session, and a table lets D1 do
+ * that. Replaced whole on each report, like session_projects, and cascades
+ * from the summary. A session with no rows has no usage on record, which is
+ * not the same as zero, and is never shown as $0.
+ */
+export const session_usage = sqliteTable(
+	"session_usage",
+	{
+		user_id: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		machine_id: text("machine_id").notNull(),
+		session_id: text("session_id").notNull(),
+		model: text("model").notNull(),
+		variant: text("variant").notNull().default(""),
+		input: integer("input").notNull().default(0),
+		cache_write_5m: integer("cache_write_5m").notNull().default(0),
+		cache_write_1h: integer("cache_write_1h").notNull().default(0),
+		cache_read: integer("cache_read").notNull().default(0),
+		output: integer("output").notNull().default(0),
+	},
+	(table) => ({
+		// Name order, for the reason session_projects gives.
+		pk: primaryKey({
+			columns: [table.machine_id, table.model, table.session_id, table.variant],
+		}),
+		sessionFk: foreignKey({
+			columns: [table.machine_id, table.session_id],
+			foreignColumns: [
+				session_summaries.machine_id,
+				session_summaries.session_id,
+			],
+		}).onDelete("cascade"),
+		// The primary key can't serve a lookup by (machine_id, session_id),
+		// which the report's DELETE, the cascade and every read by session make.
+		sessionIdx: index("session_usage_session_idx").on(
+			table.machine_id,
+			table.session_id,
+		),
+	}),
+);
+
+/**
  * A readable name for a project key (ONL-189).
  *
  * A key is an opaque hash, so this is the only place a repository's name can
