@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import type { D1Database } from "@cloudflare/workers-types";
 import { MAX_ACTIVE_PER_LESSON, ZTrigger } from "@onlooker/lesson-triggers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { lesson, mintMachine, push } from "../test-support/lessons.js";
@@ -111,6 +112,29 @@ describe("createTrigger", () => {
 			NOW,
 		);
 		expect(r).toEqual({ kind: "lesson_not_found" });
+	});
+
+	it("a lesson gone between the ownership check and the insert is lesson_not_found", async () => {
+		// The ownership probe answers yes, as it would have a moment before the
+		// lesson was deleted; the INSERT then meets the foreign key.
+		const real = db();
+		const racing = {
+			prepare(sql: string) {
+				if (sql.includes("FROM lessons WHERE id = ? AND user_id = ?")) {
+					return { bind: () => ({ first: async () => ({ ok: 1 }) }) };
+				}
+				return real.prepare(sql);
+			},
+		} as unknown as D1Database;
+
+		const r = await createTrigger(
+			racing,
+			userId,
+			input("01KZ45MKAM734ZS7JK24D2DZZZ"),
+			NOW,
+		);
+		expect(r).toEqual({ kind: "lesson_not_found" });
+		expect(await listTriggers(real, userId)).toEqual([]);
 	});
 
 	it("allows a trigger on your retracted lesson", async () => {
