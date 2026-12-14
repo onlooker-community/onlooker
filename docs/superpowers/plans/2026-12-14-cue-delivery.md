@@ -101,10 +101,14 @@ Task 6 verifies the whole path in a real session.
 A `command` case matches when **any** of its `segments` matches `regex`. `segments` is what the splitter must produce from `command`.
 
 **Splitting rules the vectors pin** (the CLI has no splitter. These are the rules ecosystem's splitter implements in Task 4):
-1. Remove every `"…"` and `'…'` span, ignoring backslash escapes.
+1. Remove every `"…"` and `'…'` span. A double-quoted span honors backslash escapes, as in bash (`"(?:[^"\\]|\\.)*"`). A single-quoted span ends at the next `'`. *(Ruled during Task 2 review: ignoring escapes let `echo "a\" b; pnpm test"` match `pnpm test`.)*
 2. An unmatched `"` or `'` removes everything from it to the end. *(Decided while planning: otherwise an unterminated quote hides nothing, and the text after it can match.)*
 3. Split on `&&`, `||`, `;`, `|`, and newline. *(Decided while planning: newline separates commands in bash, and multi-line Bash calls are common.)*
 4. Trim each segment, drop empty ones, then cut each to 512 characters.
+5. After quote removal and before splitting, a `<<` (a heredoc) drops everything from the next newline to the end. *(Ruled at final review: a heredoc body is text, and newline splitting made each body line a segment.)*
+6. After quote removal, a `#` at the start of a word (start of string or after whitespace) drops everything to the end of its line. *(Same ruling: a comment is text.)* ANSI-C `$'…'` quoting is not handled and stays a known limit.
+
+The hook cuts the raw command to 16,384 characters before matching, and `cue_pick` builds no subjects unless a trigger of `$kind` exists. *(Ruled at final review: the splitter's global regexes are quadratic, and a 128 KB heredoc took 5.3 s. A cut can only cause misses, by rule 2.)*
 
 - [ ] **Step 1: Write `trigger-match.json` with at least these cases.** Fill in every `regex` from `globToRegexSource`/`commandToRegexSource`, not by hand.
 
@@ -127,6 +131,8 @@ A `command` case matches when **any** of its `segments` matches `regex`. `segmen
 | `newline-separates` | command | `pnpm generate:migrations` | `cd x` + `\n` + `pnpm generate:migrations` | `["cd x","pnpm generate:migrations"]` | true |
 | `empty-segments-dropped` | command | `b` | `a ;; b` | `["a","b"]` | true |
 | `mid-segment-no-match` | command | `pnpm generate:migrations` | `echo pnpm generate:migrations` | `["echo pnpm generate:migrations"]` | false |
+| `escaped-double-quote` | command | `pnpm test` | `echo "a\" b; pnpm test"` | `["echo"]` | false |
+| `unterminated-single-quote` | command | `pnpm generate:migrations` | `echo 'oops; pnpm generate:migrations` | `["echo"]` | false |
 
 - [ ] **Step 2: Write `vectors.test.ts`.** Read the JSON with `readFileSync` relative to the test file. For every case:
   - `regex is what the compiler produces`: `expect(c.regex).toBe(c.kind === "file" ? globToRegexSource(c.pattern) : commandToRegexSource(c.pattern))`.
@@ -187,7 +193,7 @@ A `command` case matches when **any** of its `segments` matches `regex`. `segmen
 - `cue-match.jq` defines:
   - `cue_segments`: string → array of strings (the four splitting rules in Task 2).
   - `cue_relative($root)`: string → string or `null`. The absolute, resolved path made relative to `$root`. `null` when it is outside `$root`, equals `$root`, or contains a newline. Cut to 512 characters.
-  - `cue_pick($kind; $input; $shown)`: the main program over `armed.json`. `$kind` is `"file"` or `"command"`, `$input` is the resolved absolute path or the raw command, and `$shown` is an array of lesson ids. It emits at most 2 objects `{ lesson_id, claim, trigger_id, trigger_revision }`, in `armed.json` lesson order. For each lesson it takes the first active trigger of `$kind` that matches. It skips lessons in `$shown`, and drops any lesson or trigger whose id isn't a ULID.
+  - `cue_pick($kind; $input; $shown)`: the main program over `armed.json`. `$kind` is `"file"` or `"command"`, `$input` is the resolved absolute path or the raw command, and `$shown` is an array of lesson ids. It emits at most 2 objects `{ lesson_id, claim, trigger_id, trigger_revision, path }`, in `armed.json` lesson order. `path` is the repo-relative path for a file match and `null` for a command match; Task 5's note reads it. For each lesson it takes the first active trigger of `$kind` that matches. It skips lessons in `$shown`, and drops any lesson or trigger whose id isn't a ULID.
 - Oniguruma notes for the implementer: `$` matches before a newline, so `cue_relative` rejects newlines rather than trusting the anchors. For "to the end of the string", use `[\s\S]*\z`, not `.*$`. `splits/1` takes the separator as a regex: `"&&|\\|\\||;|\\||\n"`, longest alternatives first.
 
 - [ ] **Step 1: Vendor the vector file and write `PROVENANCE.json`.**
@@ -200,7 +206,7 @@ A `command` case matches when **any** of its `segments` matches `regex`. `segmen
   - `cue_pick skips a shown lesson and takes the next`.
   - `cue_pick drops a lesson whose id is not a ULID`.
   - `cue_pick ignores triggers of the other kind`.
-- [ ] **Step 3: Write the drift test `cue-vectors-drift.test.mjs`.** It fetches `https://raw.githubusercontent.com/onlooker-community/onlooker/main/<source_path>` and compares the bytes with the vendored copy. It **skips** only when the host can't be reached and **fails** on an HTTP error, which is the rule ecosystem#664 set for `schema-published.test.mjs` (copy its reachability helper). A second test checks that every case has a unique `name`.
+- [ ] **Step 3: Write the drift test `cue-vectors-drift.test.mjs`.** It fetches `https://raw.githubusercontent.com/onlooker-community/onlooker/main/<source_path>` and compares the bytes with the vendored copy. It **skips** only when the host can't be reached and **fails** on an HTTP error, which is the rule ecosystem#664 set for `schema-published.test.mjs` (copy its reachability helper). When `CUE_VECTORS_DRIFT_SOURCE` is set to a local file path, the test compares against that file instead of fetching, so the pass path can be proven before PR B is on `main`. CI never sets it. A second test checks that every case has a unique `name`.
 - [ ] **Step 4: Run both test files.** Expected: the bats tests fail (no `cue-match.jq` yet). The drift test passes only once PR B is on onlooker `main`.
 - [ ] **Step 5: Write `cue-match.jq`.**
 - [ ] **Step 6: Run both again.** Expected: PASS. Then ablate: change one vendored `segments` value, confirm the split test fails, and restore it.
@@ -247,7 +253,7 @@ A `command` case matches when **any** of its `segments` matches `regex`. `segmen
   - `the note never carries a gate decision`: the output has no `permissionDecision`, `decision` or `continue` keys.
   - `three matching lessons: two shown now, the third on the next match`.
 - [ ] **Step 2: Run them.** Expected: all fail.
-- [ ] **Step 3: Bump `@onlooker-community/schema`** to Task 1's release with `npm install @onlooker-community/schema@^<version>`. That updates both `package.json` and the lockfile. Do it only after the release is on npm.
+- [ ] **Step 3: Bump `@onlooker-community/schema`** to Task 1's release with `npm install @onlooker-community/schema@^<version>`. That updates both `package.json` and the lockfile. Do it only after the release is on npm. Until then, verify locally with `npm run build` in the schema worktree and `npm install --no-save <schema worktree>` here, which changes neither file; the bump lands as its own commit after the release.
 - [ ] **Step 4: Write `cue-events.sh` and `cue-post-tool-use.sh`, and add the PostToolUse entries to `hooks.json`.**
 - [ ] **Step 5: Run the bats file, then `npm run test:ci`.** Expected: all pass, including `test:bus` with the new `expected` entry.
 - [ ] **Step 6: Ablate the once-per-session guard.** Remove the `mkdir` claim, confirm `a second matching edit in the session shows nothing` fails, and restore it.
