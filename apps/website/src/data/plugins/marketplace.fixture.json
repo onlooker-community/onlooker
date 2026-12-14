@@ -1,9 +1,9 @@
 {
-	"commit": "a0d03476a271dfa0117a0e23faaef8ba5d31494c",
+	"commit": "14a9e7401f0a13ca4bedde3cd0c3dc0b70deb964",
 	"plugins": [
 		{
 			"name": "ecosystem",
-			"version": "0.91.0",
+			"version": "0.91.1",
 			"description": "Observability substrate for Claude Code. Provides the shared $ONLOOKER_DIR storage root (default $HOME/.onlooker), canonical schema-validated event emission, session and tool tracking hooks, and prompt rules. Other Onlooker plugins emit their events through it: without it they still run and keep their own files, but write nothing to the shared event log.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/README.md"
 		},
@@ -63,7 +63,7 @@
 		},
 		{
 			"name": "customs",
-			"version": "0.3.5",
+			"version": "0.3.6",
 			"description": "Outbound secret gate. Before a Bash command or WebFetch URL leaves the machine, checks it for secret-shaped literals and asks when one is headed to a host that is not where that kind of secret goes. A GitHub token to api.github.com passes; the same token to anywhere else asks. The counterpart to warden, which guards what comes in. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/customs/README.md"
 		},
@@ -81,7 +81,7 @@
 		},
 		{
 			"name": "historian",
-			"version": "0.13.8",
+			"version": "0.13.9",
 			"description": "Episodic memory layer. At SessionEnd, chunks and sanitizes the session transcript and stores chunks under $ONLOOKER_DIR/historian/<project-key>/sessions/ (default $HOME/.onlooker). On UserPromptSubmit, embeds the prompt and performs similarity retrieval over stored chunks to surface relevant past context. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/historian/README.md"
 		},
@@ -99,7 +99,7 @@
 		},
 		{
 			"name": "lineage",
-			"version": "0.10.7",
+			"version": "0.10.8",
 			"description": "Per-change provenance — answers \"why does this line exist?\". Records session/turn metadata plus a secret-redacted, size-capped snippet for every Edit/Write/MultiEdit, and for each file a Bash command changes, at PostToolUse into a per-project change ledger, then traces a file or line back to the change that introduced it by joining records to the transcripts historian preserves. Emits lineage.* events for audit. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/lineage/README.md"
 		},
