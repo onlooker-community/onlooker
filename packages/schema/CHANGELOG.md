@@ -4,6 +4,13 @@ All notable changes to `@onlooker-community/schema` will be documented in this f
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.15.0](https://github.com/onlooker-community/schema/compare/v3.14.0...v3.15.0) (2026-12-14)
+
+
+### Features
+
+* **cue:** register the lesson-showing event :mag: ([#125](https://github.com/onlooker-community/schema/issues/125)) ([567c396](https://github.com/onlooker-community/schema/commit/567c396e3e5823009fabeea75861a71ac0e0fb71))
+
 ## [3.14.0](https://github.com/onlooker-community/schema/compare/v3.13.0...v3.14.0) (2026-12-10)
 
 
