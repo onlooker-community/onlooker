@@ -1,0 +1,226 @@
+{
+	"version": 1,
+	"about": "Pins how a Bash command is split into segments and how a trigger's compiled regex matches a file path or a segment; onlooker's tests run it in JavaScript and the cue plugin's tests run the same file in jq.",
+	"cases": [
+		{
+			"name": "glob-doublestar-deep",
+			"kind": "file",
+			"pattern": "**/schema.ts",
+			"regex": "^(?:.*/)?schema\\.ts$",
+			"path": "packages/db/src/schema.ts",
+			"matches": true
+		},
+		{
+			"name": "glob-doublestar-root",
+			"kind": "file",
+			"pattern": "**/schema.ts",
+			"regex": "^(?:.*/)?schema\\.ts$",
+			"path": "schema.ts",
+			"matches": true
+		},
+		{
+			"name": "glob-suffix-differs",
+			"kind": "file",
+			"pattern": "**/schema.ts",
+			"regex": "^(?:.*/)?schema\\.ts$",
+			"path": "src/schema.tsx",
+			"matches": false
+		},
+		{
+			"name": "glob-star-stays-in-segment",
+			"kind": "file",
+			"pattern": "src/*.ts",
+			"regex": "^src/[^/]*\\.ts$",
+			"path": "src/a/b.ts",
+			"matches": false
+		},
+		{
+			"name": "glob-dot-is-literal",
+			"kind": "file",
+			"pattern": "src.worker.ts",
+			"regex": "^src\\.worker\\.ts$",
+			"path": "srcXworker.ts",
+			"matches": false
+		},
+		{
+			"name": "command-after-and",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "cd packages/db && pnpm generate:migrations",
+			"segments": ["cd packages/db", "pnpm generate:migrations"],
+			"matches": true
+		},
+		{
+			"name": "command-in-double-quotes",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "echo \"pnpm generate:migrations\"",
+			"segments": ["echo"],
+			"matches": false
+		},
+		{
+			"name": "command-in-quoted-message",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "git commit -m \"x; pnpm generate:migrations\"",
+			"segments": ["git commit -m"],
+			"matches": false
+		},
+		{
+			"name": "command-in-single-quotes",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "echo 'a && pnpm generate:migrations'",
+			"segments": ["echo"],
+			"matches": false
+		},
+		{
+			"name": "unterminated-double-quote",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "echo \"oops; pnpm generate:migrations",
+			"segments": ["echo"],
+			"matches": false
+		},
+		{
+			"name": "unterminated-single-quote",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "echo 'oops; pnpm generate:migrations",
+			"segments": ["echo"],
+			"matches": false
+		},
+		{
+			"name": "escaped-double-quote",
+			"kind": "command",
+			"pattern": "pnpm test",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+test(?:\\s|$)",
+			"command": "echo \"a\\\" b; pnpm test\"",
+			"segments": ["echo"],
+			"matches": false
+		},
+		{
+			"name": "assignment-prefix",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "FOO=1 pnpm generate:migrations",
+			"segments": ["FOO=1 pnpm generate:migrations"],
+			"matches": true
+		},
+		{
+			"name": "star-word-needs-a-word",
+			"kind": "command",
+			"pattern": "git push *",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*git\\s+push\\s+\\S*(?:\\s|$)",
+			"command": "git push",
+			"segments": ["git push"],
+			"matches": false
+		},
+		{
+			"name": "star-word-takes-a-word",
+			"kind": "command",
+			"pattern": "git push *",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*git\\s+push\\s+\\S*(?:\\s|$)",
+			"command": "git push origin main",
+			"segments": ["git push origin main"],
+			"matches": true
+		},
+		{
+			"name": "separators-or-semicolon-pipe",
+			"kind": "command",
+			"pattern": "pnpm test",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+test(?:\\s|$)",
+			"command": "a || b; c | pnpm test",
+			"segments": ["a", "b", "c", "pnpm test"],
+			"matches": true
+		},
+		{
+			"name": "newline-separates",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "cd x\npnpm generate:migrations",
+			"segments": ["cd x", "pnpm generate:migrations"],
+			"matches": true
+		},
+		{
+			"name": "empty-segments-dropped",
+			"kind": "command",
+			"pattern": "b",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*b(?:\\s|$)",
+			"command": "a ;; b",
+			"segments": ["a", "b"],
+			"matches": true
+		},
+		{
+			"name": "mid-segment-no-match",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "echo pnpm generate:migrations",
+			"segments": ["echo pnpm generate:migrations"],
+			"matches": false
+		},
+		{
+			"name": "heredoc-body",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "cat > notes.md <<'EOF'\npnpm generate:migrations creates the files\nEOF",
+			"segments": ["cat > notes.md <<"],
+			"matches": false
+		},
+		{
+			"name": "heredoc-hides-later-line",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "cat <<EOF\nhello\nEOF\npnpm generate:migrations",
+			"segments": ["cat <<EOF"],
+			"matches": false
+		},
+		{
+			"name": "comment-hides-rest",
+			"kind": "command",
+			"pattern": "pnpm test",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+test(?:\\s|$)",
+			"command": "echo hi # ; pnpm test",
+			"segments": ["echo hi"],
+			"matches": false
+		},
+		{
+			"name": "comment-ends-at-newline",
+			"kind": "command",
+			"pattern": "pnpm test",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+test(?:\\s|$)",
+			"command": "echo hi # note\npnpm test",
+			"segments": ["echo hi", "pnpm test"],
+			"matches": true
+		},
+		{
+			"name": "hash-inside-word-is-literal",
+			"kind": "command",
+			"pattern": "pnpm test",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+test(?:\\s|$)",
+			"command": "echo a#b; pnpm test",
+			"segments": ["echo a#b", "pnpm test"],
+			"matches": true
+		},
+		{
+			"name": "quote-order",
+			"kind": "command",
+			"pattern": "pnpm test",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+test(?:\\s|$)",
+			"command": "echo 'a \"b' c; pnpm test",
+			"segments": ["echo  c", "pnpm test"],
+			"matches": true
+		}
+	]
+}
