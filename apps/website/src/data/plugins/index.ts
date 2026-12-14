@@ -5,6 +5,7 @@ import { bursar } from "./bursar";
 import { cartographer } from "./cartographer";
 import { compass } from "./compass";
 import { counsel } from "./counsel";
+import { cue } from "./cue";
 import { curator } from "./curator";
 import { customs } from "./customs";
 import { echo } from "./echo";
@@ -29,6 +30,7 @@ export const allProse: PluginProse[] = [
 	cartographer,
 	compass,
 	counsel,
+	cue,
 	curator,
 	customs,
 	echo,
