@@ -200,7 +200,7 @@ triggers are internal to this app.
   and does not match `echo "pnpm generate:migrations"`.
   Quoted strings (`"…"` and `'…'`) are removed before splitting *(my call)*,
   so `git commit -m "x; pnpm generate:migrations"` doesn't match either.
-  The rule ignores escaped quotes, heredocs and `$(…)`. A trigger can miss
+  The rule ignores heredocs and `$(…)`. A trigger can miss
   inside those, but quoted text never causes a false match.
 - **Which repository** *(my call)*: the one the session started in, whose
   root is recorded when the plugin arms. Playbook's verdicts are computed for
@@ -438,7 +438,10 @@ a separate callback as the brief describes. Adding `trigger_id` and
 - **Splitting also treats a newline as a separator, and an unmatched quote
   removes everything from it to the end.** Newline separates commands in bash
   and multi-line Bash calls are common. Without the second rule an
-  unterminated quote hides nothing, and the text after it can match.
+  unterminated quote hides nothing, and the text after it can match. A
+  double-quoted span honors backslash escapes, as bash does: it ends at the
+  first `"` not preceded by a backslash, so `echo "a\" b; pnpm test"` hides
+  `pnpm test`. A single-quoted span takes no escapes and ends at the next `'`.
 - **The trigger-match vector file pins splitting and matching.**
   `packages/lesson-triggers/vectors/trigger-match.json` holds the cases.
   Onlooker's tests run it in JS, and the plugin's bats tests run the same file

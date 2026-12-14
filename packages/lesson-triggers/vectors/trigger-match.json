@@ -88,6 +88,24 @@
 			"matches": false
 		},
 		{
+			"name": "unterminated-single-quote",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "echo 'oops; pnpm generate:migrations",
+			"segments": ["echo"],
+			"matches": false
+		},
+		{
+			"name": "escaped-double-quote",
+			"kind": "command",
+			"pattern": "pnpm test",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+test(?:\\s|$)",
+			"command": "echo \"a\\\" b; pnpm test\"",
+			"segments": ["echo"],
+			"matches": false
+		},
+		{
 			"name": "assignment-prefix",
 			"kind": "command",
 			"pattern": "pnpm generate:migrations",
