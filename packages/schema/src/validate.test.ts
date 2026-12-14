@@ -20,6 +20,7 @@ import {
 	COMPASS_CHECK_ERRORED,
 	COMPASS_CHECK_FAILED,
 	COUNSEL_BRIEF_GENERATED,
+	CUE_LESSON_SHOWN,
 	CURATOR_FINDING_CONTRADICTION,
 	CURATOR_FINDING_DATE_DECAYED,
 	CURATOR_FINDING_PATH_BROKEN,
@@ -3886,8 +3887,8 @@ describe("ALL_EVENT_TYPES", () => {
 		expect(set.size).toBe(ALL_EVENT_TYPES.length);
 	});
 
-	it("has exactly 153 entries", () => {
-		expect(ALL_EVENT_TYPES.length).toBe(153);
+	it("has exactly 154 entries", () => {
+		expect(ALL_EVENT_TYPES.length).toBe(154);
 	});
 });
 
@@ -4182,5 +4183,57 @@ describe("librarian.lesson.kept_local", () => {
 			).toBe(true);
 		}
 		expect(validate(keptLocal(valid)).valid).toBe(true);
+	});
+});
+
+// A lesson was shown to the agent because one of its triggers matched
+// (ONL-353). Ids only: a showing record must not leak a path or a command.
+describe("cue.lesson.shown", () => {
+	beforeEach(() => {
+		_resetSequence();
+	});
+
+	function shown(payload: unknown) {
+		return createEvent({
+			runtime: "claude-code",
+			plugin: "cue",
+			machine_id: MACHINE_ID,
+			session_id: "session-cue-1",
+			event_type: CUE_LESSON_SHOWN,
+			payload: payload as never,
+		});
+	}
+
+	const valid = {
+		lesson_id: "01M6FJ2S6P2M9EAAEB2VD8SWMG",
+		trigger_id: "01M6FJ2S6P2M9EAAEB2VD8SWMH",
+		trigger_revision: 1,
+		tool: "Edit",
+	};
+
+	it("accepts a cue.lesson.shown event", () => {
+		expect(validate(shown(valid)).valid).toBe(true);
+	});
+
+	it("refuses a cue.lesson.shown payload carrying a path", () => {
+		expect(validate(shown({ ...valid, file_path: "src/a.ts" })).valid).toBe(
+			false,
+		);
+	});
+
+	it("refuses a cue.lesson.shown trigger_revision of 0", () => {
+		expect(validate(shown({ ...valid, trigger_revision: 0 })).valid).toBe(
+			false,
+		);
+	});
+
+	it("refuses a cue.lesson.shown tool outside the five", () => {
+		expect(validate(shown({ ...valid, tool: "Read" })).valid).toBe(false);
+	});
+
+	it("refuses a lesson_id that is not a ULID", () => {
+		expect(validate(shown({ ...valid, lesson_id: "lesson-1" })).valid).toBe(
+			false,
+		);
 	});
 });

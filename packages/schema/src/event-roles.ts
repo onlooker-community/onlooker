@@ -120,6 +120,10 @@ export const EVENT_TYPE_ROLES: Readonly<Record<EventType, EventRole>> = {
 	"customs.egress.allowed": "skipped",
 	"customs.check.failed": "failed",
 
+	// A showing means cue did its job: a trigger matched and the lesson went
+	// in front of the agent.
+	"cue.lesson.shown": "output",
+
 	// Not emitted: oracle lives outside the ecosystem repo.
 	"oracle.calibration.requested": "lifecycle",
 	"oracle.calibration.complete": "output",

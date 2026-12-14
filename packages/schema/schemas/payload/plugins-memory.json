@@ -599,6 +599,31 @@
 				}
 			}
 		},
+		"cue.lesson.shown": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["lesson_id", "trigger_id", "trigger_revision", "tool"],
+			"properties": {
+				"lesson_id": {
+					"type": "string",
+					"pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+				},
+				"trigger_id": {
+					"type": "string",
+					"pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+					"description": "The trigger whose match put the lesson in front of the agent."
+				},
+				"trigger_revision": {
+					"type": "integer",
+					"minimum": 1,
+					"description": "The revision of the trigger that matched, so a showing stays attributable after the trigger is edited."
+				},
+				"tool": {
+					"type": "string",
+					"enum": ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"]
+				}
+			}
+		},
 		"librarian.autojury.complete": {
 			"type": "object",
 			"additionalProperties": false,

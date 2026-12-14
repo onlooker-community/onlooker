@@ -123,6 +123,7 @@
 				"customs.egress.flagged",
 				"customs.egress.allowed",
 				"customs.check.failed",
+				"cue.lesson.shown",
 				"compass.check.passed",
 				"compass.check.failed",
 				"compass.check.skipped",

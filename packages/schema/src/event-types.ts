@@ -49,6 +49,8 @@ export const CUSTOMS_EGRESS_FLAGGED = "customs.egress.flagged" as const;
 export const CUSTOMS_EGRESS_ALLOWED = "customs.egress.allowed" as const;
 export const CUSTOMS_CHECK_FAILED = "customs.check.failed" as const;
 
+export const CUE_LESSON_SHOWN = "cue.lesson.shown" as const;
+
 export const ORACLE_CALIBRATION_REQUESTED =
 	"oracle.calibration.requested" as const;
 export const ORACLE_CALIBRATION_COMPLETE =
@@ -254,6 +256,7 @@ export const ALL_EVENT_TYPES = [
 	CUSTOMS_EGRESS_FLAGGED,
 	CUSTOMS_EGRESS_ALLOWED,
 	CUSTOMS_CHECK_FAILED,
+	CUE_LESSON_SHOWN,
 	ORACLE_CALIBRATION_REQUESTED,
 	ORACLE_CALIBRATION_COMPLETE,
 	ARCHIVIST_EXTRACT_COMPLETE,

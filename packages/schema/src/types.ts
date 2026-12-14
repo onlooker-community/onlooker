@@ -1348,6 +1348,23 @@ export interface LibrarianLessonKeptLocalPayload {
 	memory_type: "user" | "feedback" | "project" | "reference";
 }
 
+export type CueTool = "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "Bash";
+
+/**
+ * A lesson was shown to the agent because one of its triggers matched
+ * (ONL-353). Ids only: a showing record must never carry the path or the
+ * command that matched.
+ */
+export interface CueLessonShownPayload {
+	/** ULID of the lesson shown. */
+	lesson_id: string;
+	/** ULID of the trigger whose match put the lesson in front of the agent. */
+	trigger_id: string;
+	/** The trigger's revision at the time, so the showing survives an edit. */
+	trigger_revision: number;
+	tool: CueTool;
+}
+
 /**
  * One unattended stage's totals. Emitted only when lesson_auto is enabled, so
  * its absence on a scan means the stage did not run.
@@ -1824,6 +1841,7 @@ export interface PayloadMap {
 	"customs.egress.flagged": CustomsEgressFlaggedPayload;
 	"customs.egress.allowed": CustomsEgressAllowedPayload;
 	"customs.check.failed": CustomsCheckFailedPayload;
+	"cue.lesson.shown": CueLessonShownPayload;
 	"oracle.calibration.requested": OracleCalibrationRequestedPayload;
 	"oracle.calibration.complete": OracleCalibrationCompletePayload;
 	"archivist.extract.complete": ArchivistExtractCompletePayload;
