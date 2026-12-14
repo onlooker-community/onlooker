@@ -167,6 +167,60 @@
 			"command": "echo pnpm generate:migrations",
 			"segments": ["echo pnpm generate:migrations"],
 			"matches": false
+		},
+		{
+			"name": "heredoc-body",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "cat > notes.md <<'EOF'\npnpm generate:migrations creates the files\nEOF",
+			"segments": ["cat > notes.md <<"],
+			"matches": false
+		},
+		{
+			"name": "heredoc-hides-later-line",
+			"kind": "command",
+			"pattern": "pnpm generate:migrations",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+generate:migrations(?:\\s|$)",
+			"command": "cat <<EOF\nhello\nEOF\npnpm generate:migrations",
+			"segments": ["cat <<EOF"],
+			"matches": false
+		},
+		{
+			"name": "comment-hides-rest",
+			"kind": "command",
+			"pattern": "pnpm test",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+test(?:\\s|$)",
+			"command": "echo hi # ; pnpm test",
+			"segments": ["echo hi"],
+			"matches": false
+		},
+		{
+			"name": "comment-ends-at-newline",
+			"kind": "command",
+			"pattern": "pnpm test",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+test(?:\\s|$)",
+			"command": "echo hi # note\npnpm test",
+			"segments": ["echo hi", "pnpm test"],
+			"matches": true
+		},
+		{
+			"name": "hash-inside-word-is-literal",
+			"kind": "command",
+			"pattern": "pnpm test",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+test(?:\\s|$)",
+			"command": "echo a#b; pnpm test",
+			"segments": ["echo a#b", "pnpm test"],
+			"matches": true
+		},
+		{
+			"name": "quote-order",
+			"kind": "command",
+			"pattern": "pnpm test",
+			"regex": "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*pnpm\\s+test(?:\\s|$)",
+			"command": "echo 'a \"b' c; pnpm test",
+			"segments": ["echo  c", "pnpm test"],
+			"matches": true
 		}
 	]
 }

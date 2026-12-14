@@ -200,8 +200,12 @@ triggers are internal to this app.
   and does not match `echo "pnpm generate:migrations"`.
   Quoted strings (`"…"` and `'…'`) are removed before splitting *(my call)*,
   so `git commit -m "x; pnpm generate:migrations"` doesn't match either.
-  The rule ignores heredocs and `$(…)`. A trigger can miss
-  inside those, but quoted text never causes a false match.
+  A heredoc body and a comment are dropped too: everything after a `<<` up to
+  the end of the command, and a `#` that starts a word through the end of its
+  line. So the body of `cat <<'EOF'` never matches, and neither does `echo hi
+  # ; pnpm test`. The rule ignores `$(…)` and doesn't handle ANSI-C `$'…'`
+  quoting. A trigger can miss inside those, and after a heredoc in the same
+  call, but quoted text never causes a false match.
 - **Which repository** *(my call)*: the one the session started in, whose
   root is recorded when the plugin arms. Playbook's verdicts are computed for
   that directory too. A file in another repository edited during the same
@@ -442,6 +446,19 @@ a separate callback as the brief describes. Adding `trigger_id` and
   double-quoted span honors backslash escapes, as bash does: it ends at the
   first `"` not preceded by a backslash, so `echo "a\" b; pnpm test"` hides
   `pnpm test`. A single-quoted span takes no escapes and ends at the next `'`.
+- **A heredoc body and a comment are not commands.** After quote removal and
+  before splitting, a `<<` drops everything from the next newline to the end of
+  the string, and a `#` at the start of a word (the start of the string, or
+  after whitespace) drops everything up to, not including, the end of its
+  line. Without them, `cat > notes.md <<'EOF'` followed by a line that reads
+  `pnpm generate:migrations creates the files` matched, and so did `echo hi #
+  ; pnpm test`. The cost is a documented miss: a command after a heredoc in
+  the same Bash call is never seen. ANSI-C `$'…'` quoting is not handled.
+- **The hook matches the first 16 KB of a command.** jq's global regex is
+  quadratic, so splitting a 128 KB heredoc took 5 seconds on every Bash call
+  of an armed session. The hook cuts the command to 16,384 characters in bash
+  before the second `jq`, and the match builds no segments at all unless some
+  lesson has a command trigger.
 - **The trigger-match vector file pins splitting and matching.**
   `packages/lesson-triggers/vectors/trigger-match.json` holds the cases.
   Onlooker's tests run it in JS, and the plugin's bats tests run the same file
