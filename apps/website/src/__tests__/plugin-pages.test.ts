@@ -6,9 +6,11 @@ const fixture = marketplaceFixture.plugins;
 
 // The fixture stands in for the marketplace because tests run offline. The
 // production build makes the same join against live data, strictly, and
-// joinPlugins throws there, so a plugin cannot ship without a page. Elsewhere
-// it only warns, so an ecosystem release cannot fail onlooker's CI; these
-// fixture checks are what catch a missing prose file in a PR.
+// joinPlugins throws there for any plugin the fixture lists, so a plugin
+// cannot ship without a page. A plugin the fixture does not list yet is new
+// since the last sync: it is left off with a warning, so an ecosystem release
+// cannot fail a website deploy (ONL-354). These fixture checks are what catch
+// a missing prose file, in the sync PR that adds the plugin to the fixture.
 describe("plugin pages and the marketplace", () => {
 	it("give every marketplace plugin a prose file", () => {
 		const prose = new Set(allProse.map((p) => p.slug));
@@ -30,10 +32,40 @@ describe("plugin pages and the marketplace", () => {
 			"https://github.com/onlooker-community/ecosystem/blob/main/plugins/newcomer/README.md",
 	};
 
-	it("refuse to build a marketplace plugin with no prose when strict", () => {
+	it("refuse to build a plugin the fixture lists with no prose when strict", () => {
+		const known = new Set([...fixture.map((p) => p.name), newcomer.name]);
 		expect(() =>
-			joinPlugins([...fixture, newcomer], { required: true, warn: vi.fn() }),
+			joinPlugins([...fixture, newcomer], {
+				required: true,
+				known,
+				warn: vi.fn(),
+			}),
 		).toThrow(/newcomer/);
+	});
+
+	// cue reached ecosystem's main before the sync brought it into the fixture,
+	// and every website deploy failed until its page landed (ONL-354).
+	it("warn about and leave out a plugin newer than the fixture, even when strict", () => {
+		const warn = vi.fn();
+		const pages = joinPlugins([...fixture, newcomer], {
+			required: true,
+			warn,
+		});
+		expect(warn).toHaveBeenCalledOnce();
+		expect(warn.mock.calls[0][0]).toMatch(/newcomer/);
+		expect(pages.map((p) => p.slug)).toEqual(fixture.map((p) => p.name));
+	});
+
+	it("treat the committed fixture as the plugins that must have a page", () => {
+		const [first] = fixture;
+		const known = new Set([first.name]);
+		const orphan = { ...first, name: "orphan" };
+		expect(() =>
+			joinPlugins([orphan], { required: true, known: new Set(["orphan"]) }),
+		).toThrow(/orphan/);
+		expect(
+			joinPlugins([orphan], { required: true, known, warn: vi.fn() }),
+		).toEqual([]);
 	});
 
 	it("warn about and leave out a plugin with no prose when not strict", () => {
