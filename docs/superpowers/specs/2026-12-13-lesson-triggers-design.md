@@ -423,3 +423,23 @@ a separate callback as the brief describes. Adding `trigger_id` and
 - **`repo_root` in `playbook --armed` is the worktree's own path** in a linked
   worktree, not the main checkout's. The session's files live there. This
   differs from `project-key.ts`, which names the shared repository.
+- **A miss runs no Node and no network.** A show emits through ecosystem's
+  `onlooker-event.mjs`, which is ecosystem's emitter rule, at most once per
+  lesson per session. The spec's "runs no Node" now applies to the miss path.
+- **The hook makes two `jq` calls, not one.** The first reads the hook
+  payload, then `realpath` runs in bash, then the second does the match.
+- **Arming runs detached at SessionStart**, like counsel and cartographer, so
+  SessionStart doesn't wait on the Node CLI.
+- **`shown` is a directory of per-lesson markers.** Claiming one with `mkdir`
+  is atomic, so parallel tool calls can't show a lesson twice. The spec said
+  "append its id to `shown`".
+- **The note names the edited file, or "a command you just ran"**, rather than
+  the trigger's pattern, because `--armed` carries no pattern.
+- **Splitting also treats a newline as a separator, and an unmatched quote
+  removes everything from it to the end.** Newline separates commands in bash
+  and multi-line Bash calls are common. Without the second rule an
+  unterminated quote hides nothing, and the text after it can match.
+- **The trigger-match vector file pins splitting and matching.**
+  `packages/lesson-triggers/vectors/trigger-match.json` holds the cases.
+  Onlooker's tests run it in JS, and the plugin's bats tests run the same file
+  in `jq`.
