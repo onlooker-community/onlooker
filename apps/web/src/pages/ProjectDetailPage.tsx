@@ -8,16 +8,30 @@ import {
 } from "../api/labelsApi";
 import { type Lesson, listLessons } from "../api/lessonsApi";
 import { listMachines, type Machine } from "../api/machinesApi";
-import { listProjects, type Project } from "../api/projectsApi";
+import {
+	getTimeline,
+	listProjects,
+	type Project,
+	type Timeline,
+	type TimelinePeriod,
+} from "../api/projectsApi";
 import { listSessions, type SessionSummary } from "../api/sessionsApi";
 import {
 	type NamedProject,
 	NameEditor,
 	RepositoryName,
 } from "../components/ProjectName";
+import {
+	MergedCaveat,
+	TimelineFilters,
+	TimelineLead,
+	TimelineSection,
+	TimelineStats,
+} from "../components/ProjectTimeline";
 import { PALETTE } from "../components/palette";
 import StatBand from "../components/StatBand";
 import {
+	Caption,
 	EmptyState,
 	Lead,
 	LeadValue,
@@ -26,7 +40,8 @@ import {
 	StatusBadge,
 } from "../components/ui";
 import { When } from "../components/When";
-import { useRead } from "../hooks/useRead";
+import { type Read, useRead } from "../hooks/useRead";
+import { readerTimeZone } from "../lib/pluginTrend";
 import { sessionFilterValue } from "../lib/projectPath";
 import { durationMsOf, formatDurationMs, plural } from "../lib/sessionRollup";
 import { projectCost } from "../lib/spend";
@@ -35,6 +50,10 @@ import { projectCost } from "../lib/spend";
 // sessions, and the lessons that apply to it. Reached from the Projects list.
 // A root key is only meaningful on the machine that reported it, so the
 // route carries `?machine=` for those (see lib/projectPath.ts).
+//
+// With git context on (ONL-360), the page opens with the project's branches
+// over a period instead: which reached main, and the sessions behind each.
+// Without it, the page is as it was, with one line saying what would add them.
 
 /** How many of each to show. The full lists live on Sessions and Lessons. */
 const RECENT = 8;
@@ -82,6 +101,28 @@ export default function ProjectDetailPage() {
 		"Could not load this project's lessons.",
 		[key],
 	);
+	// ONL-360. A root key belongs to one machine, so its machine is fixed;
+	// a remote key's machine is the reader's choice.
+	const tz = readerTimeZone();
+	const [days, setDays] = useState<TimelinePeriod>(30);
+	const [machineFilter, setMachineFilter] = useState<string | null>(null);
+	const timelineMachine = machineId ?? machineFilter;
+	const timeline = useRead(
+		() => getTimeline(key, { days, tz, machine: timelineMachine }),
+		"Could not load this project's timeline.",
+		[key, days, timelineMachine],
+	);
+	// Once any period showed git data the timeline stays, so a period with
+	// none says so instead of the page changing shape under the select.
+	const [hasGit, setHasGit] = useState(false);
+	useEffect(() => {
+		if (
+			timeline.kind === "ready" &&
+			timeline.value.totals.sessions_with_git > 0
+		) {
+			setHasGit(true);
+		}
+	}, [timeline]);
 	// Quiet failures, as on the list: nothing here is wrong without them.
 	const [machines, setMachines] = useState<Machine[] | null>(null);
 	const [labels, setLabels] = useState<LabelMap>(new Map());
@@ -210,37 +251,75 @@ export default function ProjectDetailPage() {
 				</p>
 			) : null}
 
-			<Lead testId="project-headline">
-				Seen on {seenOn(project, machines)}:{" "}
-				<LeadValue>{plural(project.sessions, "session")}</LeadValue> and{" "}
-				<LeadValue>{plural(project.events, "event")}</LeadValue>
-				{project.last_seen_at ? (
-					<>
-						, last on <When iso={project.last_seen_at} />
-					</>
-				) : null}
-				.
-			</Lead>
+			{hasGit ? (
+				<>
+					{timeline.kind === "ready" ? (
+						<TimelineLead
+							name={name ?? "This project"}
+							timeline={timeline.value}
+						/>
+					) : null}
+					<MergedCaveat />
+					<TimelineFilters
+						days={days}
+						onDays={setDays}
+						machine={timelineMachine}
+						onMachine={machineId === null ? setMachineFilter : undefined}
+						machines={machines}
+					/>
+					{timeline.kind === "pending" ? (
+						<Loading label="Loading the timeline…" />
+					) : timeline.kind === "failed" ? (
+						<p role="alert" style={{ margin: 0, color: PALETTE.danger }}>
+							{timeline.message}
+						</p>
+					) : (
+						<>
+							<TimelineStats timeline={timeline.value} />
+							<TimelineSection
+								timeline={timeline.value}
+								tz={tz}
+								now={new Date()}
+							/>
+						</>
+					)}
+				</>
+			) : (
+				<>
+					<Lead testId="project-headline">
+						Seen on {seenOn(project, machines)}:{" "}
+						<LeadValue>{plural(project.sessions, "session")}</LeadValue> and{" "}
+						<LeadValue>{plural(project.events, "event")}</LeadValue>
+						{project.last_seen_at ? (
+							<>
+								, last on <When iso={project.last_seen_at} />
+							</>
+						) : null}
+						.
+					</Lead>
 
-			<StatBand
-				label="This project in numbers"
-				stats={[
-					{ value: project.sessions.toLocaleString(), label: "sessions" },
-					{ value: project.events.toLocaleString(), label: "events" },
-					{ value: lessonCount, label: "lessons" },
-					// Only once a session in it has usage on record (ONL-343).
-					...(project.cost === null
-						? []
-						: [
-								{
-									value: projectCost(project).text,
-									label: project.cost_has_unpriced
-										? "estimated cost, priced tokens only"
-										: "estimated cost",
-								},
-							]),
-				]}
-			/>
+					<StatBand
+						label="This project in numbers"
+						stats={[
+							{ value: project.sessions.toLocaleString(), label: "sessions" },
+							{ value: project.events.toLocaleString(), label: "events" },
+							{ value: lessonCount, label: "lessons" },
+							// Only once a session in it has usage on record (ONL-343).
+							...(project.cost === null
+								? []
+								: [
+										{
+											value: projectCost(project).text,
+											label: project.cost_has_unpriced
+												? "estimated cost, priced tokens only"
+												: "estimated cost",
+										},
+									]),
+						]}
+					/>
+					<GitContextNote timeline={timeline} />
+				</>
+			)}
 
 			<div style={{ marginTop: "var(--space-7)" }}>
 				<Panel title="Recent sessions" icon="Monitor" open>
@@ -347,6 +426,33 @@ export default function ProjectDetailPage() {
 					)}
 				</Panel>
 			</div>
+		</div>
+	);
+}
+
+/**
+ * Under today's numbers, while no period has shown git data: what would add
+ * branches, as information rather than a prompt to act, or why the timeline
+ * couldn't be read. Nothing while it's still loading.
+ */
+function GitContextNote({ timeline }: { timeline: Read<Timeline> }) {
+	if (timeline.kind === "failed") {
+		return (
+			<p
+				role="alert"
+				style={{ margin: "var(--space-4) 0 0", color: PALETTE.danger }}
+			>
+				{timeline.message}
+			</p>
+		);
+	}
+	if (timeline.kind !== "ready") return null;
+	return (
+		<div data-testid="git-context-off" style={{ marginTop: "var(--space-4)" }}>
+			<Caption>
+				Branches need git context. Turn it on with{" "}
+				<code>onlooker git-context on</code>.
+			</Caption>
 		</div>
 	);
 }
