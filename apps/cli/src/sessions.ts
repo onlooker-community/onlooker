@@ -1,3 +1,4 @@
+import type { SessionTools } from "./tool-usage";
 import type { SessionUsage } from "./usage";
 
 /**
@@ -144,6 +145,16 @@ export interface SessionSummary {
 	 * null clears them, and a map replaces them.
 	 */
 	usage?: SessionUsage | null;
+	/**
+	 * Tool names, failures and marks (ONL-355), present only when
+	 * `onlooker tool-usage on` is set.
+	 *
+	 * Never produced by this fold: `sync` reads them from Claude Code's
+	 * transcripts for the summaries this returns, and adds them after. On the
+	 * wire, absent leaves the stored tools as they are, null clears them, and
+	 * an object replaces them.
+	 */
+	tools?: SessionTools | null;
 }
 
 /**

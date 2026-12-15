@@ -18,6 +18,7 @@ import {
 } from "../ui";
 import { describeLabels } from "./project-labels";
 import { describeTitles } from "./session-titles";
+import { describeToolUsage } from "./tool-usage";
 import { describeUsage } from "./usage";
 
 export interface StatusDeps {
@@ -52,6 +53,7 @@ export async function status({
 		field("Labels:", describeLabels(config, theme)),
 		field("Titles:", describeTitles(config, theme)),
 		field("Usage:", describeUsage(config, theme)),
+		field("Tools:", describeToolUsage(config, theme)),
 	];
 
 	if (!config.machineToken) {

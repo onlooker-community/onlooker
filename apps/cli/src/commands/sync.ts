@@ -6,7 +6,7 @@ import {
 	createClient,
 	type RetryOptions,
 } from "../api";
-import { readConfig } from "../config";
+import { machineSecret, readConfig } from "../config";
 import { CliError } from "../errors";
 import { readEventEnvelopes } from "../eventlog";
 import { collectInventory } from "../inventory";
@@ -18,10 +18,15 @@ import { lessonDigest, writePushed } from "../pushed";
 import { reportProjectLabels } from "../report-labels";
 import { summarizeSessions } from "../sessions";
 import { deriveTitle } from "../title";
-import { claudeConfigDir, usageForSessions } from "../transcripts";
+import {
+	claudeConfigDir,
+	toolsForSessions,
+	usageForSessions,
+} from "../transcripts";
 import { pullTriggers } from "../triggers";
 import { muted, ok, PLAIN, type Theme, warn } from "../ui";
 import { clearWith } from "./session-titles";
+import { clearToolUsageWith } from "./tool-usage";
 import { clearUsageWith } from "./usage";
 
 export interface SyncDeps {
@@ -111,6 +116,7 @@ async function reportSessions(
 	since: string,
 	withTitles: boolean,
 	withUsage = false,
+	withTools = false,
 ): Promise<{ note: string | null; reported: Set<string> }> {
 	const reported = new Set<string>();
 	// OR, not last-wins: a session resumed several times has several starts,
@@ -174,6 +180,27 @@ async function reportSessions(
 		}
 	}
 
+	// ONL-355. Its own gate and its own failure, after the fold like usage.
+	// The note carries the error's message only: never a tool input, a
+	// transcript line or the secret.
+	let toolsNote: string | null = null;
+	if (withTools) {
+		try {
+			const tools = await toolsForSessions(
+				env,
+				summaries.map((summary) => summary.session_id),
+				machineSecret(env),
+			);
+			summaries = summaries.map((summary) =>
+				tools.has(summary.session_id)
+					? { ...summary, tools: tools.get(summary.session_id) ?? null }
+					: summary,
+			);
+		} catch (error) {
+			toolsNote = `Tool usage not read: ${(error as Error).message}`;
+		}
+	}
+
 	// Several requests rather than one (ONL-188): a busy week is larger than
 	// the API takes in a single body, and one refused body reported nothing.
 	// Stops at the first refusal, because whatever refused one chunk - a
@@ -203,7 +230,10 @@ async function reportSessions(
 			}
 		}
 	}
-	return { note: usageNote, reported };
+	return {
+		note: [usageNote, toolsNote].filter((n) => n !== null).join("\n") || null,
+		reported,
+	};
 }
 
 /**
@@ -304,6 +334,13 @@ export async function sync({
 	const usageNote =
 		config.usagePending === "clear" ? await clearUsageWith(client, env) : null;
 	const withUsage = config.usage === true && usageNote?.cleared !== false;
+	// And for tool usage (ONL-355), on its own pending flag.
+	const toolsClearNote =
+		config.toolUsagePending === "clear"
+			? await clearToolUsageWith(client, env)
+			: null;
+	const withTools =
+		config.toolUsage === true && toolsClearNote?.cleared !== false;
 	const { note: sessionsNote, reported } = await reportSessions(
 		client,
 		env,
@@ -311,6 +348,7 @@ export async function sync({
 		since,
 		withTitles,
 		withUsage,
+		withTools,
 	);
 	// Uploads only after the sessions landed, and only for the keys they
 	// carried: the server names a key only if this machine has reported it,
@@ -355,6 +393,7 @@ export async function sync({
 			// Only a failure is worth a line: a finished clear says nothing new.
 			titlesNote?.cleared === false ? notice(titlesNote.note) : null,
 			usageNote?.cleared === false ? notice(usageNote.note) : null,
+			toolsClearNote?.cleared === false ? notice(toolsClearNote.note) : null,
 		]
 			.filter((line): line is string => line !== null)
 			.join("\n");
