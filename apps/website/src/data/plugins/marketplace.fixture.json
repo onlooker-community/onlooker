@@ -1,9 +1,9 @@
 {
-	"commit": "e9a03b56459a58761914ee11fd34e4c6e44e9257",
+	"commit": "a26e97a936d0969ba8c4b6bf178a13a6876edc3f",
 	"plugins": [
 		{
 			"name": "ecosystem",
-			"version": "0.91.2",
+			"version": "0.91.3",
 			"description": "Observability substrate for Claude Code. Provides the shared $ONLOOKER_DIR storage root (default $HOME/.onlooker), canonical schema-validated event emission, session and tool tracking hooks, and prompt rules. Other Onlooker plugins emit their events through it: without it they still run and keep their own files, but write nothing to the shared event log.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/README.md"
 		},
@@ -39,7 +39,7 @@
 		},
 		{
 			"name": "compass",
-			"version": "0.10.12",
+			"version": "0.10.13",
 			"description": "Pre-write intent clarity gate. Intercepts write-class tool calls and requires a confidence threshold before allowing them to proceed. Evaluates the pending write against the prior assistant turn as context to avoid false positives on question-answer turns. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/compass/README.md"
 		},
