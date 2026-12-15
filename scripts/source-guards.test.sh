@@ -742,6 +742,41 @@ else
 fi
 
 echo
+echo "source-guards: the CLI and API agree on what a session's git context looks like"
+
+# ONL-360. The CLI sends a branch only when it matches BRANCH_PATTERN, and the
+# API refuses a summary whose branch doesn't, which refuses its whole chunk.
+# The same goes for the count cap and the statuses sent per request.
+cli_git="${ROOT}/apps/cli/src/git-context.ts"
+api_git="${ROOT}/apps/api/src/db/session-git.ts"
+cli_sync="${ROOT}/apps/cli/src/commands/sync.ts"
+cli="$(regex_literal BRANCH_PATTERN "${cli_git}")"
+api="$(regex_literal BRANCH_PATTERN "${api_git}")"
+if [[ -z "${cli}" || -z "${api}" ]]; then
+	fail "both BRANCH_PATTERNs are still one-line regex literals" \
+		"CLI '${cli:-none}', API '${api:-none}'"
+elif [[ "${cli}" == "${api}" ]]; then
+	pass "the CLI and API hold BRANCH_PATTERN to the same literal"
+else
+	fail "the CLI and API hold BRANCH_PATTERN to the same literal" \
+		"CLI ${cli}, API ${api}"
+fi
+for pair in "MAX_GIT_COUNT ${cli_git}" "MAX_BRANCH_STATUSES ${cli_sync}"; do
+	name="${pair%% *}"
+	cli="$(tool_int "${name}" "${pair#* }")"
+	api="$(tool_int "${name}" "${api_git}")"
+	if [[ -z "${cli}" || -z "${api}" ]]; then
+		fail "both ${name}s are still plain integer constants" \
+			"CLI '${cli:-none}', API '${api:-none}'"
+	elif (( cli == api )); then
+		pass "the CLI and API hold ${name} at the same $(( cli ))"
+	else
+		fail "the CLI and API hold ${name} at the same number" \
+			"CLI $(( cli )), API $(( api ))"
+	fi
+done
+
+echo
 echo "source-guards: every TypeScript workspace is typechecked"
 
 # ONL-100. CI's `pnpm typecheck` is `turbo run typecheck`, which runs only in

@@ -4,8 +4,16 @@ import {
 	PLUGIN_NAME_PATTERN,
 	PLUGIN_VERSION_PATTERN,
 } from "@onlooker/plugin-health";
+import { client } from "../db/client.js";
 import { BROWSE_DEFAULT_LIMIT, InvalidCursorError } from "../db/lessons.js";
 import type { Principal } from "../db/pool.js";
+import {
+	clearGitContext,
+	isValidBranchStatus,
+	isValidGit,
+	MAX_BRANCH_STATUSES,
+	putBranchStatuses,
+} from "../db/session-git.js";
 import type {
 	ProjectFilter,
 	SessionSummaryInput,
@@ -271,7 +279,9 @@ function isValidSummary(value: unknown): value is SessionSummaryInput {
 		isValidPluginVersions(candidate.plugin_versions) &&
 		isValidTitle(candidate.title) &&
 		isValidUsage(candidate.usage) &&
-		(candidate.tools === undefined || isValidTools(candidate.tools))
+		(candidate.tools === undefined || isValidTools(candidate.tools)) &&
+		(candidate.git === undefined ||
+			isValidGit(candidate.git, candidate.counts_by_project))
 	);
 }
 
@@ -402,6 +412,63 @@ export async function handleDeleteSessionTools(
 	return Response.json({
 		cleared: await clearSessionTools(env.DB, userId, machineId),
 	});
+}
+
+/**
+ * DELETE /machine/git-context
+ *
+ * Clears every session's git context and every branch status this machine
+ * sent (ONL-360), for `onlooker git-context off`. Another machine's rows stay.
+ */
+export async function handleDeleteGitContext(
+	request: Request,
+	env: WorkerEnv,
+): Promise<Response> {
+	const { userId, machineId } = await requireMachineToken(request, env);
+	return Response.json({
+		cleared: await clearGitContext(env.DB, userId, machineId),
+	});
+}
+
+/**
+ * POST /machine/branch-status
+ *
+ * Whether each branch this machine has sessions on has reached the default
+ * branch, as the machine checked it (ONL-360). Attributed to the token's
+ * machine, never the body's. The refusal names no branch: a branch name can
+ * carry a ticket number or a client's name, and errors get logged.
+ */
+export async function handlePostBranchStatus(
+	request: Request,
+	env: WorkerEnv,
+): Promise<Response> {
+	const { userId, machineId } = await requireMachineToken(request, env);
+
+	const raw = await request.text();
+	if (new TextEncoder().encode(raw).length > MAX_SESSIONS_BYTES) {
+		throw new ApiError(413, "statuses_too_large", "Too many statuses at once");
+	}
+	let body: { statuses?: unknown };
+	try {
+		body = JSON.parse(raw) as { statuses?: unknown };
+	} catch {
+		throw new ApiError(400, "invalid_statuses", "Statuses must be JSON");
+	}
+	const { statuses } = body;
+	if (
+		!Array.isArray(statuses) ||
+		statuses.length > MAX_BRANCH_STATUSES ||
+		!statuses.every(isValidBranchStatus)
+	) {
+		throw new ApiError(
+			400,
+			"invalid_statuses",
+			"One or more branch statuses are malformed",
+		);
+	}
+
+	await putBranchStatuses(client(env.DB), userId, machineId, statuses);
+	return Response.json({ stored: statuses.length });
 }
 
 /**

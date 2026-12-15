@@ -207,6 +207,12 @@ export function anonymousCases(fixture: ContractFixture): ContractCase[] {
 			status: 401,
 		},
 		{
+			name: "project timeline, no token",
+			path: "/api/projects/aaaaaaaaaaaa/timeline?days=30&tz=UTC",
+			init: { method: "GET" },
+			status: 401,
+		},
+		{
 			name: "plugin, no token",
 			path: "/api/plugins/curator?tz=America%2FNew_York",
 			init: { method: "GET" },
@@ -705,6 +711,48 @@ export function authenticatedCases(): ContractCase[] {
 			init: { method: "GET" },
 			status: 200,
 			body: { sessions: expectArray, has_more: false },
+			forbidden: NO_SECRETS,
+		},
+		{
+			// ONL-360. A project with no git data is an empty timeline, not a
+			// 404: the page shows today's view and says how to turn it on.
+			name: "project timeline, nothing reported",
+			path: "/api/projects/aaaaaaaaaaaa/timeline?days=30&tz=UTC",
+			init: { method: "GET" },
+			status: 200,
+			body: {
+				days: 30,
+				tz: "UTC",
+				totals: expectObject,
+				weeks: expectArray,
+				main: null,
+			},
+			forbidden: NO_SECRETS,
+		},
+		{
+			// The reader's zone decides the weeks, so a missing one is refused
+			// rather than guessed, as for /api/spend.
+			name: "project timeline, no time zone",
+			path: "/api/projects/aaaaaaaaaaaa/timeline?days=30",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_timezone" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			name: "project timeline, unknown period",
+			path: "/api/projects/aaaaaaaaaaaa/timeline?days=14&tz=UTC",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_period" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			name: "project timeline, not a key",
+			path: "/api/projects/nope/timeline?days=30&tz=UTC",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_project" } },
 			forbidden: NO_SECRETS,
 		},
 		{
