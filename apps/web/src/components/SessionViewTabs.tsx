@@ -2,18 +2,19 @@ import { NavLink } from "react-router-dom";
 import { PALETTE } from "./palette";
 
 /**
- * The two ways to read the Sessions section: one session per row, or when
- * the time went (ONL-332).
+ * The ways to read the Sessions section: one session per row, when the time
+ * went (ONL-332), or who started it (ONL-364).
  *
  * Real links, so each view has its own address, and NavLink marks the one on
- * screen with aria-current="page". `end` on both, or /sessions would also
+ * screen with aria-current="page". `end` on each, or /sessions would also
  * match /sessions/time. Rendered above each view by App's route table rather
  * than inside the pages, so every state a page can be in, empty and failed
- * included, keeps the way to the other.
+ * included, keeps the way to the others.
  */
 const VIEWS = [
 	{ to: "/sessions", label: "List" },
 	{ to: "/sessions/time", label: "By time" },
+	{ to: "/sessions/starters", label: "By starter" },
 ] as const;
 
 export default function SessionViewTabs() {

@@ -1,6 +1,8 @@
-import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { listMachines, type Machine } from "../api/machinesApi";
-import { listSessions, type SessionSummary } from "../api/sessionsApi";
+import type { SessionSummary } from "../api/sessionsApi";
+import { FILTER_SELECT, FilterField } from "../components/FilterField";
 import { HEAT, PALETTE } from "../components/palette";
 import { AllSpawned, SpawnedTail } from "../components/SpawnedSessions";
 import StatBand from "../components/StatBand";
@@ -13,6 +15,7 @@ import {
 	Panel,
 } from "../components/ui";
 import { describeError } from "../lib/apiErrors";
+import { loadPeriod } from "../lib/loadPeriod";
 import { formatDurationMs, plural } from "../lib/sessionRollup";
 import {
 	type Bucket,
@@ -33,15 +36,6 @@ import {
 // than one session per row. Reads the same session summaries the List tab
 // does, paged back to the start of the period. lib/timeRollup.ts does the
 // arithmetic; this page loads, filters and says what it found.
-
-/** As many as the API returns in one page. */
-const PAGE_SIZE = 200;
-
-/**
- * Where the walk back stops, finished or not: 2,000 sessions. Past it the
- * page says "the most recent N" instead of claiming the whole period.
- */
-const MAX_PAGES = 10;
 
 type Load =
 	| { kind: "pending" }
@@ -83,91 +77,6 @@ const NUMBER = {
 	marginLeft: "auto",
 	fontVariantNumeric: "tabular-nums",
 } as const;
-
-/**
- * Pages back through the reader's sessions, newest first, until one started
- * before the period did. That session and the rest of its page are kept: one
- * that began yesterday at 11 pm still ran into today.
- */
-async function loadPeriod(cutoff: number): Promise<{
-	sessions: SessionSummary[];
-	complete: boolean;
-	olderError: string | null;
-}> {
-	const sessions: SessionSummary[] = [];
-	let cursor: string | null = null;
-	for (let page = 0; page < MAX_PAGES; page++) {
-		let result: Awaited<ReturnType<typeof listSessions>>;
-		try {
-			result = await listSessions({
-				limit: PAGE_SIZE,
-				...(cursor ? { cursor } : {}),
-			});
-		} catch (error) {
-			// The first page failing is the page failing. A later one costs only
-			// the older sessions, and the wording says so.
-			if (page === 0) throw error;
-			return {
-				sessions,
-				complete: false,
-				olderError: describeError(error, "Could not load older sessions."),
-			};
-		}
-		sessions.push(...result.sessions);
-		const oldest = result.sessions[result.sessions.length - 1];
-		if (
-			!result.has_more ||
-			!oldest ||
-			new Date(oldest.started_at).getTime() < cutoff
-		) {
-			return { sessions, complete: true, olderError: null };
-		}
-		cursor = result.cursor;
-	}
-	return { sessions, complete: false, olderError: null };
-}
-
-function Field({
-	id,
-	label,
-	children,
-}: {
-	id: string;
-	label: string;
-	children: ReactNode;
-}) {
-	return (
-		<div>
-			<label
-				htmlFor={id}
-				style={{
-					display: "block",
-					marginBottom: "0.35rem",
-					fontFamily: "var(--font-data)",
-					fontSize: "var(--text-data-sm)",
-					letterSpacing: "1px",
-					textTransform: "uppercase",
-					color: PALETTE.muted,
-				}}
-			>
-				{label}
-			</label>
-			{children}
-		</div>
-	);
-}
-
-const SELECT: CSSProperties = {
-	// A touch target, as ProjectFilter's is.
-	minHeight: "44px",
-	padding: "0 var(--space-3)",
-	background: "var(--ground)",
-	color: "var(--ink)",
-	border: `2px solid ${PALETTE.border}`,
-	borderRadius: 0,
-	fontFamily: "var(--font-body)",
-	fontSize: "var(--text-body-md)",
-};
 
 /** "Thursday", or "Thursday, November 19" past a week, where days repeat. */
 function dayName(day: Date, period: Period): string {
@@ -460,20 +369,8 @@ function Starters({ rollup }: { rollup: TimeRollup }) {
 		s.sessions === 0
 			? plural(0, "session")
 			: `${plural(s.sessions, "session")} · ${formatDurationMs(s.ms)}`;
-	const youLine = line(you);
-	const agentLine = line(agent);
-	const swatch = (fill: string) => (
-		<span
-			aria-hidden="true"
-			style={{
-				display: "inline-block",
-				width: "12px",
-				height: "12px",
-				marginRight: "var(--space-2)",
-				background: fill,
-			}}
-		/>
-	);
+	// The numbers stay; the bar moved to the By starter view (ONL-364), which
+	// splits the same time by week, repository and machine.
 	return (
 		<div data-testid="time-starters">
 			<Panel title="Who started them" open>
@@ -483,50 +380,39 @@ function Starters({ rollup }: { rollup: TimeRollup }) {
 					{unknown > 0
 						? ` ${plural(unknown, "session")} synced by a CLI too old to say ${
 								unknown === 1 ? "isn't" : "aren't"
-							} in this bar.`
+							} in these numbers.`
 						: ""}
 				</Caption>
 				{total > 0 ? (
-					<>
-						<div
-							role="img"
-							aria-label={`Started by you: ${youLine}. Started by an agent or script: ${agentLine}.`}
-							style={{
-								display: "flex",
-								height: "24px",
-								gap: "2px",
-								marginBottom: "var(--space-3)",
-							}}
-						>
-							{you.ms > 0 ? (
-								<div style={{ flex: you.ms, background: PALETTE.accent }} />
-							) : null}
-							{agent.ms > 0 ? (
-								<div style={{ flex: agent.ms, background: "var(--gold)" }} />
-							) : null}
+					<div style={{ fontSize: "var(--text-body-md)" }}>
+						<div style={ROW}>
+							<span style={NAME}>Started by you</span>
+							<span style={NUMBER}>{line(you)}</span>
 						</div>
-						<div
-							aria-hidden="true"
-							style={{
-								display: "flex",
-								flexWrap: "wrap",
-								gap: "var(--space-2) var(--space-5)",
-								fontSize: "var(--text-body-md)",
-							}}
-						>
-							<span>
-								{swatch(PALETTE.accent)}You · {youLine}
-							</span>
-							<span>
-								{swatch("var(--gold)")}An agent or script · {agentLine}
-							</span>
+						<div style={ROW}>
+							<span style={NAME}>Started by an agent or script</span>
+							<span style={NUMBER}>{line(agent)}</span>
 						</div>
-					</>
+					</div>
 				) : (
 					<p style={{ margin: 0, color: PALETTE.muted }}>
 						No session in this period says who started it.
 					</p>
 				)}
+				<Link
+					to="/sessions/starters"
+					data-testid="time-starters-link"
+					style={{
+						display: "inline-flex",
+						alignItems: "center",
+						// A touch target, as the view tabs are.
+						minHeight: "44px",
+						marginTop: "var(--space-2)",
+						color: PALETTE.accent,
+					}}
+				>
+					See the split by week, repository and machine
+				</Link>
 			</Panel>
 		</div>
 	);
@@ -592,13 +478,13 @@ export default function SessionsTimePage() {
 				marginBottom: "var(--space-5)",
 			}}
 		>
-			<Field id="time-period" label="Period">
+			<FilterField id="time-period" label="Period">
 				<select
 					id="time-period"
 					data-testid="time-period"
 					value={period}
 					onChange={(event) => setPeriod(Number(event.target.value) as Period)}
-					style={SELECT}
+					style={FILTER_SELECT}
 				>
 					{PERIODS.map((days) => (
 						<option key={days} value={days}>
@@ -606,14 +492,14 @@ export default function SessionsTimePage() {
 						</option>
 					))}
 				</select>
-			</Field>
-			<Field id="time-machine" label="Machine">
+			</FilterField>
+			<FilterField id="time-machine" label="Machine">
 				<select
 					id="time-machine"
 					data-testid="time-machine"
 					value={machine ?? ""}
 					onChange={(event) => setMachine(event.target.value || null)}
-					style={SELECT}
+					style={FILTER_SELECT}
 				>
 					<option value="">All machines</option>
 					{machineIds.map((id) => (
@@ -622,7 +508,7 @@ export default function SessionsTimePage() {
 						</option>
 					))}
 				</select>
-			</Field>
+			</FilterField>
 		</div>
 	);
 

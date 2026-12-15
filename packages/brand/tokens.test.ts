@@ -275,6 +275,31 @@ describe("heat ramp", () => {
 	}
 });
 
+// The By starter view's two series (ONL-364): time a person started, and time
+// an agent or script started, side by side in one bar. Each fill must stand off
+// the ground at 3:1, the non-text floor, or a segment vanishes into the page.
+// The pair must also differ in lightness, not only in hue: --teal and --gold,
+// which the By time bar used, are 1.07:1 apart in day and read as one color to
+// anyone who can't tell green from brown. Labels say which is which as well;
+// this is so the bar doesn't need them to be seen as two.
+describe("series pair", () => {
+	for (const [name, sel] of THEMES) {
+		for (const series of ["--series-you", "--series-agent"]) {
+			it(`${name}: ${series} stands off --ground at 3:1`, () => {
+				const t = tokens(block(sel));
+				expect(t[series], `${series} missing from ${sel}`).toBeDefined();
+				expect(contrast(t[series], t["--ground"])).toBeGreaterThanOrEqual(3);
+			});
+		}
+		it(`${name}: the two series are 2:1 apart in lightness`, () => {
+			const t = tokens(block(sel));
+			expect(
+				contrast(t["--series-you"], t["--series-agent"]),
+			).toBeGreaterThanOrEqual(2);
+		});
+	}
+});
+
 // --shadow is the hard offset that gives the 16-bit treatment its depth, and the
 // decision recorded here is that it is decorative and exempt from a contrast
 // floor. That is not a concession - no floor is reachable. Against the night

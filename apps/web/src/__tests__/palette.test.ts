@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PALETTE } from "../components/palette";
+import { PALETTE, SERIES } from "../components/palette";
 
 // PALETTE was lifted out of form.tsx so ui.tsx could import it rather than
 // re-derive it. These values are pinned because the alternative - a second
@@ -26,5 +26,18 @@ describe("PALETTE", () => {
 	it("keeps plates and accents distinct", () => {
 		expect(PALETTE.plateTeal).not.toBe(PALETTE.accent);
 		expect(PALETTE.plateRed).not.toBe(PALETTE.danger);
+	});
+});
+
+// The By starter view's two series (ONL-364). The brand tokens behind them are
+// held to 3:1 on the ground and 2:1 apart in packages/brand/tokens.test.ts;
+// this pins that the web app reads those tokens and not --teal and --gold,
+// which are the same lightness in day.
+describe("SERIES", () => {
+	it("reads the series tokens", () => {
+		expect(SERIES).toEqual({
+			you: "var(--series-you)",
+			agent: "var(--series-agent)",
+		});
 	});
 });
