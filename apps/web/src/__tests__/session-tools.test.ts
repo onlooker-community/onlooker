@@ -330,12 +330,27 @@ describe("timelinePlacement", () => {
 		).toEqual([50, 100]);
 	});
 
-	it("clamps a mark outside the session", () => {
+	// The recorded start can be later than the transcript's first call, so a
+	// mark can fall outside the session. Clamped, those piled up at the edge.
+	it("widens the strip to a mark before the session's start", () => {
 		expect(
-			timelinePlacement(view({ marks }), at("14:20"), at("14:25")).map(
+			timelinePlacement(view({ marks }), at("14:20"), at("14:50")).map(
 				(p) => p.pct,
 			),
-		).toEqual([0, 100]);
+		).toEqual([0, 50]);
+	});
+
+	it("widens the strip to a mark after the session's end", () => {
+		expect(
+			timelinePlacement(view({ marks }), at("14:00"), at("14:20")).map(
+				(p) => p.pct,
+			),
+		).toEqual([(10 / 30) * 100, 100]);
+	});
+
+	it("ticks the widened strip", () => {
+		const ticks = timelineTicks(view({ marks }), at("14:20"), at("14:50"), TZ);
+		expect([ticks[0].label, ticks[4].label]).toEqual([t("14:10"), t("14:50")]);
 	});
 
 	it("has five evenly spaced clock ticks", () => {
