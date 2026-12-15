@@ -68,6 +68,17 @@ export interface CliConfig {
 	 * first use, kept across `off`, and never sent or printed.
 	 */
 	toolUsageSecret?: string;
+	/**
+	 * Whether `sync` may read each session's repository and send its branch
+	 * and commit counts (ONL-360). Absent until `onlooker git-context on|off`;
+	 * absent and false both mean no git command runs for it.
+	 */
+	gitContext?: boolean;
+	/**
+	 * Set when `off` could not clear the git context already sent. Every later
+	 * sync retries the clearing first, and sends none until it succeeds.
+	 */
+	gitContextPending?: "clear";
 }
 
 const DEFAULT_API = "https://api.onlooker.dev";
@@ -150,6 +161,10 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): CliConfig {
 			/^[0-9a-f]{64}$/.test(stored.toolUsageSecret)
 				? stored.toolUsageSecret
 				: undefined,
+		gitContext:
+			typeof stored.gitContext === "boolean" ? stored.gitContext : undefined,
+		gitContextPending:
+			stored.gitContextPending === "clear" ? "clear" : undefined,
 	};
 }
 

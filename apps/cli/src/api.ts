@@ -3,6 +3,7 @@ import type {
 	TTriggerKind,
 	TTriggerStatus,
 } from "@onlooker/lesson-triggers";
+import type { BranchStatus } from "./git-context";
 import { DERIVATION } from "./project-label";
 import type { SessionSummary } from "./sessions";
 
@@ -222,6 +223,16 @@ export interface ApiClient {
 	 */
 	clearSessionTools(): Promise<{ cleared: number }>;
 	/**
+	 * Clear every session's git context and every branch status this machine
+	 * sent (ONL-360). `cleared` is the number of sessions that had some.
+	 */
+	clearGitContext(): Promise<{ cleared: number }>;
+	/**
+	 * Report whether each branch this machine has sessions on reached the
+	 * default branch (ONL-360). At most MAX_BRANCH_STATUSES per call.
+	 */
+	reportBranchStatus(statuses: BranchStatus[]): Promise<{ stored: number }>;
+	/**
 	 * Every trigger on this account.
 	 *
 	 * The trigger replies are typed `unknown` on purpose: the API may be newer
@@ -387,6 +398,15 @@ export function createClient(
 		clearSessionTools: () =>
 			call<{ cleared: number }>("/machine/session-tools", {
 				method: "DELETE",
+			}),
+		clearGitContext: () =>
+			call<{ cleared: number }>("/machine/git-context", {
+				method: "DELETE",
+			}),
+		reportBranchStatus: (statuses) =>
+			call<{ stored: number }>("/machine/branch-status", {
+				method: "POST",
+				body: JSON.stringify({ statuses }),
 			}),
 		listTriggers: () => call<{ triggers: unknown }>("/machine/lesson-triggers"),
 		createTrigger: (input) =>
