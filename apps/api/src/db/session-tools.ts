@@ -28,6 +28,10 @@ export const TOOL_NAME_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
 export const TOOL_PROGRAM_PATTERN = /^[a-z0-9_.+-]{1,32}$/;
 export const TOOL_FINGERPRINT_PATTERN = /^[0-9a-f]{16}$/;
 
+/** A mark's time: ISO 8601 in UTC, as the CLI sends it. */
+export const TOOL_AT_PATTERN =
+	/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+
 export interface ToolMark {
 	at: string;
 	tool: string;
@@ -79,7 +83,8 @@ function isValidMark(value: unknown): boolean {
 	}
 	return (
 		typeof value.at === "string" &&
-		!Number.isNaN(Date.parse(value.at)) &&
+		TOOL_AT_PATTERN.test(value.at) &&
+		Number.isFinite(Date.parse(value.at)) &&
 		isToolName(value.tool) &&
 		(value.program === undefined ||
 			(typeof value.program === "string" &&

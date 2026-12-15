@@ -52,6 +52,19 @@ function pair(
 }
 
 describe("foldTools", () => {
+	it("ignores a record whose time isn't ISO", () => {
+		const out = foldTools(
+			[
+				...pair("bad", "Bash", { command: "ls" }, false, "x 1/2/2026"),
+				call("badcall", "Read", {}, "Jan 1 2026 (hi)"),
+				result("badcall"),
+				...pair("ok", "Read", { path: "a" }, false),
+			],
+			OPTS,
+		);
+		expect(out?.by_tool).toEqual({ Read: { calls: 1, failed: 0 } });
+	});
+
 	it("counts a paired call once, however often its lines repeat", () => {
 		const c = call("a", "Bash", { command: "ls" });
 		const r = result("a");

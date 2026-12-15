@@ -2034,6 +2034,14 @@ describe("tools", () => {
 				tools({ marks: Array.from({ length: 101 }, () => mark()) }),
 			],
 			["a mark's time that is not a time", one({ at: "later" })],
+			["a mark's time as free text", one({ at: "x 1/2/2026" })],
+			["a mark's time with a comment", one({ at: "Jan 1 2026 (hello world)" })],
+			["a mark's time with no clock", one({ at: "2026-01-02" })],
+			[
+				"a mark's time with an offset",
+				one({ at: "2026-01-02T03:04:05+01:00" }),
+			],
+			["a mark's time of 300 characters", one({ at: "2".repeat(300) })],
 			["a mark's failed as a number", one({ failed: 1 })],
 			["an unknown key in a mark", one({ input: "ls" })],
 			["an unknown key in tools", tools({ command: "ls" })],
@@ -2120,8 +2128,8 @@ describe("pruning a session removes its tool rows", () => {
 			],
 		});
 
-		// Not asserted on the count: it includes the rows the cascade removed.
-		await pruneSessionSummaries(db(), now);
+		// The count includes the rows the cascade removed, so it is not exact.
+		expect(await pruneSessionSummaries(db(), now)).toBeGreaterThanOrEqual(1);
 		const { results: kept } = await db()
 			.prepare("SELECT session_id FROM session_summaries WHERE machine_id = ?")
 			.bind(machine.id)

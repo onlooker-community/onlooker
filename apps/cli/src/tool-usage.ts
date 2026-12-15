@@ -22,6 +22,10 @@ export const TOOL_NAME_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
 export const TOOL_PROGRAM_PATTERN = /^[a-z0-9_.+-]{1,32}$/;
 export const TOOL_FINGERPRINT_PATTERN = /^[0-9a-f]{16}$/;
 
+/** A mark's time: ISO 8601 in UTC, as a transcript writes it. */
+export const TOOL_AT_PATTERN =
+	/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+
 /** The only shell programs whose names leave the machine. */
 export const PROGRAMS: ReadonlySet<string> = new Set(
 	(
@@ -128,6 +132,9 @@ export function foldTools(
 	>();
 	let seen = 0;
 	for (const r of records) {
+		// A stray timestamp must not reach the API, which refuses the whole
+		// report for one mark whose time is not ISO.
+		if (!TOOL_AT_PATTERN.test(r.at)) continue;
 		if (r.kind === "call") {
 			if (!calls.has(r.id)) calls.set(r.id, { name: r.name, input: r.input });
 		} else if (!results.has(r.id)) {

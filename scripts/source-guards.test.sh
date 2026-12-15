@@ -713,7 +713,7 @@ for name in MAX_TOOLS_PER_SESSION MAX_TOOL_MARKS MAX_TOOL_COUNT; do
 			"CLI $(( cli )), API $(( api ))"
 	fi
 done
-for name in TOOL_NAME_PATTERN TOOL_PROGRAM_PATTERN TOOL_FINGERPRINT_PATTERN; do
+for name in TOOL_NAME_PATTERN TOOL_PROGRAM_PATTERN TOOL_FINGERPRINT_PATTERN TOOL_AT_PATTERN; do
 	cli="$(regex_literal "${name}" "${cli_tools}")"
 	api="$(regex_literal "${name}" "${api_tools}")"
 	if [[ -z "${cli}" || -z "${api}" ]]; then
