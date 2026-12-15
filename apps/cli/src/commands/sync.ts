@@ -72,6 +72,13 @@ async function reportInventory(
 /** Seven days, per the design: a window over the data rather than over syncs. */
 const SESSION_WINDOW_DAYS = 7;
 
+/** A thrown value's class name, for a note that must not echo its message. */
+function errorClass(error: unknown): string {
+	const name = (error as { constructor?: { name?: unknown } } | null)
+		?.constructor?.name;
+	return typeof name === "string" && name !== "" ? name : "Error";
+}
+
 /**
  * Report this machine's recent sessions, describing the outcome rather than
  * throwing.
@@ -181,8 +188,9 @@ async function reportSessions(
 	}
 
 	// ONL-355. Its own gate and its own failure, after the fold like usage.
-	// The note carries the error's message only: never a tool input, a
-	// transcript line or the secret.
+	// The note names the error's class only. A message can carry a path or a
+	// transcript line, so it never reaches the terminal; nor does a tool
+	// input or the secret.
 	let toolsNote: string | null = null;
 	if (withTools) {
 		try {
@@ -197,7 +205,7 @@ async function reportSessions(
 					: summary,
 			);
 		} catch (error) {
-			toolsNote = `Tool usage not read: ${(error as Error).message}`;
+			toolsNote = `Tool usage not read (${errorClass(error)}).`;
 		}
 	}
 

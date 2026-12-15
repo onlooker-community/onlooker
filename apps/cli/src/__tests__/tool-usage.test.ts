@@ -155,6 +155,71 @@ describe("foldTools", () => {
 		]);
 	});
 
+	it("orders by time, not by string, when one time has milliseconds", () => {
+		const a = { command: "a" };
+		const whole = "2026-12-14T00:00:00Z";
+		const half = "2026-12-14T00:00:00.500Z";
+		const out = foldTools(
+			[
+				call("pass", "Bash", a, whole),
+				call("fail", "Bash", a, whole),
+				result("pass", false, false, half),
+				result("fail", true, false, whole),
+			],
+			OPTS,
+		);
+		expect(out?.marks.map((m) => [m.at, m.failed])).toEqual([
+			[whole, true],
+			[half, false],
+		]);
+	});
+
+	it("ignores a time that has the ISO shape but is not a date", () => {
+		const out = foldTools(
+			[
+				...pair("bad", "Bash", { command: "ls" }, true, "2026-13-45T99:99:99Z"),
+				...pair("ok", "Read", { path: "a" }, false),
+			],
+			OPTS,
+		);
+		expect(out?.by_tool).toEqual({ Read: { calls: 1, failed: 0 } });
+		expect(out?.marks).toEqual([]);
+	});
+
+	it("marks a pass only after a failure of the same tool and input", () => {
+		const input = { path: "same" };
+		const out = foldTools(
+			[
+				...pair("1", "Read", input, true),
+				...pair("2", "Grep", input, false),
+				...pair("3", "Read", input, false),
+			],
+			OPTS,
+		);
+		expect(out?.marks.map((m) => [m.tool, m.failed])).toEqual([
+			["Read", true],
+			["Read", false],
+		]);
+	});
+
+	it("keys the pass mark on the tool as sent, after the (other) merge", () => {
+		const records: ToolRecord[] = [];
+		// MAX_TOOLS_PER_SESSION - 1 tools with two calls each survive the merge.
+		for (let i = 0; i < MAX_TOOLS_PER_SESSION - 1; i++) {
+			records.push(...pair(`k${i}a`, `Kept${i}`, { i }, false));
+			records.push(...pair(`k${i}b`, `Kept${i}`, { i, b: 1 }, false));
+		}
+		// Two one-call tools both become (other); the API sees one tool.
+		const input = { path: "same" };
+		records.push(...pair("x", "RareA", input, true));
+		records.push(...pair("y", "RareB", input, false));
+		const out = foldTools(records, OPTS);
+		expect(out?.marks.map((m) => [m.tool, m.failed])).toEqual([
+			[OTHER_TOOL, true],
+			[OTHER_TOOL, false],
+		]);
+	});
+
 	it("stops marking at MAX_TOOL_MARKS but keeps counting", () => {
 		const records: ToolRecord[] = [];
 		for (let i = 0; i < 150; i++) {

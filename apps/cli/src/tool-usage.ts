@@ -112,6 +112,7 @@ interface Paired {
 	name: string;
 	failed: boolean;
 	at: string;
+	time: number;
 	seen: number;
 	print: string;
 	program: string | undefined;
@@ -133,8 +134,10 @@ export function foldTools(
 	let seen = 0;
 	for (const r of records) {
 		// A stray timestamp must not reach the API, which refuses the whole
-		// report for one mark whose time is not ISO.
-		if (!TOOL_AT_PATTERN.test(r.at)) continue;
+		// report for one mark whose time is not ISO or not a real date.
+		if (!TOOL_AT_PATTERN.test(r.at) || !Number.isFinite(Date.parse(r.at))) {
+			continue;
+		}
 		if (r.kind === "call") {
 			if (!calls.has(r.id)) calls.set(r.id, { name: r.name, input: r.input });
 		} else if (!results.has(r.id)) {
@@ -155,6 +158,7 @@ export function foldTools(
 			name: c.name,
 			failed: r.failed,
 			at: r.at,
+			time: Date.parse(r.at),
 			seen: r.seen,
 			print: fingerprint(c.input, opts.sessionId, opts.secret),
 			program:
@@ -164,7 +168,8 @@ export function foldTools(
 		});
 	}
 	if (paired.length === 0) return null;
-	paired.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.seen - b.seen));
+	// By time, not by string: "…:00.500Z" sorts before "…:00Z" as text.
+	paired.sort((a, b) => a.time - b.time || a.seen - b.seen);
 
 	const totals = new Map<string, { calls: number; failed: number }>();
 	for (const p of paired) {
@@ -196,14 +201,18 @@ export function foldTools(
 	}
 
 	const marks: ToolMark[] = [];
+	// Keyed on the tool as sent and the fingerprint, the pair the API groups
+	// runs by, so a pass by another tool on the same input is not marked.
 	const lastFailed = new Map<string, boolean>();
 	for (const p of paired) {
-		const mark = p.failed || lastFailed.get(p.print) === true;
-		lastFailed.set(p.print, p.failed);
+		const tool = kept.has(p.name) ? p.name : OTHER_TOOL;
+		const key = `${tool}\0${p.print}`;
+		const mark = p.failed || lastFailed.get(key) === true;
+		lastFailed.set(key, p.failed);
 		if (!mark || marks.length >= MAX_TOOL_MARKS) continue;
 		const m: ToolMark = {
 			at: p.at,
-			tool: kept.has(p.name) ? p.name : OTHER_TOOL,
+			tool,
 			fingerprint: p.print,
 			failed: p.failed,
 		};

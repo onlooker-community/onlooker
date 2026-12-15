@@ -1926,13 +1926,30 @@ describe("sync reports tool usage", () => {
 		const fetchImpl = routed();
 		const read = vi
 			.spyOn(transcripts, "toolsForSessions")
-			.mockRejectedValue(new Error("disk on fire"));
+			.mockRejectedValue(new TypeError("disk on fire at /secret/path"));
 
 		const message = await sync({ env, fetchImpl });
 		read.mockRestore();
 
 		expect(sentSummaries(fetchImpl)).toHaveLength(1);
-		expect(message).toMatch(/Tool usage not read: disk on fire/);
+		expect(message).toContain("Tool usage not read (TypeError).");
+		expect(message).not.toContain("disk on fire");
+		expect(message).not.toContain("/secret/path");
+	});
+
+	it("names a thrown non-error as Error", async () => {
+		const env = linked();
+		set(env, { toolUsage: true });
+		withEventLog(env, session("s1"));
+		const fetchImpl = routed();
+		const read = vi
+			.spyOn(transcripts, "toolsForSessions")
+			.mockRejectedValue(Object.create(null));
+
+		const message = await sync({ env, fetchImpl });
+		read.mockRestore();
+
+		expect(message).toContain("Tool usage not read (Error).");
 	});
 
 	it("reads usage and tools in one sync, each on its own gate", async () => {
