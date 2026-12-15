@@ -214,7 +214,13 @@ export interface ToolRepeat {
 	failures: number;
 	first_at: string;
 	last_at: string;
+	/** Null when no pass of the same tool and input ended it, or when cut. */
 	recovered_at: string | null;
+	/**
+	 * Still open when a capped list of marks ended, so whether a pass ended it
+	 * is not known: the pass may be one of the marks the CLI did not keep.
+	 */
+	cut: boolean;
 }
 
 /**
@@ -232,6 +238,11 @@ export interface SessionToolsView {
 	 * a reader can say the list is not the whole story.
 	 */
 	failure_marks: number;
+	/**
+	 * The CLI sent MAX_TOOL_MARKS marks, so later ones may have been dropped,
+	 * passes included, even when `failure_marks` equals `failed`.
+	 */
+	capped: boolean;
 	/** Every run of two or more, in order of `first_at`. */
 	repeats: ToolRepeat[];
 }
@@ -261,7 +272,9 @@ export function viewOf(
 	const repeats: (ToolRepeat & { order: number })[] = [];
 	let order = 0;
 
-	const close = (run: OpenRun, recoveredAt: string | null) => {
+	const capped = marks.length >= MAX_TOOL_MARKS;
+
+	const close = (run: OpenRun, recoveredAt: string | null, cut = false) => {
 		const of = run.members.length;
 		if (of < 2) return;
 		run.members.forEach((index, i) => {
@@ -276,6 +289,7 @@ export function viewOf(
 			first_at: first.at,
 			last_at: last.at,
 			recovered_at: recoveredAt,
+			cut,
 			order: order++,
 		});
 	};
@@ -303,7 +317,9 @@ export function viewOf(
 			open.delete(key);
 		}
 	}
-	for (const run of open.values()) close(run, null);
+	// A run open at the end of a capped list may have ended in a pass the CLI
+	// did not keep, so it is cut rather than "did not recover".
+	for (const run of open.values()) close(run, null, capped);
 
 	return {
 		tools: [...tools].sort(
@@ -314,6 +330,7 @@ export function viewOf(
 		failed: tools.reduce((sum, t) => sum + t.failed, 0),
 		marks: out,
 		failure_marks: out.filter((m) => m.failed).length,
+		capped,
 		repeats: repeats
 			.sort((a, b) =>
 				a.first_at < b.first_at

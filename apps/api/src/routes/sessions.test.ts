@@ -2081,6 +2081,7 @@ describe("GET /api/sessions/:machine_id/:session_id tools", () => {
 		failed: number;
 		marks: Record<string, unknown>[];
 		failure_marks: number;
+		capped: boolean;
 		repeats: Record<string, unknown>[];
 	}
 
@@ -2145,8 +2146,10 @@ describe("GET /api/sessions/:machine_id/:session_id tools", () => {
 				first_at: "2026-09-17T12:01:00.000Z",
 				last_at: "2026-09-17T12:02:00.000Z",
 				recovered_at: "2026-09-17T12:03:00.000Z",
+				cut: false,
 			},
 		]);
+		expect(view?.capped).toBe(false);
 		expect(JSON.stringify(withTools.body)).not.toContain("0123456789abcdef");
 
 		const without = await read(access, machine.id, "without");

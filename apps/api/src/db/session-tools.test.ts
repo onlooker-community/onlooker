@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { type StoredMark, type StoredTool, viewOf } from "./session-tools.js";
+import {
+	MAX_TOOL_MARKS,
+	type StoredMark,
+	type StoredTool,
+	viewOf,
+} from "./session-tools.js";
 
 const FP_A = "aaaaaaaaaaaaaaaa";
 const FP_B = "bbbbbbbbbbbbbbbb";
@@ -88,8 +93,10 @@ describe("viewOf", () => {
 				first_at: at(1),
 				last_at: at(2),
 				recovered_at: null,
+				cut: false,
 			},
 		]);
+		expect(result.capped).toBe(false);
 	});
 
 	it("three is a run of 3", () => {
@@ -176,6 +183,7 @@ describe("viewOf", () => {
 				first_at: at(1),
 				last_at: at(2),
 				recovered_at: at(3),
+				cut: false,
 			},
 			{
 				tool: "Bash",
@@ -184,6 +192,7 @@ describe("viewOf", () => {
 				first_at: at(4),
 				last_at: at(5),
 				recovered_at: null,
+				cut: false,
 			},
 		]);
 		expect(result.marks.map((m) => m.run?.index ?? null)).toEqual([
@@ -260,5 +269,53 @@ describe("viewOf", () => {
 		const result = view(marks({ minute: 1, failed: true }));
 		expect(result.failure_marks).toBe(1);
 		expect(result.failure_marks).toBeLessThan(result.failed);
+	});
+
+	describe("at MAX_TOOL_MARKS", () => {
+		/** A full list: `head` first, then single passes of their own input. */
+		function full(...head: Parameters<typeof marks>) {
+			const filler = Array.from(
+				{ length: MAX_TOOL_MARKS - head.length },
+				(_, i) => ({
+					minute: 50,
+					tool: "Read",
+					fingerprint: i.toString(16).padStart(16, "c"),
+					failed: false,
+				}),
+			);
+			return marks(...head, ...filler);
+		}
+
+		it("is capped, and a run still open at the end is cut, not unrecovered", () => {
+			const result = view(
+				full(
+					{ minute: 1, failed: true, fingerprint: FP_A },
+					{ minute: 2, failed: true, fingerprint: FP_A },
+					{ minute: 3, failed: true, fingerprint: FP_B },
+					{ minute: 4, failed: true, fingerprint: FP_B },
+					{ minute: 5, failed: false, fingerprint: FP_B },
+				),
+			);
+			expect(result.capped).toBe(true);
+			expect(
+				result.repeats.map((r) => [r.first_at, r.cut, r.recovered_at]),
+			).toEqual([
+				[at(1), true, null],
+				[at(3), false, at(5)],
+			]);
+		});
+
+		it("one mark short is not capped, and an open run is not cut", () => {
+			const stored = full(
+				{ minute: 1, failed: true },
+				{ minute: 2, failed: true },
+			).slice(0, MAX_TOOL_MARKS - 1);
+			const result = view(stored);
+			expect(result.capped).toBe(false);
+			expect(result.repeats[0]).toMatchObject({
+				cut: false,
+				recovered_at: null,
+			});
+		});
 	});
 });
