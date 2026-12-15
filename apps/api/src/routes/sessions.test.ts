@@ -500,7 +500,12 @@ describe("GET /api/sessions/:machine_id/:session_id", () => {
 		const detail = (await (
 			await get(access, detailPath(machine.id, "old-cli"))
 		).json()) as WireDetail;
-		expect(detail.session).toEqual(list.sessions[0]);
+		// Only the single read carries `tools` (ONL-355); the rest is the same.
+		const { tools, ...rest } = detail.session as WireSummary & {
+			tools: unknown;
+		};
+		expect(tools).toBeNull();
+		expect(rest).toEqual(list.sessions[0]);
 	});
 
 	it("refuses a machine token", async () => {
@@ -2066,6 +2071,123 @@ describe("tools", () => {
 				expect(await toolRows(machine.id)).toEqual([]);
 			});
 		}
+	});
+});
+
+describe("GET /api/sessions/:machine_id/:session_id tools", () => {
+	interface WireTools {
+		tools: { tool: string; calls: number; failed: number }[];
+		calls: number;
+		failed: number;
+		marks: Record<string, unknown>[];
+		failure_marks: number;
+		repeats: Record<string, unknown>[];
+	}
+
+	async function read(access: string, machineId: string, sessionId: string) {
+		const response = await get(
+			access,
+			`/api/sessions/${encodeURIComponent(machineId)}/${encodeURIComponent(sessionId)}`,
+		);
+		return {
+			response,
+			body: (await response.json()) as {
+				session: { tools: WireTools | null };
+			},
+		};
+	}
+
+	it("the single-session read carries tools, and null for a session without them", async () => {
+		const access = await signup("tools-read@example.com");
+		const machine = await mint(access, "laptop");
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [
+				summary({
+					session_id: "with",
+					tools: {
+						by_tool: {
+							Read: { calls: 2, failed: 0 },
+							Bash: { calls: 4, failed: 3 },
+						},
+						marks: [
+							mark({ at: "2026-09-17T12:01:00.000Z", failed: true }),
+							mark({ at: "2026-09-17T12:02:00.000Z", failed: true }),
+							mark({ at: "2026-09-17T12:03:00.000Z", failed: false }),
+						],
+					},
+				}),
+				summary({ session_id: "without" }),
+			],
+		});
+
+		const withTools = await read(access, machine.id, "with");
+		expect(withTools.response.status).toBe(200);
+		const view = withTools.body.session.tools;
+		expect(view?.tools).toEqual([
+			{ tool: "Bash", calls: 4, failed: 3 },
+			{ tool: "Read", calls: 2, failed: 0 },
+		]);
+		expect(view?.calls).toBe(6);
+		expect(view?.failed).toBe(3);
+		expect(view?.failure_marks).toBe(2);
+		expect(view?.marks.map((m) => m.run)).toEqual([
+			{ index: 1, of: 2 },
+			{ index: 2, of: 2 },
+			null,
+		]);
+		expect(view?.marks[2]?.after).toBe(2);
+		expect(view?.repeats).toEqual([
+			{
+				tool: "Bash",
+				program: "pnpm",
+				failures: 2,
+				first_at: "2026-09-17T12:01:00.000Z",
+				last_at: "2026-09-17T12:02:00.000Z",
+				recovered_at: "2026-09-17T12:03:00.000Z",
+			},
+		]);
+		expect(JSON.stringify(withTools.body)).not.toContain("0123456789abcdef");
+
+		const without = await read(access, machine.id, "without");
+		expect(without.body.session.tools).toBeNull();
+	});
+
+	it("reads marks in the order the CLI posted them", async () => {
+		const access = await signup("tools-order@example.com");
+		const machine = await mint(access, "laptop");
+		const marks = Array.from({ length: 12 }, (_, i) =>
+			mark({
+				at: `2026-09-17T12:${String(i).padStart(2, "0")}:00.000Z`,
+				failed: true,
+			}),
+		);
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [
+				summary({
+					tools: { by_tool: { Bash: { calls: 12, failed: 12 } }, marks },
+				}),
+			],
+		});
+
+		const { body } = await read(access, machine.id, "s1");
+		expect(
+			body.session.tools?.marks.map((m) => (m.run as { index: number }).index),
+		).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+	});
+
+	it("another user's session is still a 404", async () => {
+		const owner = await signup("tools-owner@example.com");
+		const machine = await mint(owner, "laptop");
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ tools: tools() })],
+		});
+		const other = await signup("tools-intruder@example.com");
+
+		const { response } = await read(other, machine.id, "s1");
+		expect(response.status).toBe(404);
 	});
 });
 

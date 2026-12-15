@@ -1,0 +1,264 @@
+import { describe, expect, it } from "vitest";
+import { type StoredMark, type StoredTool, viewOf } from "./session-tools.js";
+
+const FP_A = "aaaaaaaaaaaaaaaa";
+const FP_B = "bbbbbbbbbbbbbbbb";
+
+function at(minute: number): string {
+	return `2026-12-14T10:${String(minute).padStart(2, "0")}:00.000Z`;
+}
+
+/** Marks in the order given: seq follows the position, `at` the minute. */
+function marks(
+	...rows: {
+		minute: number;
+		tool?: string;
+		program?: string | null;
+		fingerprint?: string;
+		failed: boolean;
+	}[]
+): StoredMark[] {
+	return rows.map((row, seq) => ({
+		seq,
+		at: at(row.minute),
+		tool: row.tool ?? "Bash",
+		program: row.program === undefined ? null : row.program,
+		fingerprint: row.fingerprint ?? FP_A,
+		failed: row.failed ? 1 : 0,
+	}));
+}
+
+const TOOLS: StoredTool[] = [
+	{ tool: "Read", calls: 5, failed: 0 },
+	{ tool: "Bash", calls: 5, failed: 4 },
+	{ tool: "Edit", calls: 9, failed: 1 },
+];
+
+function view(stored: StoredMark[]) {
+	const result = viewOf(TOOLS, stored);
+	if (!result) throw new Error("expected a view");
+	return result;
+}
+
+describe("viewOf", () => {
+	it("is null when the session has no tool rows", () => {
+		expect(viewOf([], marks({ minute: 1, failed: true }))).toBeNull();
+	});
+
+	it("sorts tools by calls, then name, and sums the totals", () => {
+		const result = view([]);
+		expect(result.tools.map((t) => t.tool)).toEqual(["Edit", "Bash", "Read"]);
+		expect(result.calls).toBe(19);
+		expect(result.failed).toBe(5);
+		expect(result.marks).toEqual([]);
+		expect(result.repeats).toEqual([]);
+	});
+
+	it("a single failure is no run", () => {
+		const result = view(marks({ minute: 1, failed: true }));
+		expect(result.marks).toEqual([
+			{
+				at: at(1),
+				tool: "Bash",
+				program: null,
+				failed: true,
+				run: null,
+				after: null,
+			},
+		]);
+		expect(result.repeats).toEqual([]);
+	});
+
+	it("two failures in a row are a run of 2", () => {
+		const result = view(
+			marks(
+				{ minute: 1, failed: true, program: "git" },
+				{ minute: 2, failed: true, program: "git" },
+			),
+		);
+		expect(result.marks.map((m) => m.run)).toEqual([
+			{ index: 1, of: 2 },
+			{ index: 2, of: 2 },
+		]);
+		expect(result.repeats).toEqual([
+			{
+				tool: "Bash",
+				program: "git",
+				failures: 2,
+				first_at: at(1),
+				last_at: at(2),
+				recovered_at: null,
+			},
+		]);
+	});
+
+	it("three is a run of 3", () => {
+		const result = view(
+			marks(
+				{ minute: 1, failed: true },
+				{ minute: 2, failed: true },
+				{ minute: 3, failed: true },
+			),
+		);
+		expect(result.marks.map((m) => m.run)).toEqual([
+			{ index: 1, of: 3 },
+			{ index: 2, of: 3 },
+			{ index: 3, of: 3 },
+		]);
+		expect(result.repeats[0]?.failures).toBe(3);
+	});
+
+	it("four is a run of 4", () => {
+		const result = view(
+			marks(
+				{ minute: 1, failed: true },
+				{ minute: 2, failed: true },
+				{ minute: 3, failed: true },
+				{ minute: 4, failed: true },
+			),
+		);
+		expect(result.marks.map((m) => m.run)).toEqual([
+			{ index: 1, of: 4 },
+			{ index: 2, of: 4 },
+			{ index: 3, of: 4 },
+			{ index: 4, of: 4 },
+		]);
+		expect(result.repeats[0]).toMatchObject({
+			failures: 4,
+			first_at: at(1),
+			last_at: at(4),
+		});
+	});
+
+	it("a later pass of the same fingerprint recovers the run, and its mark carries after", () => {
+		const result = view(
+			marks(
+				{ minute: 1, failed: true },
+				{ minute: 2, failed: true },
+				{ minute: 3, failed: false },
+			),
+		);
+		expect(result.marks[2]).toEqual({
+			at: at(3),
+			tool: "Bash",
+			program: null,
+			failed: false,
+			run: null,
+			after: 2,
+		});
+		expect(result.repeats[0]?.recovered_at).toBe(at(3));
+		expect(result.failure_marks).toBe(2);
+	});
+
+	it("a pass after a single failure carries after 1 and recovers no repeat", () => {
+		const result = view(
+			marks({ minute: 1, failed: true }, { minute: 2, failed: false }),
+		);
+		expect(result.marks[1]?.after).toBe(1);
+		expect(result.repeats).toEqual([]);
+	});
+
+	it("a pass in between breaks the run into two", () => {
+		const result = view(
+			marks(
+				{ minute: 1, failed: true },
+				{ minute: 2, failed: true },
+				{ minute: 3, failed: false },
+				{ minute: 4, failed: true },
+				{ minute: 5, failed: true },
+			),
+		);
+		expect(result.repeats).toEqual([
+			{
+				tool: "Bash",
+				program: null,
+				failures: 2,
+				first_at: at(1),
+				last_at: at(2),
+				recovered_at: at(3),
+			},
+			{
+				tool: "Bash",
+				program: null,
+				failures: 2,
+				first_at: at(4),
+				last_at: at(5),
+				recovered_at: null,
+			},
+		]);
+		expect(result.marks.map((m) => m.run?.index ?? null)).toEqual([
+			1,
+			2,
+			null,
+			1,
+			2,
+		]);
+	});
+
+	it("a different fingerprint never joins a run, even for the same tool", () => {
+		const result = view(
+			marks(
+				{ minute: 1, failed: true, fingerprint: FP_A },
+				{ minute: 2, failed: true, fingerprint: FP_B },
+				{ minute: 3, failed: true, fingerprint: FP_A },
+			),
+		);
+		expect(result.marks.map((m) => m.run)).toEqual([
+			{ index: 1, of: 2 },
+			null,
+			{ index: 2, of: 2 },
+		]);
+		expect(result.repeats).toHaveLength(1);
+		expect(result.repeats[0]?.first_at).toBe(at(1));
+	});
+
+	it("a pass does not end another fingerprint's run", () => {
+		const result = view(
+			marks(
+				{ minute: 1, failed: true, fingerprint: FP_A },
+				{ minute: 2, failed: false, fingerprint: FP_B },
+				{ minute: 3, failed: true, fingerprint: FP_A },
+			),
+		);
+		expect(result.repeats[0]?.recovered_at).toBeNull();
+		expect(result.marks[1]?.after).toBeNull();
+	});
+
+	it("a run with no pass did not recover", () => {
+		const result = view(
+			marks({ minute: 1, failed: true }, { minute: 2, failed: true }),
+		);
+		expect(result.repeats[0]?.recovered_at).toBeNull();
+	});
+
+	it("orders repeats by first_at and takes program from the first failure", () => {
+		const result = view(
+			marks(
+				{ minute: 1, failed: true, fingerprint: FP_A, program: "git" },
+				{ minute: 2, failed: true, fingerprint: FP_B, tool: "Edit" },
+				{ minute: 3, failed: true, fingerprint: FP_B, tool: "Edit" },
+				{ minute: 4, failed: true, fingerprint: FP_A, program: "npm" },
+			),
+		);
+		expect(result.repeats.map((r) => [r.tool, r.program, r.first_at])).toEqual([
+			["Bash", "git", at(1)],
+			["Edit", null, at(2)],
+		]);
+	});
+
+	it("the view never carries a fingerprint or a seq", () => {
+		const result = view(
+			marks({ minute: 1, failed: true }, { minute: 2, failed: true }),
+		);
+		const text = JSON.stringify(result);
+		expect(text).not.toContain(FP_A);
+		expect(text).not.toContain("fingerprint");
+		expect(text).not.toContain("seq");
+	});
+
+	it("failure_marks below failed means the marks were capped", () => {
+		const result = view(marks({ minute: 1, failed: true }));
+		expect(result.failure_marks).toBe(1);
+		expect(result.failure_marks).toBeLessThan(result.failed);
+	});
+});

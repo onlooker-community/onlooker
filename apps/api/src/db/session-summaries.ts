@@ -4,7 +4,12 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Cost, SessionUsage } from "../pricing.js";
 import { client } from "./client.js";
 import { BROWSE_MAX_LIMIT, InvalidCursorError } from "./lessons.js";
-import { type SessionToolsInput, toolsStatements } from "./session-tools.js";
+import {
+	readSessionTools,
+	type SessionToolsInput,
+	type SessionToolsView,
+	toolsStatements,
+} from "./session-tools.js";
 import {
 	parseUsage,
 	usageColumn,
@@ -268,6 +273,12 @@ export interface SessionSummaryRow {
 	usage: SessionUsage | null;
 	/** Estimated at list prices from `usage`; null exactly when it is. */
 	cost: Cost | null;
+	/**
+	 * The session's tools, on the single-session read only; the list leaves
+	 * the key out. Null when the session has none on record, which is not
+	 * zero calls (ONL-355).
+	 */
+	tools?: SessionToolsView | null;
 }
 
 export interface SessionSummariesPage {
@@ -594,12 +605,15 @@ export async function getSessionSummary(
 			.first<SessionRef>();
 	};
 
-	const [earlier, later] = await Promise.all([
+	const [earlier, later, tools] = await Promise.all([
 		neighbor("earlier"),
 		neighbor("later"),
+		// The row above is this user's, so the tool rows read for the same
+		// (user, machine, session) are too.
+		readSessionTools(db, userId, row.machine_id, row.session_id),
 	]);
 	return {
-		session: toSessionSummaryRow(row),
+		session: { ...toSessionSummaryRow(row), tools },
 		earlier: earlier ?? null,
 		later: later ?? null,
 	};
