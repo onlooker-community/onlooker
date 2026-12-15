@@ -1842,3 +1842,335 @@ describe("migration 0026", () => {
 		await db().prepare(`DROP TABLE ${table}`).run();
 	});
 });
+
+// ONL-355: per-session tool counts and marks.
+function mark(overrides: Record<string, unknown> = {}) {
+	return {
+		at: "2026-09-17T12:30:00.000Z",
+		tool: "Bash",
+		program: "pnpm",
+		fingerprint: "0123456789abcdef",
+		failed: false,
+		...overrides,
+	};
+}
+
+function tools(overrides: Record<string, unknown> = {}) {
+	return {
+		by_tool: { Bash: { calls: 3, failed: 1 }, Read: { calls: 2, failed: 0 } },
+		marks: [mark()],
+		...overrides,
+	};
+}
+
+async function toolRows(machineId: string, sessionId = "s1") {
+	const { results } = await db()
+		.prepare(
+			"SELECT tool, calls, failed FROM session_tools WHERE machine_id = ? AND session_id = ? ORDER BY tool",
+		)
+		.bind(machineId, sessionId)
+		.all<{ tool: string; calls: number; failed: number }>();
+	return results;
+}
+
+async function markRows(machineId: string, sessionId = "s1") {
+	const { results } = await db()
+		.prepare(
+			"SELECT seq, at, tool, program, fingerprint, failed FROM session_tool_marks WHERE machine_id = ? AND session_id = ? ORDER BY seq",
+		)
+		.bind(machineId, sessionId)
+		.all<Record<string, unknown>>();
+	return results;
+}
+
+function deleteTools(token: string): Promise<Response> {
+	return exports.default.fetch(`${BASE}/machine/session-tools`, {
+		method: "DELETE",
+		headers: { Authorization: `Bearer ${token}` },
+	});
+}
+
+describe("tools", () => {
+	it("stores a session's tools and replaces them on re-report, never adding", async () => {
+		const access = await signup("tools-store@example.com");
+		const machine = await mint(access, "laptop");
+
+		const first = await post(machine.token, {
+			schema_version: 1,
+			sessions: [
+				summary({
+					tools: tools({
+						marks: [mark(), mark({ tool: "Read", program: undefined })],
+					}),
+				}),
+			],
+		});
+		expect(first.status).toBe(200);
+		expect(await toolRows(machine.id)).toEqual([
+			{ tool: "Bash", calls: 3, failed: 1 },
+			{ tool: "Read", calls: 2, failed: 0 },
+		]);
+		const marks = await markRows(machine.id);
+		expect(marks).toEqual([
+			{
+				seq: 0,
+				at: "2026-09-17T12:30:00.000Z",
+				tool: "Bash",
+				program: "pnpm",
+				fingerprint: "0123456789abcdef",
+				failed: 0,
+			},
+			{
+				seq: 1,
+				at: "2026-09-17T12:30:00.000Z",
+				tool: "Read",
+				program: null,
+				fingerprint: "0123456789abcdef",
+				failed: 0,
+			},
+		]);
+
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [
+				summary({
+					tools: tools({
+						by_tool: { Bash: { calls: 5, failed: 2 } },
+						marks: [mark({ failed: true })],
+					}),
+				}),
+			],
+		});
+		expect(await toolRows(machine.id)).toEqual([
+			{ tool: "Bash", calls: 5, failed: 2 },
+		]);
+		expect(await markRows(machine.id)).toHaveLength(1);
+		expect((await markRows(machine.id))[0].failed).toBe(1);
+	});
+
+	it("keeps stored tools when a report has no tools field", async () => {
+		const access = await signup("tools-keep@example.com");
+		const machine = await mint(access, "laptop");
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ tools: tools() })],
+		});
+		await post(machine.token, { schema_version: 1, sessions: [summary()] });
+		expect(await toolRows(machine.id)).toHaveLength(2);
+		expect(await markRows(machine.id)).toHaveLength(1);
+	});
+
+	it("clears tools on null", async () => {
+		const access = await signup("tools-null@example.com");
+		const machine = await mint(access, "laptop");
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ tools: tools() })],
+		});
+		const response = await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ tools: null })],
+		});
+		expect(response.status).toBe(200);
+		expect(await toolRows(machine.id)).toEqual([]);
+		expect(await markRows(machine.id)).toEqual([]);
+	});
+
+	it("accepts the overflow tool and an empty report", async () => {
+		const access = await signup("tools-other@example.com");
+		const machine = await mint(access, "laptop");
+		const response = await post(machine.token, {
+			schema_version: 1,
+			sessions: [
+				summary({
+					tools: {
+						by_tool: { "(other)": { calls: 4, failed: 0 } },
+						marks: [mark({ tool: "(other)", program: undefined })],
+					},
+				}),
+				summary({ session_id: "s2", tools: { by_tool: {}, marks: [] } }),
+			],
+		});
+		expect(response.status).toBe(200);
+		expect(await toolRows(machine.id)).toEqual([
+			{ tool: "(other)", calls: 4, failed: 0 },
+		]);
+	});
+
+	describe("refuses what the CLI would never send", () => {
+		const by = (name: string, counts: Record<string, unknown>) =>
+			tools({ by_tool: { [name]: counts } });
+		const one = (overrides: Record<string, unknown>) =>
+			tools({ marks: [mark(overrides)] });
+		const cases: Array<[string, unknown]> = [
+			["a tool name outside the pattern", by("a b", { calls: 1, failed: 0 })],
+			[
+				"a tool name too long",
+				by(`t${"x".repeat(128)}`, { calls: 1, failed: 0 }),
+			],
+			["a mark's tool outside the pattern", one({ tool: "a/b" })],
+			["a program outside the pattern", one({ program: "Bad Prog" })],
+			["a program as a number", one({ program: 1 })],
+			["a fingerprint outside the pattern", one({ fingerprint: "XYZ" })],
+			["a fingerprint too long", one({ fingerprint: "0123456789abcdef0" })],
+			["a negative count", by("Bash", { calls: -1, failed: 0 })],
+			["a fractional count", by("Bash", { calls: 1.5, failed: 0 })],
+			["a count over the cap", by("Bash", { calls: 1_000_001, failed: 0 })],
+			["more failures than calls", by("Bash", { calls: 1, failed: 2 })],
+			["an extra count field", by("Bash", { calls: 1, failed: 0, extra: 1 })],
+			[
+				"too many tools",
+				tools({
+					by_tool: Object.fromEntries(
+						Array.from({ length: 65 }, (_, i) => [
+							`T${i}`,
+							{ calls: 1, failed: 0 },
+						]),
+					),
+				}),
+			],
+			[
+				"too many marks",
+				tools({ marks: Array.from({ length: 101 }, () => mark()) }),
+			],
+			["a mark's time that is not a time", one({ at: "later" })],
+			["a mark's failed as a number", one({ failed: 1 })],
+			["an unknown key in a mark", one({ input: "ls" })],
+			["an unknown key in tools", tools({ command: "ls" })],
+			["no marks", { by_tool: {} }],
+			["no by_tool", { marks: [] }],
+			["an array", []],
+			["a string", "Bash"],
+		];
+
+		for (const [name, value] of cases) {
+			it(name, async () => {
+				const access = await signup("tools-refused@example.com");
+				const machine = await mint(access, "laptop");
+				const response = await post(machine.token, {
+					schema_version: 1,
+					sessions: [summary({ tools: value })],
+				});
+				expect(response.status).toBe(400);
+				expect(await response.json()).toMatchObject({
+					error: { code: "invalid_sessions" },
+				});
+				expect(await toolRows(machine.id)).toEqual([]);
+			});
+		}
+	});
+});
+
+describe("DELETE /machine/session-tools", () => {
+	it("clears only this machine's rows, and another user's machine is untouched", async () => {
+		const access = await signup("tools-clear@example.com");
+		const laptop = await mint(access, "laptop");
+		const desktop = await mint(access, "desktop");
+		const other = await mint(await signup("tools-other-user@example.com"), "x");
+		for (const machine of [laptop, desktop, other]) {
+			await post(machine.token, {
+				schema_version: 1,
+				sessions: [
+					summary({ tools: tools() }),
+					summary({ session_id: "s2", tools: tools() }),
+				],
+			});
+		}
+
+		const response = await deleteTools(laptop.token);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ cleared: 2 });
+
+		expect(await toolRows(laptop.id)).toEqual([]);
+		expect(await markRows(laptop.id, "s2")).toEqual([]);
+		expect(await toolRows(desktop.id)).toHaveLength(2);
+		expect(await markRows(desktop.id)).toHaveLength(1);
+		expect(await toolRows(other.id, "s2")).toHaveLength(2);
+		expect(await markRows(other.id, "s2")).toHaveLength(1);
+	});
+
+	it("needs a machine token", async () => {
+		const access = await signup("tools-browser@example.com");
+		const response = await exports.default.fetch(
+			`${BASE}/machine/session-tools`,
+			{ method: "DELETE", headers: { Authorization: `Bearer ${access}` } },
+		);
+		expect(response.status).toBe(401);
+	});
+});
+
+describe("pruning a session removes its tool rows", () => {
+	it("cascades from session_summaries", async () => {
+		const now = new Date("2026-09-17T00:00:00.000Z");
+		const access = await signup("tools-prune@example.com");
+		const machine = await mint(access, "laptop");
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [
+				summary({
+					session_id: "old",
+					started_at: new Date(now.getTime() - 200 * DAY_MS).toISOString(),
+					tools: tools(),
+				}),
+				summary({
+					session_id: "recent",
+					started_at: new Date(now.getTime() - 10 * DAY_MS).toISOString(),
+					tools: tools(),
+				}),
+			],
+		});
+
+		// Not asserted on the count: it includes the rows the cascade removed.
+		await pruneSessionSummaries(db(), now);
+		const { results: kept } = await db()
+			.prepare("SELECT session_id FROM session_summaries WHERE machine_id = ?")
+			.bind(machine.id)
+			.all();
+		expect(kept.map((r) => r.session_id)).toEqual(["recent"]);
+
+		expect(await toolRows(machine.id, "old")).toEqual([]);
+		expect(await markRows(machine.id, "old")).toEqual([]);
+		expect(await toolRows(machine.id, "recent")).toHaveLength(2);
+		expect(await markRows(machine.id, "recent")).toHaveLength(1);
+	});
+});
+
+describe("migration 0029", () => {
+	const statements =
+		env.TEST_MIGRATIONS.find((m) => m.name.startsWith("0029_"))?.queries ?? [];
+
+	it("is the two tool tables and their indexes", () => {
+		const sql = statements.join("\n");
+		expect(sql).toContain("CREATE TABLE `session_tools`");
+		expect(sql).toContain("CREATE TABLE `session_tool_marks`");
+		expect(sql).toContain("session_tools_session_idx");
+		expect(sql).toContain("session_tool_marks_session_idx");
+	});
+
+	// The shipped statements, run on a database whose sessions already exist,
+	// as production's do: they keep their data, and have no tools on record.
+	it("leaves existing sessions as they were, with no tool rows", async () => {
+		const access = await signup("tools-before@example.com");
+		const machine = await mint(access, "laptop");
+		await post(machine.token, { schema_version: 1, sessions: [summary()] });
+
+		await db().prepare("DROP TABLE session_tool_marks").run();
+		await db().prepare("DROP TABLE session_tools").run();
+		for (const statement of statements) await db().prepare(statement).run();
+
+		const row = await db()
+			.prepare(
+				"SELECT session_id, event_count FROM session_summaries WHERE machine_id = ?",
+			)
+			.bind(machine.id)
+			.first();
+		expect(row).toEqual({ session_id: "s1", event_count: 25 });
+		expect(await toolRows(machine.id)).toEqual([]);
+
+		await post(machine.token, {
+			schema_version: 1,
+			sessions: [summary({ tools: tools() })],
+		});
+		expect(await toolRows(machine.id)).toHaveLength(2);
+	});
+});

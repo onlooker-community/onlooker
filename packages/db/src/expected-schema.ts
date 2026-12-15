@@ -786,6 +786,118 @@ export const EXPECTED_SCHEMA = {
 			},
 		],
 	},
+	session_tool_marks: {
+		columns: [
+			{
+				name: "user_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "machine_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 1,
+			},
+			{
+				name: "session_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 3,
+			},
+			{
+				name: "seq",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 2,
+			},
+			{
+				name: "at",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "tool",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "program",
+				type: "TEXT",
+				notnull: 0,
+				pk: 0,
+			},
+			{
+				name: "fingerprint",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "failed",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+		],
+		indexes: [
+			{
+				name: "session_tool_marks_session_idx",
+				unique: false,
+				columns: ["machine_id", "session_id"],
+			},
+		],
+	},
+	session_tools: {
+		columns: [
+			{
+				name: "user_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "machine_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 1,
+			},
+			{
+				name: "session_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 2,
+			},
+			{
+				name: "tool",
+				type: "TEXT",
+				notnull: 1,
+				pk: 3,
+			},
+			{
+				name: "calls",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "failed",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+		],
+		indexes: [
+			{
+				name: "session_tools_session_idx",
+				unique: false,
+				columns: ["machine_id", "session_id"],
+			},
+		],
+	},
 	session_usage: {
 		columns: [
 			{

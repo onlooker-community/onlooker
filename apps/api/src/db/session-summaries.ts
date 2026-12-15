@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Cost, SessionUsage } from "../pricing.js";
 import { client } from "./client.js";
 import { BROWSE_MAX_LIMIT, InvalidCursorError } from "./lessons.js";
+import { type SessionToolsInput, toolsStatements } from "./session-tools.js";
 import {
 	parseUsage,
 	usageColumn,
@@ -72,6 +73,12 @@ export interface SessionSummaryInput {
 	 * `title`.
 	 */
 	usage?: SessionUsage | null;
+	/**
+	 * Per-tool call counts and marks (ONL-355), already validated by the
+	 * route. Absent keeps what's stored, null clears it, an object replaces
+	 * it, as for `usage`.
+	 */
+	tools?: SessionToolsInput | null;
 }
 
 /** One repository's share of a session. Mirrors the CLI's own ProjectCount. */
@@ -213,6 +220,13 @@ export async function putSessionSummaries(
 				machineId,
 				summary.session_id,
 				summary.usage,
+			),
+			...toolsStatements(
+				drizzle,
+				userId,
+				machineId,
+				summary.session_id,
+				summary.tools,
 			),
 		];
 	});
