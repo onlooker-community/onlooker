@@ -6,11 +6,13 @@ import { listMachines, type Machine } from "../api/machinesApi";
 import {
 	getSession,
 	type SessionDetail,
+	type SessionGitView,
 	type SessionRef,
 	type SessionSummary,
 	type SessionToolsView,
 	type ToolRepeat,
 } from "../api/sessionsApi";
+import { BranchBadge } from "../components/BranchStatus";
 import { RepositoryName } from "../components/ProjectName";
 import { PALETTE } from "../components/palette";
 import { SessionTitle } from "../components/SessionRow";
@@ -24,6 +26,7 @@ import {
 	Panel,
 } from "../components/ui";
 import { describeError } from "../lib/apiErrors";
+import { badgeText, dayLabel, minutesText } from "../lib/gitContext";
 import { readerTimeZone } from "../lib/pluginTrend";
 import { projectPath } from "../lib/projectPath";
 import {
@@ -530,6 +533,239 @@ function ToolSections({
 	);
 }
 
+/**
+ * " It ended on feat/x after 3 new commits." (ONL-360). The commits clause
+ * only when this session's own commits could be counted; nothing at all
+ * without a branch on record.
+ */
+function GitLeadClause({ git }: { git: SessionGitView | null }) {
+	if (!git?.branch) return null;
+	return (
+		<span data-testid="session-git-lead">
+			{" It ended on "}
+			<LeadValue>{git.branch}</LeadValue>
+			{git.commits_during === null ? null : (
+				<>
+					{" after "}
+					<LeadValue>{plural(git.commits_during, "new commit")}</LeadValue>
+				</>
+			)}
+			.
+		</span>
+	);
+}
+
+/** One label and value in the Git section. */
+function GitRow({ label, children }: { label: string; children: ReactNode }) {
+	return (
+		<div style={ROW}>
+			<dt style={{ color: PALETTE.muted }}>{label}</dt>
+			<dd style={{ margin: "0 0 0 auto", fontVariantNumeric: "tabular-nums" }}>
+				{children}
+			</dd>
+		</div>
+	);
+}
+
+/**
+ * The branch this session ended on, what it counted, whether the branch
+ * reached main since, and every session on it (ONL-360). A row whose value
+ * is null is left out, never shown as 0, and the head is never shown.
+ */
+function GitSection({
+	session,
+	labels,
+	tz,
+}: {
+	session: SessionSummary;
+	labels: LabelMap;
+	tz: string;
+}) {
+	const git = session.git ?? null;
+	if (!git) {
+		return (
+			<div
+				data-testid="session-git-off"
+				style={{ marginBottom: "var(--space-7)" }}
+			>
+				<Caption>
+					Branches need git context. Turn it on with{" "}
+					<code>onlooker git-context on</code>.
+				</Caption>
+			</div>
+		);
+	}
+	const href = projectPath(git.project_key, git.project_machine_id);
+	const projectName =
+		labels.get(labelIdentity(git.project_key, git.project_machine_id)) ??
+		git.project_key;
+	const status = session.branch_status ?? null;
+	const branch = session.branch_sessions ?? null;
+
+	return (
+		<div data-testid="session-git" style={{ marginBottom: "var(--space-7)" }}>
+			<Panel title="Git" icon="Document" open>
+				<Caption>
+					Worked out from the repository’s history when the session was synced.
+					Only a branch name and counts are kept, never the changes themselves.
+				</Caption>
+				<div
+					style={{
+						display: "grid",
+						gridTemplateColumns:
+							"repeat(auto-fit, minmax(min(420px, 100%), 1fr))",
+						gap: "var(--space-7)",
+					}}
+				>
+					<dl style={{ margin: 0 }}>
+						{git.branch === null ? null : (
+							<GitRow label="Branch">
+								<Link
+									to={href}
+									style={{
+										display: "inline-flex",
+										alignItems: "center",
+										minHeight: "44px",
+										fontFamily: "var(--font-data)",
+										color: PALETTE.accent,
+										wordBreak: "break-all",
+									}}
+								>
+									{git.branch}
+								</Link>
+							</GitRow>
+						)}
+						{git.commits_during === null ? null : (
+							<GitRow label="Commits made in this session">
+								<strong style={{ color: "var(--ink-hi)" }}>
+									{git.commits_during.toLocaleString()}
+								</strong>
+							</GitRow>
+						)}
+						{git.ahead_of_default === null ? null : (
+							<GitRow label="Commits ahead of main">
+								{git.ahead_of_default.toLocaleString()}
+							</GitRow>
+						)}
+						{status && git.branch !== null && status.state !== "default" ? (
+							<GitRow label="Since then">
+								<BranchBadge
+									state={status.state}
+									text={badgeText(status, tz)}
+								/>
+							</GitRow>
+						) : null}
+					</dl>
+					{branch && branch.sessions.length > 0 ? (
+						<div data-testid="session-git-branch">
+							<p style={{ margin: "0 0 var(--space-2)", color: PALETTE.muted }}>
+								{`All ${plural(branch.total, "session")} on this branch`}
+								{branch.commits === null
+									? ""
+									: `, ${plural(branch.commits, "commit")}`}
+								{`, ${minutesText(branch.minutes)}.`}
+							</p>
+							<ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
+								{branch.sessions.map((other) => {
+									const current =
+										other.machine_id === session.machine_id &&
+										other.session_id === session.session_id;
+									const ms = durationMsOf(other);
+									const tail = [
+										ms === null ? "" : formatDurationMs(ms),
+										other.commits_during === null
+											? ""
+											: plural(other.commits_during, "commit"),
+									]
+										.filter(Boolean)
+										.join(" · ");
+									const label = other.title ?? "Untitled session";
+									return (
+										<li
+											key={`${other.machine_id}:${other.session_id}`}
+											aria-current={current ? "page" : undefined}
+											style={{
+												...ROW,
+												...(current
+													? {
+															borderLeft: `4px solid ${PALETTE.accent}`,
+															paddingLeft: "var(--space-3)",
+															background: "var(--panel)",
+														}
+													: {}),
+											}}
+										>
+											<span style={{ minWidth: "6rem", color: PALETTE.muted }}>
+												{dayLabel(other.started_at, tz)}
+											</span>
+											{current ? (
+												<span
+													style={{ fontWeight: 700, color: "var(--ink-hi)" }}
+												>
+													{label}{" "}
+													<span
+														style={{
+															marginLeft: "var(--space-1)",
+															padding: "0 var(--space-1)",
+															border: `2px solid ${PALETTE.border}`,
+															fontWeight: 400,
+															color: PALETTE.muted,
+														}}
+													>
+														This session
+													</span>
+												</span>
+											) : (
+												<Link
+													to={sessionPath(other.machine_id, other.session_id)}
+													style={{
+														display: "inline-flex",
+														alignItems: "center",
+														minHeight: "44px",
+														fontWeight: 700,
+														color: PALETTE.accent,
+													}}
+												>
+													{label}
+												</Link>
+											)}
+											<span
+												style={{ marginLeft: "auto", color: PALETTE.muted }}
+											>
+												{tail}
+											</span>
+										</li>
+									);
+								})}
+							</ul>
+							{branch.total > branch.sessions.length ? (
+								<p
+									style={{ margin: "var(--space-2) 0 0", color: PALETTE.muted }}
+								>
+									{`The first ${branch.sessions.length} are listed.`}
+								</p>
+							) : null}
+							<p style={{ margin: "var(--space-3) 0 0" }}>
+								<Link
+									to={href}
+									style={{
+										display: "inline-flex",
+										alignItems: "center",
+										minHeight: "44px",
+										color: PALETTE.accent,
+									}}
+								>
+									{`See the branch in ${projectName}`}
+								</Link>
+							</p>
+						</div>
+					) : null}
+				</div>
+			</Panel>
+		</div>
+	);
+}
+
 export default function SessionDetailPage() {
 	const { machineId = "", sessionId = "" } = useParams();
 	const navigate = useNavigate();
@@ -731,6 +967,7 @@ function Detail({
 						{clauses.length > 0 ? "." : null}
 					</>
 				)}
+				<GitLeadClause git={session.git ?? null} />
 			</Lead>
 
 			<div style={{ marginBottom: "var(--space-7)" }}>
@@ -768,6 +1005,8 @@ function Detail({
 					]}
 				/>
 			</div>
+
+			<GitSection session={session} labels={labels} tz={tz} />
 
 			{failures.length > 0 || findings.length > 0 ? (
 				<div
