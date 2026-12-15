@@ -1,7 +1,9 @@
 import { AuthApiError } from "@onlooker/auth-react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readerTimeZone } from "../lib/pluginTrend";
+import { clockTime } from "../lib/sessionTools";
 
 const mocks = vi.hoisted(() => ({
 	getSession: vi.fn(),
@@ -316,5 +318,324 @@ describe("SessionDetailPage", () => {
 		const header = await screen.findByTestId("session-header");
 		expect(header.textContent).not.toContain("one machine");
 		expect(header.textContent).not.toMatch(/· $/);
+	});
+});
+
+// ONL-355. Times go through the page's own clock in the reader's zone.
+const at = (hhmm: string) => `2026-08-20T${hhmm}:00.000Z`;
+const clock = (hhmm: string) => clockTime(at(hhmm), readerTimeZone());
+
+function tools(overrides: Record<string, unknown> = {}) {
+	return {
+		tools: [
+			{ tool: "Bash", calls: 30, failed: 4 },
+			{ tool: "Read", calls: 15, failed: 0 },
+			{ tool: "mcp__curator__save_note", calls: 5, failed: 2 },
+		],
+		calls: 50,
+		failed: 6,
+		marks: [
+			{
+				at: at("09:09"),
+				tool: "Bash",
+				program: "git",
+				failed: true,
+				run: null,
+				after: null,
+			},
+			{
+				at: at("09:12"),
+				tool: "Bash",
+				program: "pnpm",
+				failed: true,
+				run: { index: 1, of: 3 },
+				after: null,
+			},
+			{
+				at: at("09:14"),
+				tool: "Bash",
+				program: "pnpm",
+				failed: true,
+				run: { index: 2, of: 3 },
+				after: null,
+			},
+			{
+				at: at("09:16"),
+				tool: "Bash",
+				program: "pnpm",
+				failed: true,
+				run: { index: 3, of: 3 },
+				after: null,
+			},
+			{
+				at: at("09:21"),
+				tool: "Bash",
+				program: "pnpm",
+				failed: false,
+				run: null,
+				after: 3,
+			},
+			{
+				at: at("09:33"),
+				tool: "mcp__curator__save_note",
+				program: null,
+				failed: true,
+				run: { index: 1, of: 2 },
+				after: null,
+			},
+			{
+				at: at("09:34"),
+				tool: "mcp__curator__save_note",
+				program: null,
+				failed: true,
+				run: { index: 2, of: 2 },
+				after: null,
+			},
+		],
+		failure_marks: 6,
+		repeats: [
+			{
+				tool: "Bash",
+				program: "pnpm",
+				failures: 3,
+				first_at: at("09:12"),
+				last_at: at("09:16"),
+				recovered_at: at("09:21"),
+			},
+			{
+				tool: "mcp__curator__save_note",
+				program: null,
+				failures: 2,
+				first_at: at("09:33"),
+				last_at: at("09:34"),
+				recovered_at: null,
+			},
+		],
+		...overrides,
+	};
+}
+
+function withTools(
+	toolOverrides: Record<string, unknown> = {},
+	sessionOverrides: Record<string, unknown> = {},
+) {
+	mocks.getSession.mockResolvedValue({
+		session: session({ tools: tools(toolOverrides), ...sessionOverrides }),
+		earlier: null,
+		later: null,
+	});
+}
+
+describe("SessionDetailPage tool usage", () => {
+	it("leads with tool calls and the loop that recovered", async () => {
+		withTools();
+		renderAt();
+		const lead = await screen.findByTestId("session-headline");
+		expect(lead.textContent).toBe(
+			"This session ran 38m and made 50 tool calls. 6 failed, and one Bash · pnpm call failed 3 times in a row before it passed.",
+		);
+	});
+
+	it("says when the longest loop never passed", async () => {
+		withTools({
+			repeats: [
+				{
+					tool: "Edit",
+					program: null,
+					failures: 4,
+					first_at: at("09:12"),
+					last_at: at("09:16"),
+					recovered_at: null,
+				},
+			],
+		});
+		renderAt();
+		const lead = await screen.findByTestId("session-headline");
+		expect(lead.textContent).toBe(
+			"This session ran 38m and made 50 tool calls. 6 failed, and one Edit call failed 4 times in a row and did not pass.",
+		);
+	});
+
+	it("ends the count plainly with failures but no loop", async () => {
+		withTools({ repeats: [] });
+		renderAt();
+		const lead = await screen.findByTestId("session-headline");
+		expect(lead.textContent).toBe(
+			"This session ran 38m and made 50 tool calls. 6 failed.",
+		);
+	});
+
+	it("says none failed", async () => {
+		withTools({ failed: 0, marks: [], failure_marks: 0, repeats: [] });
+		renderAt();
+		const lead = await screen.findByTestId("session-headline");
+		expect(lead.textContent).toBe(
+			"This session ran 38m and made 50 tool calls. None failed.",
+		);
+	});
+
+	it("keeps the lead unchanged without tools", async () => {
+		mocks.getSession.mockResolvedValue({
+			session: session({ tools: null }),
+			earlier: null,
+			later: null,
+		});
+		renderAt();
+		const lead = await screen.findByTestId("session-headline");
+		expect(lead.textContent).toBe(
+			"This session ran 38m and took 6 prompts. Plugins produced output 7 times, and historian failed twice.",
+		);
+	});
+
+	it("shows no number without data", async () => {
+		mocks.getSession.mockResolvedValue({
+			session: session({ tools: null }),
+			earlier: null,
+			later: null,
+		});
+		renderAt();
+		await screen.findByTestId("session-headline");
+		expect(document.body.textContent).not.toMatch(/tool calls?/);
+		expect(screen.queryAllByText("0")).toEqual([]);
+		expect(screen.queryByTestId("session-tool-failures")).toBeNull();
+		expect(screen.queryByTestId("session-tool-repeats")).toBeNull();
+		expect(screen.queryByTestId("session-tools")).toBeNull();
+	});
+
+	it("shows the off-state line without tools, and only then", async () => {
+		mocks.getSession.mockResolvedValue({
+			session: session({ tools: null }),
+			earlier: null,
+			later: null,
+		});
+		const { unmount } = renderAt();
+		const off = await screen.findByTestId("session-tools-off");
+		expect(off.textContent).toBe(
+			"Tool failures need tool names. Turn them on with onlooker tool-usage on.",
+		);
+		expect(off.querySelector("button")).toBeNull();
+		unmount();
+
+		withTools();
+		renderAt();
+		await screen.findByTestId("session-tools");
+		expect(screen.queryByTestId("session-tools-off")).toBeNull();
+	});
+
+	it("swaps compactions for tool calls and failures in the numbers", async () => {
+		withTools();
+		renderAt();
+		const band = await screen.findByTestId("stat-band");
+		expect(band.textContent).toContain("50tool calls");
+		expect(band.textContent).toContain("6failed");
+		expect(band.textContent).not.toContain("compaction");
+		expect(band.textContent).toContain("6prompts");
+		expect(band.textContent).toContain("plugin failures");
+	});
+
+	it("adds tool findings after the plugin failures", async () => {
+		withTools();
+		renderAt();
+		const worth = await screen.findByTestId("session-worth-a-look");
+		const rows = Array.from(worth.querySelectorAll("p"), (p) => p.textContent);
+		expect(rows).toEqual([
+			"historian failed twice in this session. It produced output once as well.",
+			`A Bash · pnpm call failed 3 times in a row from ${clock("09:12")} to ${clock("09:16")}, then passed at ${clock("09:21")}. It cost about 9 minutes.`,
+			`curator · save_note failed twice, at ${clock("09:33")} and ${clock("09:34")}, and was not tried again.`,
+		]);
+	});
+
+	it("shows Worth a look for tool findings alone", async () => {
+		withTools({}, { counts_by_type: { "tool.file.read": 9 } });
+		renderAt();
+		const worth = await screen.findByTestId("session-worth-a-look");
+		expect(worth.textContent).toContain("A Bash · pnpm call failed 3 times");
+	});
+
+	it("gives the timeline a text alternative naming every mark", async () => {
+		withTools();
+		renderAt();
+		const panel = await screen.findByTestId("session-tool-failures");
+		expect(panel.textContent).toContain("Each mark is one failed tool call.");
+		const strip = within(panel).getByRole("img");
+		expect(strip.getAttribute("aria-label")).toBe(
+			[
+				`${clock("09:09")}, Bash · git failed`,
+				`${clock("09:12")}, Bash · pnpm failed`,
+				`${clock("09:14")}, Bash · pnpm failed`,
+				`${clock("09:16")}, Bash · pnpm failed`,
+				`${clock("09:21")}, Bash · pnpm passed after 3 failures`,
+				`${clock("09:33")}, curator · save_note failed`,
+				`${clock("09:34")}, curator · save_note failed`,
+			].join("; "),
+		);
+		const list = within(panel).getByTestId("session-tool-marks");
+		expect(list.children).toHaveLength(7);
+		expect(list.textContent).toContain("Failed once");
+		expect(list.textContent).toContain("Failed, 2 of 3");
+		expect(list.textContent).toContain("Passed, after 3 failures");
+	});
+
+	it("hides the timeline when there are no marks", async () => {
+		withTools({ marks: [], failure_marks: 0 });
+		renderAt();
+		await screen.findByTestId("session-tools");
+		expect(screen.queryByTestId("session-tool-failures")).toBeNull();
+	});
+
+	it("notes a capped list only when marks stop short of failures", async () => {
+		withTools({ failed: 140, failure_marks: 6 });
+		const { unmount } = renderAt();
+		const capped = await screen.findByTestId("session-tool-failures");
+		expect(capped.textContent).toContain(
+			"Showing the first 6 failures of 140.",
+		);
+		unmount();
+
+		withTools();
+		renderAt();
+		const whole = await screen.findByTestId("session-tool-failures");
+		expect(whole.textContent).not.toContain("Showing the first");
+	});
+
+	it("lists repeated failures and whether each recovered", async () => {
+		withTools();
+		renderAt();
+		const repeats = await screen.findByTestId("session-tool-repeats");
+		expect(repeats.textContent).toContain(
+			"The same call, failing again and again. Only the tool and the program name are shown, never what was passed to it.",
+		);
+		expect(repeats.textContent).toContain(
+			`The same call failed 3 times in a row, from ${clock("09:12")} to ${clock("09:16")}.`,
+		);
+		expect(repeats.textContent).toContain("Recovered");
+		expect(repeats.textContent).toContain("Did not recover");
+	});
+
+	it("tables the tools with each one's share of calls", async () => {
+		withTools();
+		renderAt();
+		const panel = await screen.findByTestId("session-tools");
+		const table = within(panel).getByRole("table");
+		const headers = within(table)
+			.getAllByRole("columnheader")
+			.map((th) => [th.textContent, th.getAttribute("scope")]);
+		expect(headers).toEqual([
+			["Tool", "col"],
+			["Calls", "col"],
+			["Failed", "col"],
+			["Share of calls", "col"],
+		]);
+		const rows = within(table).getAllByRole("row").slice(1);
+		expect(rows.map((r) => r.textContent)).toEqual([
+			"Bash304 failed",
+			"Read15—",
+			"curator · save_note52 failed",
+		]);
+		const widths = rows.map(
+			(r) =>
+				(r.querySelector("[data-share]") as HTMLElement | null)?.style.width,
+		);
+		expect(widths).toEqual(["60%", "30%", "10%"]);
 	});
 });

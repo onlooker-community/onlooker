@@ -7,6 +7,8 @@ import {
 	getSession,
 	type SessionDetail,
 	type SessionRef,
+	type SessionSummary,
+	type SessionToolsView,
 } from "../api/sessionsApi";
 import { RepositoryName } from "../components/ProjectName";
 import { PALETTE } from "../components/palette";
@@ -21,6 +23,7 @@ import {
 	Panel,
 } from "../components/ui";
 import { describeError } from "../lib/apiErrors";
+import { readerTimeZone } from "../lib/pluginTrend";
 import { projectPath } from "../lib/projectPath";
 import {
 	elapsedMs,
@@ -33,6 +36,19 @@ import {
 } from "../lib/sessionDetail";
 import { sessionPath } from "../lib/sessionPath";
 import { durationMsOf, formatDurationMs, plural } from "../lib/sessionRollup";
+import {
+	cappedNote,
+	clockTime,
+	markStatus,
+	repeatSentence,
+	shareRows,
+	timelineLabel,
+	timelinePlacement,
+	timelineTicks,
+	toolFindings,
+	toolLabel,
+	toolLead,
+} from "../lib/sessionTools";
 import { sessionCostStat } from "../lib/spend";
 
 // One session, on its own page (ONL-317). Reached from a Sessions row's time.
@@ -123,6 +139,355 @@ function PluginLine({ row }: { row: PluginRow }) {
 				</span>
 			) : null}
 		</div>
+	);
+}
+
+/** The lead after its length, when the session carried tool names. */
+function ToolLeadTail({ view }: { view: SessionToolsView }) {
+	const { calls, failed, loop } = toolLead(view);
+	return (
+		<>
+			{" and made "}
+			<LeadValue>{calls}</LeadValue>
+			{"."}
+			{failed === null ? (
+				" None failed."
+			) : (
+				<>
+					{" "}
+					<LeadValue>{failed}</LeadValue>
+					{" failed"}
+					{loop ? (
+						<>
+							{", and one "}
+							<LeadValue>{loop.label}</LeadValue>
+							{` call failed ${times(loop.failures)} in a row ${
+								loop.recovered ? "before it passed" : "and did not pass"
+							}.`}
+						</>
+					) : (
+						"."
+					)}
+				</>
+			)}
+		</>
+	);
+}
+
+const TABLE_HEADER = {
+	padding: "0 var(--space-3) var(--space-2) 0",
+	textAlign: "left",
+	fontFamily: "var(--font-data)",
+	fontSize: "var(--text-data-sm)",
+	fontWeight: "normal",
+	letterSpacing: "1px",
+	textTransform: "uppercase",
+	color: PALETTE.muted,
+	borderBottom: `2px solid ${PALETTE.border}`,
+	whiteSpace: "nowrap",
+} as const;
+
+const TABLE_CELL = {
+	padding: "var(--space-3) var(--space-3) var(--space-3) 0",
+	borderBottom: `2px solid ${PALETTE.border}`,
+	verticalAlign: "baseline",
+} as const;
+
+const NUMERIC = {
+	textAlign: "right",
+	fontVariantNumeric: "tabular-nums",
+} as const;
+
+const TICK = {
+	position: "absolute",
+	fontFamily: "var(--font-data)",
+	fontSize: "var(--text-data-sm)",
+	letterSpacing: "1px",
+	color: PALETTE.muted,
+	whiteSpace: "nowrap",
+} as const;
+
+/** A small square in a legend, saying which color is which. */
+function Swatch({ color }: { color: string }) {
+	return (
+		<span
+			aria-hidden="true"
+			style={{
+				display: "inline-block",
+				width: "10px",
+				height: "10px",
+				marginRight: "var(--space-1)",
+				background: color,
+			}}
+		/>
+	);
+}
+
+/**
+ * Failures over time, Repeated failures and Tools used (ONL-355). Only tool
+ * names, Bash's program and counts reach here; never what a tool was given.
+ */
+function ToolSections({
+	session,
+	view,
+	tz,
+}: {
+	session: SessionSummary;
+	view: SessionToolsView;
+	tz: string;
+}) {
+	const placed = timelinePlacement(view, session.started_at, session.ended_at);
+	const ticks = timelineTicks(view, session.started_at, session.ended_at, tz);
+	const capped = cappedNote(view);
+	const rows = shareRows(view);
+	return (
+		<>
+			{view.marks.length > 0 ? (
+				<div
+					data-testid="session-tool-failures"
+					style={{ marginBottom: "var(--space-7)" }}
+				>
+					<Panel title="Failures over time" open>
+						<Caption>Each mark is one failed tool call.</Caption>
+						<div
+							role="img"
+							aria-label={timelineLabel(view, tz)}
+							style={{ margin: "var(--space-5) 0 var(--space-2)" }}
+						>
+							<div
+								style={{
+									position: "relative",
+									height: "28px",
+									background: PALETTE.track,
+								}}
+							>
+								{placed.map(({ pct, mark }, index) => (
+									<span
+										// Marks can share a time and a tool; their order is theirs.
+										key={index}
+										style={{
+											position: "absolute",
+											left: `${pct}%`,
+											top: 0,
+											width: "10px",
+											height: "28px",
+											marginLeft: "-5px",
+											background: mark.failed ? PALETTE.danger : PALETTE.accent,
+										}}
+									/>
+								))}
+							</div>
+							<div
+								style={{
+									position: "relative",
+									height: "20px",
+									marginTop: "var(--space-2)",
+								}}
+							>
+								{ticks.map((tick, index) => (
+									<span
+										key={tick.pct}
+										style={{
+											...TICK,
+											// The ends sit inside the strip; the rest center on their time.
+											...(index === 0
+												? { left: 0 }
+												: index === ticks.length - 1
+													? { right: 0 }
+													: {
+															left: `${tick.pct}%`,
+															transform: "translateX(-50%)",
+														}),
+										}}
+									>
+										{tick.label}
+									</span>
+								))}
+							</div>
+						</div>
+						<p
+							style={{
+								margin: "0 0 var(--space-4)",
+								fontSize: "var(--text-body-sm)",
+								color: PALETTE.muted,
+							}}
+						>
+							<Swatch color={PALETTE.danger} />
+							{"A failed call"}
+							<span style={{ marginLeft: "var(--space-4)" }}>
+								<Swatch color={PALETTE.accent} />
+								{"The same call passing after failing"}
+							</span>
+						</p>
+						{capped ? <Caption>{capped}</Caption> : null}
+						<ul
+							data-testid="session-tool-marks"
+							style={{ listStyle: "none", margin: 0, padding: 0 }}
+						>
+							{view.marks.map((mark, index) => (
+								<li key={index} style={ROW}>
+									<span
+										style={{
+											minWidth: "5rem",
+											color: PALETTE.muted,
+											fontVariantNumeric: "tabular-nums",
+										}}
+									>
+										{clockTime(mark.at, tz)}
+									</span>
+									<span style={{ fontWeight: 700, color: "var(--ink-hi)" }}>
+										{toolLabel(mark.tool, mark.program)}
+									</span>
+									<span
+										style={{
+											marginLeft: "auto",
+											color: mark.failed ? PALETTE.danger : PALETTE.accent,
+										}}
+									>
+										{/* The words carry it for a screen reader. */}
+										<span aria-hidden="true">{mark.failed ? "✕ " : "✓ "}</span>
+										{markStatus(mark)}
+									</span>
+								</li>
+							))}
+						</ul>
+					</Panel>
+				</div>
+			) : null}
+
+			{view.repeats.length > 0 ? (
+				<div
+					data-testid="session-tool-repeats"
+					style={{ marginBottom: "var(--space-7)" }}
+				>
+					<Panel title="Repeated failures" open>
+						<Caption>
+							The same call, failing again and again. Only the tool and the
+							program name are shown, never what was passed to it.
+						</Caption>
+						{view.repeats.map((r) => (
+							<div
+								key={`${r.tool}:${r.program ?? ""}:${r.first_at}`}
+								style={{ ...ROW, alignItems: "flex-start" }}
+							>
+								<div style={{ flex: "1 1 16rem" }}>
+									<span style={{ fontWeight: 700, color: "var(--ink-hi)" }}>
+										{toolLabel(r.tool, r.program)}
+									</span>
+									<p
+										style={{
+											margin: "var(--space-1) 0 0",
+											fontSize: "var(--text-body-md)",
+											color: PALETTE.muted,
+										}}
+									>
+										{repeatSentence(r, tz)}
+									</p>
+								</div>
+								<span
+									style={{
+										padding: "2px var(--space-2)",
+										border: `2px solid ${PALETTE.plateInk}`,
+										background:
+											r.recovered_at === null
+												? PALETTE.plateRed
+												: PALETTE.plateTeal,
+										color: PALETTE.plateInk,
+										fontFamily: "var(--font-data)",
+										fontSize: "var(--text-data-sm)",
+										letterSpacing: "1px",
+										textTransform: "uppercase",
+										whiteSpace: "nowrap",
+									}}
+								>
+									{r.recovered_at === null ? "Did not recover" : "Recovered"}
+								</span>
+							</div>
+						))}
+					</Panel>
+				</div>
+			) : null}
+
+			<div
+				data-testid="session-tools"
+				style={{ marginBottom: "var(--space-7)" }}
+			>
+				<Panel title="Tools used" open>
+					<Caption>{`${plural(view.calls, "call")}, most used first.`}</Caption>
+					<div style={{ overflowX: "auto" }}>
+						<table
+							aria-label="Tool calls in this session"
+							style={{ width: "100%", borderCollapse: "collapse" }}
+						>
+							<thead>
+								<tr>
+									<th scope="col" style={TABLE_HEADER}>
+										Tool
+									</th>
+									<th scope="col" style={{ ...TABLE_HEADER, ...NUMERIC }}>
+										Calls
+									</th>
+									<th scope="col" style={TABLE_HEADER}>
+										Failed
+									</th>
+									<th scope="col" style={TABLE_HEADER}>
+										Share of calls
+									</th>
+								</tr>
+							</thead>
+							<tbody>
+								{rows.map((row) => (
+									<tr key={row.tool}>
+										<td
+											style={{
+												...TABLE_CELL,
+												fontWeight: 700,
+												color: "var(--ink-hi)",
+												overflowWrap: "anywhere",
+											}}
+										>
+											{row.label}
+										</td>
+										<td style={{ ...TABLE_CELL, ...NUMERIC }}>
+											{row.calls.toLocaleString()}
+										</td>
+										<td
+											style={{
+												...TABLE_CELL,
+												whiteSpace: "nowrap",
+												color: row.failed > 0 ? PALETTE.danger : PALETTE.muted,
+											}}
+										>
+											{row.failed > 0
+												? `${row.failed.toLocaleString()} failed`
+												: "—"}
+										</td>
+										<td
+											style={{ ...TABLE_CELL, minWidth: "8rem", width: "40%" }}
+										>
+											{/* The Calls cell says the same in numbers. */}
+											<div
+												aria-hidden="true"
+												style={{ height: "12px", background: PALETTE.track }}
+											>
+												<div
+													data-share
+													style={{
+														width: `${row.sharePct}%`,
+														height: "12px",
+														background: PALETTE.accent,
+													}}
+												/>
+											</div>
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				</Panel>
+			</div>
+		</>
 	);
 }
 
@@ -252,6 +617,10 @@ function Detail({
 	const costStat = sessionCostStat(session.usage, session.cost);
 	const bars = kindBars(session.counts_by_prefix);
 	const repos = repoShares(session.counts_by_project, session.machine_id);
+	// Undefined and null alike: no tool data, so no tool numbers at all.
+	const toolView = session.tools ?? null;
+	const tz = readerTimeZone();
+	const findings = toolView ? toolFindings(toolView, tz) : [];
 
 	const clauses: ReactNode[] = [];
 	if (output > 0) {
@@ -299,22 +668,30 @@ function Detail({
 			<Lead testId="session-headline">
 				{running ? "This session has been running " : "This session ran "}
 				<LeadValue>{length || "an unknown time"}</LeadValue>
-				{" and took "}
-				<LeadValue>{plural(session.prompts, "prompt")}</LeadValue>
-				{/* A failure clause starts with a plugin's lowercase name, so on its
-				    own it joins this sentence rather than starting the next. */}
-				{output === 0 && clauses.length > 0 ? ", and " : "."}
-				{output > 0 ? " " : null}
-				{clauses.length === 2 ? (
-					<>
-						{clauses[0]}
-						{", and "}
-						{clauses[1]}
-					</>
+				{toolView ? (
+					// With tool names on (ONL-355), the tools are the story; the
+					// plugins keep their own panel and Worth a look rows below.
+					<ToolLeadTail view={toolView} />
 				) : (
-					clauses[0]
+					<>
+						{" and took "}
+						<LeadValue>{plural(session.prompts, "prompt")}</LeadValue>
+						{/* A failure clause starts with a plugin's lowercase name, so on its
+						    own it joins this sentence rather than starting the next. */}
+						{output === 0 && clauses.length > 0 ? ", and " : "."}
+						{output > 0 ? " " : null}
+						{clauses.length === 2 ? (
+							<>
+								{clauses[0]}
+								{", and "}
+								{clauses[1]}
+							</>
+						) : (
+							clauses[0]
+						)}
+						{clauses.length > 0 ? "." : null}
+					</>
 				)}
-				{clauses.length > 0 ? "." : null}
 			</Lead>
 
 			<div style={{ marginBottom: "var(--space-7)" }}>
@@ -323,10 +700,25 @@ function Detail({
 					stats={[
 						{ value: length || "–", label: running ? "so far" : "long" },
 						{ value: session.prompts.toLocaleString(), label: "prompts" },
-						{
-							value: session.compactions.toLocaleString(),
-							label: session.compactions === 1 ? "compaction" : "compactions",
-						},
+						...(toolView
+							? [
+									{
+										value: toolView.calls.toLocaleString(),
+										label: toolView.calls === 1 ? "tool call" : "tool calls",
+									},
+									{
+										value: toolView.failed.toLocaleString(),
+										label: "failed",
+										danger: toolView.failed > 0,
+									},
+								]
+							: [
+									{
+										value: session.compactions.toLocaleString(),
+										label:
+											session.compactions === 1 ? "compaction" : "compactions",
+									},
+								]),
 						{
 							value: failedCount.toLocaleString(),
 							label: "plugin failures",
@@ -338,7 +730,7 @@ function Detail({
 				/>
 			</div>
 
-			{failures.length > 0 ? (
+			{failures.length > 0 || findings.length > 0 ? (
 				<div
 					data-testid="session-worth-a-look"
 					style={{ marginBottom: "var(--space-7)" }}
@@ -357,9 +749,28 @@ function Detail({
 								</span>
 							</p>
 						))}
+						{findings.map((finding) => (
+							<p key={finding} style={{ ...ROW, margin: 0 }}>
+								<span>{finding}</span>
+							</p>
+						))}
 					</Panel>
 				</div>
 			) : null}
+
+			{toolView ? (
+				<ToolSections session={session} view={toolView} tz={tz} />
+			) : (
+				<div
+					data-testid="session-tools-off"
+					style={{ marginBottom: "var(--space-7)" }}
+				>
+					<Caption>
+						Tool failures need tool names. Turn them on with{" "}
+						<code>onlooker tool-usage on</code>.
+					</Caption>
+				</div>
+			)}
 
 			<div
 				style={{

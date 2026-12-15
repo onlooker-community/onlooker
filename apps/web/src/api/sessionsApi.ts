@@ -87,6 +87,56 @@ export interface SessionSummary {
 	usage: SessionUsage | null;
 	/** What `usage` comes to at list prices; null exactly when it is. */
 	cost: Cost | null;
+	/**
+	 * Tool calls and failures by name (ONL-355), on the single-session read
+	 * only. Undefined and null both mean no tool data: the machine never had
+	 * `onlooker tool-usage on`, or the session predates it. Never shown as 0.
+	 */
+	tools?: SessionToolsView | null;
+}
+
+/** One failed tool call, or the pass that ended a run of them. */
+export interface ToolMarkView {
+	at: string;
+	tool: string;
+	/** A Bash command's first word; null for every other tool. */
+	program: string | null;
+	failed: boolean;
+	/** On a failure in a run of two or more; null otherwise. */
+	run: { index: number; of: number } | null;
+	/** On a pass: how many failures it ended. Null when it ended none. */
+	after: number | null;
+}
+
+/** Two or more failures of one tool and input in a row. */
+export interface ToolRepeat {
+	tool: string;
+	program: string | null;
+	failures: number;
+	first_at: string;
+	last_at: string;
+	recovered_at: string | null;
+}
+
+/**
+ * A session's tools, as GET /api/sessions/:machine/:session returns them.
+ * Mirrors SessionToolsView in apps/api/src/db/session-tools.ts. Names and
+ * counts only: never a tool's input, output, error text or path.
+ */
+export interface SessionToolsView {
+	/** Calls descending, then name. */
+	tools: { tool: string; calls: number; failed: number }[];
+	calls: number;
+	failed: number;
+	/** In time order. */
+	marks: ToolMarkView[];
+	/**
+	 * Failures among `marks`. Below `failed` when the CLI capped the marks, so
+	 * the page can say the list is not the whole story.
+	 */
+	failure_marks: number;
+	/** Every run of two or more, in order of `first_at`. */
+	repeats: ToolRepeat[];
 }
 
 /** One repository's share of a session. Mirrors apps/api's ProjectCount. */
