@@ -182,8 +182,9 @@ async function reportSessions(
 					: summary,
 			);
 		} catch (error) {
-			// Counting is extra; reporting the sessions is not.
-			usageNote = `Token counts not read: ${(error as Error).message}`;
+			// Counting is extra; reporting the sessions is not. The class only,
+			// as for tool usage below (ONL-359): this reads the same transcripts.
+			usageNote = `Token counts not read (${errorClass(error)}).`;
 		}
 	}
 
