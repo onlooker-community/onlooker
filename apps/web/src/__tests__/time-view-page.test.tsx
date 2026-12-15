@@ -169,12 +169,28 @@ describe("SessionsTimePage", () => {
 		renderPage();
 
 		const starters = await screen.findByTestId("time-starters");
-		expect(within(starters).getByRole("img").getAttribute("aria-label")).toBe(
-			"Started by you: 1 session · 1h 30m. Started by an agent or script: 1 session · 30m.",
+		expect(starters.textContent).toContain("Started by you1 session · 1h 30m");
+		expect(starters.textContent).toContain(
+			"Started by an agent or script1 session · 30m",
 		);
 		expect(starters.textContent).toContain(
-			"1 session synced by a CLI too old to say isn't in this bar.",
+			"1 session synced by a CLI too old to say isn't in these numbers.",
 		);
+	});
+
+	it("sends the split by week, repository and machine to the By starter view", async () => {
+		mocks.listSessions.mockResolvedValue(page(WEEK));
+		renderPage();
+
+		const link = await screen.findByTestId("time-starters-link");
+		expect(link.textContent).toBe(
+			"See the split by week, repository and machine",
+		);
+		expect(link.getAttribute("href")).toBe("/sessions/starters");
+		// The bar itself lives there now.
+		expect(
+			within(screen.getByTestId("time-starters")).queryByRole("img"),
+		).toBeNull();
 	});
 
 	it("gives no duration beside a starter with no sessions", async () => {
@@ -184,8 +200,9 @@ describe("SessionsTimePage", () => {
 		renderPage();
 
 		const starters = await screen.findByTestId("time-starters");
-		expect(within(starters).getByRole("img").getAttribute("aria-label")).toBe(
-			"Started by you: 0 sessions. Started by an agent or script: 1 session · 1h 30m.",
+		expect(starters.textContent).toContain("Started by you0 sessions");
+		expect(starters.textContent).toContain(
+			"Started by an agent or script1 session · 1h 30m",
 		);
 		expect(starters.textContent).not.toContain("<1m");
 	});
