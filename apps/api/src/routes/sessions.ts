@@ -17,6 +17,7 @@ import {
 	MAX_PROJECT_FILTERS,
 	putSessionSummaries,
 } from "../db/session-summaries.js";
+import { clearSessionTools, isValidTools } from "../db/session-tools.js";
 import {
 	clearSessionUsage,
 	isValidUsage,
@@ -269,7 +270,8 @@ function isValidSummary(value: unknown): value is SessionSummaryInput {
 		isValidSubordinate(candidate.subordinate) &&
 		isValidPluginVersions(candidate.plugin_versions) &&
 		isValidTitle(candidate.title) &&
-		isValidUsage(candidate.usage)
+		isValidUsage(candidate.usage) &&
+		(candidate.tools === undefined || isValidTools(candidate.tools))
 	);
 }
 
@@ -382,6 +384,23 @@ export async function handleDeleteSessionUsage(
 	const { userId, machineId } = await requireMachineToken(request, env);
 	return Response.json({
 		cleared: await clearSessionUsage(env.DB, userId, machineId),
+	});
+}
+
+/**
+ * DELETE /machine/session-tools
+ *
+ * Clears every tool count and mark this machine sent (ONL-355), for
+ * `onlooker tool-usage off`. Machine-authenticated, like the delete for usage:
+ * the token names the one machine, and another machine's rows stay.
+ */
+export async function handleDeleteSessionTools(
+	request: Request,
+	env: WorkerEnv,
+): Promise<Response> {
+	const { userId, machineId } = await requireMachineToken(request, env);
+	return Response.json({
+		cleared: await clearSessionTools(env.DB, userId, machineId),
 	});
 }
 

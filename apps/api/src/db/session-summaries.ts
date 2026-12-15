@@ -5,6 +5,12 @@ import type { Cost, SessionUsage } from "../pricing.js";
 import { client } from "./client.js";
 import { BROWSE_MAX_LIMIT, InvalidCursorError } from "./lessons.js";
 import {
+	readSessionTools,
+	type SessionToolsInput,
+	type SessionToolsView,
+	toolsStatements,
+} from "./session-tools.js";
+import {
 	parseUsage,
 	usageColumn,
 	usageStatements,
@@ -72,6 +78,12 @@ export interface SessionSummaryInput {
 	 * `title`.
 	 */
 	usage?: SessionUsage | null;
+	/**
+	 * Per-tool call counts and marks (ONL-355), already validated by the
+	 * route. Absent keeps what's stored, null clears it, an object replaces
+	 * it, as for `usage`.
+	 */
+	tools?: SessionToolsInput | null;
 }
 
 /** One repository's share of a session. Mirrors the CLI's own ProjectCount. */
@@ -214,6 +226,13 @@ export async function putSessionSummaries(
 				summary.session_id,
 				summary.usage,
 			),
+			...toolsStatements(
+				drizzle,
+				userId,
+				machineId,
+				summary.session_id,
+				summary.tools,
+			),
 		];
 	});
 
@@ -254,6 +273,12 @@ export interface SessionSummaryRow {
 	usage: SessionUsage | null;
 	/** Estimated at list prices from `usage`; null exactly when it is. */
 	cost: Cost | null;
+	/**
+	 * The session's tools, on the single-session read only; the list leaves
+	 * the key out. Null when the session has none on record, which is not
+	 * zero calls (ONL-355).
+	 */
+	tools?: SessionToolsView | null;
 }
 
 export interface SessionSummariesPage {
@@ -580,12 +605,15 @@ export async function getSessionSummary(
 			.first<SessionRef>();
 	};
 
-	const [earlier, later] = await Promise.all([
+	const [earlier, later, tools] = await Promise.all([
 		neighbor("earlier"),
 		neighbor("later"),
+		// The row above is this user's, so the tool rows read for the same
+		// (user, machine, session) are too.
+		readSessionTools(db, userId, row.machine_id, row.session_id),
 	]);
 	return {
-		session: toSessionSummaryRow(row),
+		session: { ...toSessionSummaryRow(row), tools },
 		earlier: earlier ?? null,
 		later: later ?? null,
 	};
@@ -633,6 +661,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * RETENTION_DAYS ago is not older than the cutoff, so it survives. That is
  * the whole reason this compares with `<` rather than `<=` - "180 days of
  * history" should mean 180, not 179.
+ *
+ * The count it returns includes the child rows the cascade removed
+ * (session_projects, session_usage, tool rows), so the number of sessions
+ * pruned is fewer.
  *
  * `now` defaults to the real clock and is only ever overridden by a test.
  * Passing it explicitly is what lets the boundary test seed a row and check

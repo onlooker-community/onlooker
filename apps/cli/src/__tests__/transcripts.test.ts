@@ -6,7 +6,9 @@ import {
 	claudeConfigDir,
 	findTranscripts,
 	narrow,
+	readSessionTools,
 	readSessionUsage,
+	toolsForSessions,
 	usageForSessions,
 } from "../transcripts";
 
@@ -153,5 +155,145 @@ describe("usageForSessions", () => {
 		const usage = await usageForSessions(dir, ["s1", "s2", "s3"]);
 		expect([...usage.keys()].sort()).toEqual(["s1", "s2"]);
 		expect(usage.get("s2")).toBeNull();
+	});
+});
+
+const KEY = "fingerprint-key-for-tests";
+
+const call = (id: string, name: string, input: unknown, at: string) => ({
+	type: "assistant",
+	timestamp: at,
+	message: { content: [{ type: "tool_use", id, name, input }] },
+});
+
+const result = (
+	id: string,
+	at: string,
+	isError: boolean,
+	extra: Record<string, unknown> = {},
+) => ({
+	type: "user",
+	timestamp: at,
+	...extra,
+	message: {
+		content: [
+			{
+				type: "tool_result",
+				tool_use_id: id,
+				is_error: isError,
+				content: "SECRET-OUTPUT",
+			},
+		],
+	},
+});
+
+async function toolsOf(files: Record<string, unknown[] | string>) {
+	const dir = configDir(files);
+	const found = await findTranscripts(dir, new Set(["s1"]));
+	return readSessionTools(found.get("s1") ?? [], "s1", KEY);
+}
+
+describe("readSessionTools", () => {
+	it("reads tool calls and results, and no text", async () => {
+		const tools = await toolsOf({
+			"-a/s1.jsonl": [
+				call(
+					"t1",
+					"Read",
+					{ file_path: "SECRET-INPUT" },
+					"2026-01-01T00:00:01Z",
+				),
+				result("t1", "2026-01-01T00:00:02Z", false),
+			],
+		});
+		expect(tools?.by_tool).toEqual({ Read: { calls: 1, failed: 0 } });
+		const json = JSON.stringify(tools);
+		expect(json).not.toContain("SECRET-INPUT");
+		expect(json).not.toContain("SECRET-OUTPUT");
+	});
+
+	it("skips api-request-blob lines", async () => {
+		const tools = await toolsOf({
+			"-a/s1.jsonl": [
+				call("t1", "Read", {}, "2026-01-01T00:00:01Z"),
+				result("t1", "2026-01-01T00:00:02Z", false),
+				{
+					...result("t2", "2026-01-01T00:00:03Z", true),
+					type: "api-request-blob",
+				},
+			],
+		});
+		expect(tools?.by_tool).toEqual({ Read: { calls: 1, failed: 0 } });
+	});
+
+	it("treats a permissionDecision reject as denied", async () => {
+		const tools = await toolsOf({
+			"-a/s1.jsonl": [
+				call("t1", "Bash", { command: "rm x" }, "2026-01-01T00:00:01Z"),
+				result("t1", "2026-01-01T00:00:02Z", true, {
+					permissionDecision: {
+						decision: "reject",
+						source: "hook",
+						reasonType: "hook",
+						reasonCode: "hook:PreToolUse",
+					},
+				}),
+			],
+		});
+		expect(tools).toBeNull();
+	});
+
+	it("counts a subagent's calls in the parent session", async () => {
+		const tools = await toolsOf({
+			"-a/s1.jsonl": [
+				call("t1", "Read", {}, "2026-01-01T00:00:01Z"),
+				result("t1", "2026-01-01T00:00:02Z", false),
+			],
+			"-a/s1/subagents/agent-1.jsonl": [
+				call("t2", "Read", {}, "2026-01-01T00:00:03Z"),
+				result("t2", "2026-01-01T00:00:04Z", false),
+			],
+		});
+		expect(tools?.by_tool.Read.calls).toBe(2);
+	});
+
+	it("skips a line that isn't JSON", async () => {
+		const tools = await toolsOf({
+			"-a/s1.jsonl": `{"tool_use": not json\n${JSON.stringify(
+				call("t1", "Read", {}, "2026-01-01T00:00:01Z"),
+			)}\n${JSON.stringify(result("t1", "2026-01-01T00:00:02Z", false))}`,
+		});
+		expect(tools?.by_tool).toEqual({ Read: { calls: 1, failed: 0 } });
+	});
+
+	it("is undefined when no file could be read, so nothing is sent", async () => {
+		expect(
+			await readSessionTools(["/no/such/file.jsonl"], "s1", KEY),
+		).toBeUndefined();
+	});
+
+	it("is null when the files were read and held no paired call", async () => {
+		const tools = await toolsOf({ "-a/s1.jsonl": [{ type: "user" }] });
+		expect(tools).toBeNull();
+	});
+});
+
+describe("toolsForSessions", () => {
+	it("has an entry only for sessions with a readable transcript", async () => {
+		const dir = configDir({
+			"-a/s1.jsonl": [
+				call("t1", "Read", {}, "2026-01-01T00:00:01Z"),
+				result("t1", "2026-01-01T00:00:02Z", false),
+			],
+			"-a/s2.jsonl": [{ type: "user" }],
+		});
+		const tools = await toolsForSessions(
+			{ CLAUDE_CONFIG_DIR: dir },
+			["s1", "s2", "s3"],
+			KEY,
+		);
+		expect([...tools.keys()].sort()).toEqual(["s1", "s2"]);
+		expect(tools.get("s2")).toBeNull();
+		expect(tools.get("s1")?.by_tool.Read.calls).toBe(1);
 	});
 });

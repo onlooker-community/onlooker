@@ -9,6 +9,7 @@ import { sessionTitles } from "./commands/session-titles";
 import { startCheck } from "./commands/start-check";
 import { status } from "./commands/status";
 import { sync } from "./commands/sync";
+import { toolUsage as toolUsageCommand } from "./commands/tool-usage";
 import { trigger } from "./commands/trigger";
 import { usage as usageCommand } from "./commands/usage";
 import { isCrash } from "./errors";
@@ -40,6 +41,7 @@ const COMMANDS: Array<[name: string, does: string]> = [
 	["project-labels", "whether sync may name your projects from git"],
 	["session-titles", "whether sync may title sessions from your first prompt"],
 	["usage", "whether sync may send token counts for estimated spend"],
+	["tool-usage", "whether sync may send tool names and failures"],
 	["trigger", "add, list, edit or retire when a lesson is shown"],
 ];
 
@@ -138,6 +140,8 @@ export async function run(
 			show("session-titles", await sessionTitles(argv[3], { theme: out }));
 		} else if (command === "usage") {
 			show("usage", await usageCommand(argv[3], { theme: out }));
+		} else if (command === "tool-usage") {
+			show("tool-usage", await toolUsageCommand(argv[3], { theme: out }));
 		} else if (command === "trigger") {
 			show("trigger", await trigger(argv.slice(3), { env, theme: out }));
 		} else if (

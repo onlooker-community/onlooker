@@ -3,6 +3,7 @@ import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { foldTools, type SessionTools, type ToolRecord } from "./tool-usage";
 import { foldUsage, type SessionUsage, type UsageRecord } from "./usage";
 
 /**
@@ -171,4 +172,132 @@ export async function usageForSessions(
 		if (read !== undefined) usage.set(id, read);
 	}
 	return usage;
+}
+
+/**
+ * Only what may be counted, from one parsed transcript line (ONL-355): each
+ * tool call's id, name and input, and each tool result's id and error flag.
+ * Only `user` and `assistant` lines count, never an `api-request-blob`. A
+ * result's `content` and `toolUseResult` are never read; `input` is handed on
+ * only to be fingerprinted, and `permissionDecision.decision` only to tell a
+ * denied call from a failed one.
+ */
+function narrowTool(record: unknown): ToolRecord[] {
+	if (typeof record !== "object" || record === null) return [];
+	const { type, timestamp, message, permissionDecision } = record as {
+		type?: unknown;
+		timestamp?: unknown;
+		message?: unknown;
+		permissionDecision?: unknown;
+	};
+	if (type !== "assistant" && type !== "user") return [];
+	if (typeof timestamp !== "string") return [];
+	if (typeof message !== "object" || message === null) return [];
+	const { content } = message as { content?: unknown };
+	if (!Array.isArray(content)) return [];
+	const denied =
+		typeof permissionDecision === "object" &&
+		permissionDecision !== null &&
+		(permissionDecision as { decision?: unknown }).decision === "reject";
+	const out: ToolRecord[] = [];
+	for (const block of content) {
+		if (typeof block !== "object" || block === null) continue;
+		const b = block as Record<string, unknown>;
+		if (type === "assistant") {
+			if (
+				b.type === "tool_use" &&
+				typeof b.id === "string" &&
+				typeof b.name === "string"
+			) {
+				out.push({
+					kind: "call",
+					id: b.id,
+					name: b.name,
+					input: b.input,
+					at: timestamp,
+				});
+			}
+		} else if (b.type === "tool_result" && typeof b.tool_use_id === "string") {
+			out.push({
+				kind: "result",
+				id: b.tool_use_id,
+				isError: b.is_error === true,
+				denied,
+				at: timestamp,
+			});
+		}
+	}
+	return out;
+}
+
+async function eachToolRecord(
+	path: string,
+	onRecord: (record: ToolRecord) => void,
+): Promise<void> {
+	const stream = createReadStream(path, { encoding: "utf8" });
+	const lines = createInterface({
+		input: stream,
+		crlfDelay: Number.POSITIVE_INFINITY,
+	});
+	try {
+		for await (const line of lines) {
+			// `"tool_use` covers both a call (`"tool_use"`) and a result
+			// (`"tool_use_id"`); every other line is skipped unparsed.
+			if (!line.includes('"tool_use')) continue;
+			let parsed: unknown;
+			try {
+				parsed = JSON.parse(line);
+			} catch {
+				continue;
+			}
+			for (const record of narrowTool(parsed)) onRecord(record);
+		}
+	} finally {
+		lines.close();
+		stream.destroy();
+	}
+}
+
+/**
+ * One session's tool usage from its transcript files, the parent's and its
+ * subagents' folded together. Undefined when none of them could be read -
+ * which sync sends as no `tools` at all, so what was stored before stays.
+ * Null when they were read and held no paired call.
+ */
+export async function readSessionTools(
+	files: string[],
+	sessionId: string,
+	secret: string,
+): Promise<SessionTools | null | undefined> {
+	const records: ToolRecord[] = [];
+	let read = 0;
+	for (const path of files) {
+		try {
+			await eachToolRecord(path, (record) => records.push(record));
+			read += 1;
+		} catch {
+			// A rotated, deleted or unreadable file; see readSessionUsage.
+		}
+	}
+	if (read === 0) return undefined;
+	return foldTools(records, { sessionId, secret });
+}
+
+/**
+ * Tool usage for each of `sessionIds`. A session with no transcript, or none
+ * readable, is absent, and so keeps whatever an earlier sync stored.
+ */
+export async function toolsForSessions(
+	env: NodeJS.ProcessEnv,
+	sessionIds: Iterable<string>,
+	secret: string,
+): Promise<Map<string, SessionTools | null>> {
+	const wanted = new Set(sessionIds);
+	const tools = new Map<string, SessionTools | null>();
+	const found = await findTranscripts(claudeConfigDir(env), wanted);
+	for (const [id, paths] of found) {
+		const read = await readSessionTools(paths, id, secret);
+		if (read !== undefined) tools.set(id, read);
+	}
+	return tools;
 }

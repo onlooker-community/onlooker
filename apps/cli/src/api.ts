@@ -217,6 +217,11 @@ export interface ApiClient {
 	 */
 	clearSessionUsage(): Promise<{ cleared: number }>;
 	/**
+	 * Clear every session's tool usage this machine sent (ONL-355).
+	 * `cleared` is the number of sessions that had some.
+	 */
+	clearSessionTools(): Promise<{ cleared: number }>;
+	/**
 	 * Every trigger on this account.
 	 *
 	 * The trigger replies are typed `unknown` on purpose: the API may be newer
@@ -377,6 +382,10 @@ export function createClient(
 			}),
 		clearSessionUsage: () =>
 			call<{ cleared: number }>("/machine/session-usage", {
+				method: "DELETE",
+			}),
+		clearSessionTools: () =>
+			call<{ cleared: number }>("/machine/session-tools", {
 				method: "DELETE",
 			}),
 		listTriggers: () => call<{ triggers: unknown }>("/machine/lesson-triggers"),

@@ -688,6 +688,60 @@ for name in MAX_VERSIONED_PLUGINS MAX_VERSIONS_PER_PLUGIN; do
 done
 
 echo
+echo "source-guards: the CLI and API agree on what a tool's record looks like"
+
+# ONL-355. The CLI keeps a session's tools only within these limits and the API
+# refuses a summary holding anything else, which refuses the whole chunk of
+# sessions with it. If the API's copy is narrower, a report the CLI thinks is
+# fine is thrown away; if wider, it stops being a check. So each pair stays
+# equal. The counts may be written with `_` separators, which are dropped.
+cli_tools="${ROOT}/apps/cli/src/tool-usage.ts"
+api_tools="${ROOT}/apps/api/src/db/session-tools.ts"
+tool_int() {
+	sed -nE "s/^(export )?const $1 = ([0-9_]+);\$/\\2/p" "$2" | head -1 | tr -d '_'
+}
+for name in MAX_TOOLS_PER_SESSION MAX_TOOL_MARKS MAX_TOOL_COUNT; do
+	cli="$(tool_int "${name}" "${cli_tools}")"
+	api="$(tool_int "${name}" "${api_tools}")"
+	if [[ -z "${cli}" || -z "${api}" ]]; then
+		fail "both ${name}s are still plain integer constants" \
+			"CLI '${cli:-none}', API '${api:-none}'"
+	elif (( cli == api )); then
+		pass "the CLI and API hold ${name} at the same $(( cli ))"
+	else
+		fail "the CLI and API hold ${name} at the same number" \
+			"CLI $(( cli )), API $(( api ))"
+	fi
+done
+for name in TOOL_NAME_PATTERN TOOL_PROGRAM_PATTERN TOOL_FINGERPRINT_PATTERN TOOL_AT_PATTERN; do
+	cli="$(regex_literal "${name}" "${cli_tools}")"
+	api="$(regex_literal "${name}" "${api_tools}")"
+	if [[ -z "${cli}" || -z "${api}" ]]; then
+		fail "both ${name}s are still one-line regex literals" \
+			"CLI '${cli:-none}', API '${api:-none}'"
+	elif [[ "${cli}" == "${api}" ]]; then
+		pass "the CLI and API hold ${name} to the same literal"
+	else
+		fail "the CLI and API hold ${name} to the same literal" \
+			"CLI ${cli}, API ${api}"
+	fi
+done
+string_literal() {
+	sed -nE "s/^(export )?const $1 = (\"[^\"]*\");\$/\\2/p" "$2" | head -1
+}
+cli="$(string_literal OTHER_TOOL "${cli_tools}")"
+api="$(string_literal OTHER_TOOL "${api_tools}")"
+if [[ -z "${cli}" || -z "${api}" ]]; then
+	fail "both OTHER_TOOLs are still string literals" \
+		"CLI '${cli:-none}', API '${api:-none}'"
+elif [[ "${cli}" == "${api}" ]]; then
+	pass "the CLI and API name the overflow tool the same, ${cli}"
+else
+	fail "the CLI and API name the overflow tool the same" \
+		"CLI ${cli}, API ${api}"
+fi
+
+echo
 echo "source-guards: every TypeScript workspace is typechecked"
 
 # ONL-100. CI's `pnpm typecheck` is `turbo run typecheck`, which runs only in

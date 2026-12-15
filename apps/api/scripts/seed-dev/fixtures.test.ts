@@ -1,6 +1,7 @@
 import { ZLesson } from "@onlooker-community/lesson-contract";
 import { roleOf } from "@onlooker-community/schema/event-roles";
 import { describe, expect, it } from "vitest";
+import { isValidTools, viewOf } from "../../src/db/session-tools";
 import { weekOf, windowWeeks } from "../../src/utils/weeks";
 import {
 	invites,
@@ -12,6 +13,7 @@ import {
 	ORG,
 	SEED_DOMAIN,
 	sessions,
+	TOOLS_SESSION_INDEX,
 	USERS,
 } from "./fixtures";
 
@@ -172,6 +174,65 @@ describe("seed sessions", () => {
 		expect(
 			laptop.filter((s) => s.body.usage?.["claude-mystery-1"]),
 		).toHaveLength(1);
+	});
+
+	// ONL-355: one laptop session carries tools the API accepts, and every
+	// state Session detail's tool sections draw.
+	it("gives one laptop session tool usage the API would store", () => {
+		const withTools = all.filter((s) => s.body.tools !== undefined);
+		expect(withTools).toHaveLength(1);
+		const [one] = withTools;
+		expect(one?.machine).toBe("seed-laptop");
+		expect(one?.body.session_id).toBe(
+			`seed-session-${String(TOOLS_SESSION_INDEX + 1).padStart(2, "0")}`,
+		);
+		const tools = one?.body.tools;
+		expect(isValidTools(tools)).toBe(true);
+		if (!tools) throw new Error("expected tools");
+		expect(Object.keys(tools.by_tool)).toEqual(
+			expect.arrayContaining([
+				"Bash",
+				"Read",
+				"Edit",
+				"mcp__curator__save_note",
+			]),
+		);
+		const failed = Object.values(tools.by_tool).reduce(
+			(sum, t) => sum + t.failed,
+			0,
+		);
+		expect(tools.marks.filter((m) => m.failed)).toHaveLength(failed);
+		const start = Date.parse(one?.body.started_at ?? "");
+		const end = Date.parse(one?.body.ended_at ?? "");
+		expect(
+			tools.marks.every((m) => {
+				const t = Date.parse(m.at);
+				return t >= start && t <= end;
+			}),
+		).toBe(true);
+
+		const view = viewOf(
+			Object.entries(tools.by_tool).map(([tool, c]) => ({ tool, ...c })),
+			tools.marks.map((m, seq) => ({
+				seq,
+				at: m.at,
+				tool: m.tool,
+				program: m.program ?? null,
+				fingerprint: m.fingerprint,
+				failed: m.failed ? 1 : 0,
+			})),
+		);
+		expect(
+			view?.repeats.map((r) => [
+				r.tool,
+				r.program,
+				r.failures,
+				r.recovered_at !== null,
+			]),
+		).toEqual([
+			["Bash", "pnpm", 3, true],
+			["WebFetch", null, 2, false],
+		]);
 	});
 
 	// Each kind of row Home's Plugins panel and the Sessions rows draw.

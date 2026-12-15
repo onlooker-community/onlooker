@@ -6,12 +6,14 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sync } from "../commands/sync";
+import { toolUsage as toolUsageCommand } from "../commands/tool-usage";
 import {
 	type CliConfig,
 	readConfig,
@@ -91,11 +93,21 @@ const routed = (
 		labels?: unknown;
 		titles?: unknown;
 		usage?: unknown;
+		tools?: unknown;
 		triggers?: unknown;
 	} = {},
 ) =>
 	vi.fn().mockImplementation(async (url: unknown, init: { body: string }) => {
 		const path = String(url);
+		if (path.endsWith("/machine/session-tools")) {
+			return (
+				over.tools ?? {
+					ok: true,
+					status: 200,
+					json: async () => ({ cleared: 3 }),
+				}
+			);
+		}
 		if (path.endsWith("/machine/session-usage")) {
 			return (
 				over.usage ?? {
@@ -184,10 +196,12 @@ const leg = (
 	| "labels"
 	| "titles"
 	| "usage"
+	| "tools"
 	| "triggers"
 	| "pull"
 	| "push" => {
 	if (url.endsWith("/machine/session-usage")) return "usage";
+	if (url.endsWith("/machine/session-tools")) return "tools";
 	if (url.endsWith("/machine/lesson-triggers")) return "triggers";
 	if (url.endsWith("/machine/session-titles")) return "titles";
 	if (url.endsWith("/machine/project-labels")) return "labels";
@@ -1712,6 +1726,296 @@ describe("sync reports token counts", () => {
 		expect(legs(fetchImpl)).toContain("usage");
 		expect(sentSummaries(fetchImpl).some((s) => "usage" in s)).toBe(false);
 		expect(readConfig(env).usagePending).toBeUndefined();
+	});
+});
+
+/** ONL-355: tool names and failures from the transcripts, after `tool-usage on`. */
+describe("sync reports tool usage", () => {
+	const at = (minutesAgo: number) =>
+		new Date(Date.now() - minutesAgo * 60_000).toISOString();
+
+	const session = (session_id: string) =>
+		Array.from({ length: 25 }, (_, i) => ({
+			event_type: "tool.shell.exec",
+			session_id,
+			timestamp: at(25 - i),
+		}));
+
+	function withEventLog(env: NodeJS.ProcessEnv, lines: unknown[]): void {
+		const dir = join(env.ONLOOKER_DIR as string, "logs");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(
+			join(dir, "onlooker-events.jsonl"),
+			`${lines.map((l) => JSON.stringify(l)).join("\n")}\n`,
+		);
+	}
+
+	const call = (id: string, name: string, input: unknown, ts: string) => ({
+		type: "assistant",
+		timestamp: ts,
+		message: { content: [{ type: "tool_use", id, name, input }] },
+	});
+	const result = (id: string, ts: string, isError: boolean) => ({
+		type: "user",
+		timestamp: ts,
+		message: {
+			content: [
+				{
+					type: "tool_result",
+					tool_use_id: id,
+					is_error: isError,
+					content: "SECRET-OUTPUT",
+				},
+			],
+		},
+	});
+
+	/** A Claude config dir holding one transcript for `s1`: a failed and a passed Bash call. */
+	function withTranscript(env: NodeJS.ProcessEnv): void {
+		const configDir = join(env.ONLOOKER_DIR as string, "claude");
+		const project = join(configDir, "projects", "-repo");
+		mkdirSync(project, { recursive: true });
+		const t = (s: number) => new Date(Date.now() - s * 1000).toISOString();
+		writeFileSync(
+			join(project, "s1.jsonl"),
+			[
+				{ type: "user", message: { content: "SECRET-PROMPT-TEXT" } },
+				call("a", "Bash", { command: "git push SECRET-ARG" }, t(30)),
+				result("a", t(29), true),
+				call("b", "Bash", { command: "git push SECRET-ARG" }, t(20)),
+				result("b", t(19), false),
+				call("c", "Read", { file_path: "/SECRET/path" }, t(10)),
+				result("c", t(9), false),
+			]
+				.map((line) => JSON.stringify(line))
+				.join("\n"),
+		);
+		env.CLAUDE_CONFIG_DIR = configDir;
+	}
+
+	const set = (env: NodeJS.ProcessEnv, extra: Partial<CliConfig>) =>
+		writeConfig({ ...readStoredConfig(env), ...extra }, env);
+
+	const sentSummaries = (fetchImpl: { mock: { calls: unknown[][] } }) =>
+		(fetchImpl.mock.calls as FetchCall[])
+			.filter(([url]) => leg(String(url)) === "sessions")
+			.flatMap(([, init]) => JSON.parse(init.body).sessions) as Array<
+			Record<string, unknown>
+		>;
+
+	const legs = (fetchImpl: { mock: { calls: unknown[][] } }) =>
+		(fetchImpl.mock.calls as FetchCall[]).map(([url]) => leg(String(url)));
+
+	it("reads no transcript for tools, and sends no tools field, until turned on", async () => {
+		const env = linked();
+		withEventLog(env, [...session("s1"), ...session("s2")]);
+		withTranscript(env);
+		const fetchImpl = routed();
+		const read = vi.spyOn(transcripts, "toolsForSessions");
+
+		await sync({ env, fetchImpl });
+
+		expect(read).not.toHaveBeenCalled();
+		read.mockRestore();
+		const sent = sentSummaries(fetchImpl);
+		expect(sent).toHaveLength(2);
+		expect(sent.some((s) => "tools" in s)).toBe(false);
+		expect(legs(fetchImpl)).not.toContain("tools");
+	});
+
+	it("sends nothing when turned off", async () => {
+		const env = linked();
+		set(env, { toolUsage: false });
+		withEventLog(env, session("s1"));
+		withTranscript(env);
+		const fetchImpl = routed();
+
+		await sync({ env, fetchImpl });
+
+		expect(sentSummaries(fetchImpl).some((s) => "tools" in s)).toBe(false);
+	});
+
+	it("sends each session's tools once on, with only the allowed fields", async () => {
+		const env = linked();
+		set(env, { toolUsage: true });
+		withEventLog(env, [...session("s1"), ...session("s2")]);
+		withTranscript(env);
+		const fetchImpl = routed();
+		const out = vi.spyOn(console, "log");
+		const errOut = vi.spyOn(console, "error");
+
+		const message = await sync({ env, fetchImpl });
+
+		const sent = sentSummaries(fetchImpl);
+		const tools = sent.find((s) => s.session_id === "s1")?.tools as {
+			by_tool: Record<string, { calls: number; failed: number }>;
+			marks: Array<Record<string, unknown>>;
+		};
+		expect(Object.keys(tools).sort()).toEqual(["by_tool", "marks"]);
+		expect(tools.by_tool).toEqual({
+			Bash: { calls: 2, failed: 1 },
+			Read: { calls: 1, failed: 0 },
+		});
+		expect(tools.marks.length).toBeGreaterThan(0);
+		for (const mark of tools.marks) {
+			for (const key of Object.keys(mark)) {
+				expect(["at", "tool", "program", "fingerprint", "failed"]).toContain(
+					key,
+				);
+			}
+		}
+		// No transcript: no field, so whatever was stored stays.
+		expect(sent.find((s) => s.session_id === "s2")).not.toHaveProperty("tools");
+		const wire = JSON.stringify(sent);
+		expect(wire).not.toContain("SECRET");
+		// The stored secret never leaves, in a body or in output.
+		const KEY = readConfig(env).toolUsageSecret as string;
+		expect(KEY).toMatch(/^[0-9a-f]{64}$/);
+		const bodies = (fetchImpl.mock.calls as FetchCall[])
+			.map(([, init]) => init?.body ?? "")
+			.join("\n");
+		expect(bodies).not.toContain(KEY);
+		const logged = JSON.stringify([out.mock.calls, errOut.mock.calls, message]);
+		expect(logged).not.toContain(KEY);
+		out.mockRestore();
+		errOut.mockRestore();
+	});
+
+	it("keeps the secret across runs and writes it 0600", async () => {
+		const env = linked();
+		set(env, { toolUsage: true });
+		withEventLog(env, session("s1"));
+		withTranscript(env);
+
+		await sync({ env, fetchImpl: routed() });
+		const first = readConfig(env).toolUsageSecret;
+		const again = routed();
+		await sync({ env, fetchImpl: again });
+
+		expect(readConfig(env).toolUsageSecret).toBe(first);
+		expect(
+			statSync(join(env.ONLOOKER_DIR as string, "cli.json")).mode & 0o777,
+		).toBe(0o600);
+		// The same secret makes the same codes.
+		const marks = (s: Record<string, unknown>[]) =>
+			(s[0].tools as { marks: unknown[] }).marks;
+		expect(marks(sentSummaries(again)).length).toBeGreaterThan(0);
+	});
+
+	it("still reports the sessions when a transcript can't be read", async () => {
+		const env = linked();
+		set(env, { toolUsage: true });
+		withEventLog(env, session("s1"));
+		withTranscript(env);
+		const path = join(env.CLAUDE_CONFIG_DIR as string, "projects", "-repo");
+		rmSync(join(path, "s1.jsonl"));
+		mkdirSync(join(path, "s1.jsonl"));
+		const fetchImpl = routed();
+
+		await sync({ env, fetchImpl });
+
+		const sent = sentSummaries(fetchImpl);
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).not.toHaveProperty("tools");
+	});
+
+	it("still reports the sessions when reading throws", async () => {
+		const env = linked();
+		set(env, { toolUsage: true });
+		withEventLog(env, session("s1"));
+		const fetchImpl = routed();
+		const read = vi
+			.spyOn(transcripts, "toolsForSessions")
+			.mockRejectedValue(new TypeError("disk on fire at /secret/path"));
+
+		const message = await sync({ env, fetchImpl });
+		read.mockRestore();
+
+		expect(sentSummaries(fetchImpl)).toHaveLength(1);
+		expect(message).toContain("Tool usage not read (TypeError).");
+		expect(message).not.toContain("disk on fire");
+		expect(message).not.toContain("/secret/path");
+	});
+
+	it("names a thrown non-error as Error", async () => {
+		const env = linked();
+		set(env, { toolUsage: true });
+		withEventLog(env, session("s1"));
+		const fetchImpl = routed();
+		const read = vi
+			.spyOn(transcripts, "toolsForSessions")
+			.mockRejectedValue(Object.create(null));
+
+		const message = await sync({ env, fetchImpl });
+		read.mockRestore();
+
+		expect(message).toContain("Tool usage not read (Error).");
+	});
+
+	it("reads usage and tools in one sync, each on its own gate", async () => {
+		const env = linked();
+		set(env, { toolUsage: true, usage: false });
+		withEventLog(env, session("s1"));
+		withTranscript(env);
+		const fetchImpl = routed();
+
+		await sync({ env, fetchImpl });
+
+		const sent = sentSummaries(fetchImpl)[0];
+		expect(sent).toHaveProperty("tools");
+		expect(sent).not.toHaveProperty("usage");
+	});
+
+	it("turning it off records false before it clears, and a failed clear retries at the next sync and sends no tools meanwhile", async () => {
+		const env = linked();
+		set(env, { toolUsage: true });
+		await toolUsageCommand("off", {
+			env,
+			fetchImpl: vi.fn().mockResolvedValue({
+				ok: false,
+				status: 503,
+				json: async () => ({}),
+			}) as unknown as typeof fetch,
+		});
+		expect(readConfig(env)).toMatchObject({
+			toolUsage: false,
+			toolUsagePending: "clear",
+		});
+		withEventLog(env, session("s1"));
+		withTranscript(env);
+
+		// Turned back on while the clear is still refused: no tools go.
+		set(env, { toolUsage: true });
+		const refused = routed({
+			tools: { ok: false, status: 503, json: async () => ({}) },
+		});
+		const message = await sync({ env, fetchImpl: refused });
+		expect(sentSummaries(refused).some((s) => "tools" in s)).toBe(false);
+		expect(readConfig(env).toolUsagePending).toBe("clear");
+		expect(message).toMatch(/Could not clear the tool usage/);
+
+		// The retry lands before the report, then tools are sent.
+		const fetchImpl = routed();
+		await sync({ env, fetchImpl });
+		const order = legs(fetchImpl);
+		expect(order.indexOf("tools")).toBeGreaterThanOrEqual(0);
+		expect(order.indexOf("tools")).toBeLessThan(order.indexOf("sessions"));
+		expect(readConfig(env).toolUsagePending).toBeUndefined();
+		expect(sentSummaries(fetchImpl)[0]).toHaveProperty("tools");
+	});
+
+	it("finishes a pending clear after off, and sends nothing", async () => {
+		const env = linked();
+		set(env, { toolUsage: false, toolUsagePending: "clear" });
+		withEventLog(env, session("s1"));
+		withTranscript(env);
+		const fetchImpl = routed();
+
+		await sync({ env, fetchImpl });
+
+		expect(legs(fetchImpl)).toContain("tools");
+		expect(sentSummaries(fetchImpl).some((s) => "tools" in s)).toBe(false);
+		expect(readConfig(env).toolUsagePending).toBeUndefined();
 	});
 });
 

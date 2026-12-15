@@ -727,6 +727,91 @@ export const session_usage = sqliteTable(
 );
 
 /**
+ * How many times a session called each tool, and how many of those failed
+ * (ONL-355). Names and counts only: never a tool's input, output, error text,
+ * path or command line. Replaced whole on each report and cascades from the
+ * summary, like session_usage. A session with no rows has no tool data on
+ * record, which is not the same as no calls.
+ */
+export const session_tools = sqliteTable(
+	"session_tools",
+	{
+		user_id: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		machine_id: text("machine_id").notNull(),
+		session_id: text("session_id").notNull(),
+		/** A tool's name, or "(other)" for the ones past the per-session cap. */
+		tool: text("tool").notNull(),
+		calls: integer("calls").notNull(),
+		failed: integer("failed").notNull(),
+	},
+	(table) => ({
+		// Name order, for the reason session_projects gives.
+		pk: primaryKey({
+			columns: [table.machine_id, table.session_id, table.tool],
+		}),
+		sessionFk: foreignKey({
+			columns: [table.machine_id, table.session_id],
+			foreignColumns: [
+				session_summaries.machine_id,
+				session_summaries.session_id,
+			],
+		}).onDelete("cascade"),
+		// The primary key leads with machine_id and session_id, but the report's
+		// DELETE and every read by session are served by this one explicitly, as
+		// for session_usage.
+		sessionIdx: index("session_tools_session_idx").on(
+			table.machine_id,
+			table.session_id,
+		),
+	}),
+);
+
+/**
+ * The calls that follow a failure of the same tool and input (ONL-355): a
+ * failing call, or the first pass after a failing run, with when it happened.
+ * `fingerprint` is a keyed hash of the call's input made on the machine, so two
+ * marks can be compared and the input cannot be read back. `program` is a Bash
+ * command's first word, from an allowlist, and null for every other tool.
+ * `seq` is the mark's place in the report. Replaced whole, cascades.
+ */
+export const session_tool_marks = sqliteTable(
+	"session_tool_marks",
+	{
+		user_id: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		machine_id: text("machine_id").notNull(),
+		session_id: text("session_id").notNull(),
+		seq: integer("seq").notNull(),
+		at: text("at").notNull(),
+		tool: text("tool").notNull(),
+		program: text("program"),
+		fingerprint: text("fingerprint").notNull(),
+		/** 1 for a failing call, 0 for a pass. */
+		failed: integer("failed").notNull(),
+	},
+	(table) => ({
+		// Name order, for the reason session_projects gives.
+		pk: primaryKey({
+			columns: [table.machine_id, table.seq, table.session_id],
+		}),
+		sessionFk: foreignKey({
+			columns: [table.machine_id, table.session_id],
+			foreignColumns: [
+				session_summaries.machine_id,
+				session_summaries.session_id,
+			],
+		}).onDelete("cascade"),
+		sessionIdx: index("session_tool_marks_session_idx").on(
+			table.machine_id,
+			table.session_id,
+		),
+	}),
+);
+
+/**
  * A readable name for a project key (ONL-189).
  *
  * A key is an opaque hash, so this is the only place a repository's name can

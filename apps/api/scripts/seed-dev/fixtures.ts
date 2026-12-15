@@ -10,6 +10,7 @@
  */
 
 import type { TLesson } from "@onlooker-community/lesson-contract";
+import type { SessionToolsInput } from "../../src/db/session-tools";
 
 /** One passphrase for every seed account. Local only; printed by the runner. */
 export const SEED_PASSPHRASE = "onlooker-dev-seed";
@@ -327,6 +328,62 @@ export interface SessionBody {
 			output: number;
 		}
 	>;
+	/** Tool calls and marks (ONL-355). Absent when tool usage is off. */
+	tools?: SessionToolsInput;
+}
+
+/** The laptop session that carries tool usage, by index in `sessions`. */
+export const TOOLS_SESSION_INDEX = 3;
+
+/**
+ * Tool usage for one laptop session, so Session detail's tool sections render
+ * locally. Every state the page draws is here: a Bash · pnpm loop of three
+ * that passed, a WebFetch run of two that was never tried again, single
+ * failures with and without a pass after, and an MCP tool's name to split.
+ * Marks fall inside the session's 120 minutes; failures in `by_tool` equal
+ * the failed marks, so the list is whole.
+ */
+function toolsOf(started: string): SessionToolsInput {
+	const at = (minute: number) =>
+		new Date(new Date(started).getTime() + minute * 60_000).toISOString();
+	const mark = (
+		minute: number,
+		tool: string,
+		fingerprint: string,
+		failed: boolean,
+		program?: string,
+	) => ({
+		at: at(minute),
+		tool,
+		fingerprint,
+		failed,
+		...(program ? { program } : {}),
+	});
+	return {
+		by_tool: {
+			Bash: { calls: 38, failed: 4 },
+			Read: { calls: 27, failed: 1 },
+			Edit: { calls: 14, failed: 1 },
+			Grep: { calls: 9, failed: 0 },
+			Glob: { calls: 6, failed: 0 },
+			mcp__curator__save_note: { calls: 5, failed: 1 },
+			Write: { calls: 4, failed: 0 },
+			WebFetch: { calls: 3, failed: 2 },
+		},
+		marks: [
+			mark(6, "Bash", "1a2b3c4d5e6f7081", true, "git"),
+			mark(12, "Bash", "9f8e7d6c5b4a3921", true, "pnpm"),
+			mark(14, "Bash", "9f8e7d6c5b4a3921", true, "pnpm"),
+			mark(16, "Bash", "9f8e7d6c5b4a3921", true, "pnpm"),
+			mark(21, "Bash", "9f8e7d6c5b4a3921", false, "pnpm"),
+			mark(30, "Read", "0c1d2e3f40516273", true),
+			mark(44, "WebFetch", "a0b1c2d3e4f50617", true),
+			mark(46, "WebFetch", "a0b1c2d3e4f50617", true),
+			mark(58, "Edit", "5566778899aabbcc", true),
+			mark(59, "Edit", "5566778899aabbcc", false),
+			mark(75, "mcp__curator__save_note", "deadbeef01234567", true),
+		],
+	};
 }
 
 /**
@@ -684,6 +741,7 @@ export function sessions(now: Date): SeedSession[] {
 			if (versions) body.plugin_versions = versions;
 			if (machine === "seed-laptop") body.title = TITLES[index % TITLES.length];
 			if (machine === "seed-laptop") body.usage = usageOf(index);
+			if (index === TOOLS_SESSION_INDEX) body.tools = toolsOf(started);
 			return { machine, body };
 		},
 	);

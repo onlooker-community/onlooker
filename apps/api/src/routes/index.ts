@@ -90,6 +90,7 @@ export {
 export { handleGetProjects } from "./projects";
 export {
 	handleDeleteSessionTitles,
+	handleDeleteSessionTools,
 	handleDeleteSessionUsage,
 	handleGetSession,
 	handleGetSessions,

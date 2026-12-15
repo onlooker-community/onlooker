@@ -204,6 +204,13 @@
 			"when": 1797191333688,
 			"tag": "0028_damp_fixer",
 			"breakpoints": true
+		},
+		{
+			"idx": 29,
+			"version": "6",
+			"when": 1797294213807,
+			"tag": "0029_short_katie_power",
+			"breakpoints": true
 		}
 	]
 }

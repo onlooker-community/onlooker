@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -51,6 +52,22 @@ export interface CliConfig {
 	 * sync retries the clearing first, and sends no counts until it succeeds.
 	 */
 	usagePending?: "clear";
+	/**
+	 * Whether `sync` may read tool names and failures from Claude Code's
+	 * transcripts and send them (ONL-355). Absent until `onlooker tool-usage
+	 * on|off`; absent and false both mean no transcript is opened for tools.
+	 */
+	toolUsage?: boolean;
+	/**
+	 * Set when `off` could not clear the tool usage already sent. Every later
+	 * sync retries the clearing first, and sends no tools until it succeeds.
+	 */
+	toolUsagePending?: "clear";
+	/**
+	 * 32 random bytes, hex. Keys the codes that match repeated calls; made on
+	 * first use, kept across `off`, and never sent or printed.
+	 */
+	toolUsageSecret?: string;
 }
 
 const DEFAULT_API = "https://api.onlooker.dev";
@@ -125,7 +142,27 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): CliConfig {
 			stored.sessionTitlesPending === "clear" ? "clear" : undefined,
 		usage: typeof stored.usage === "boolean" ? stored.usage : undefined,
 		usagePending: stored.usagePending === "clear" ? "clear" : undefined,
+		toolUsage:
+			typeof stored.toolUsage === "boolean" ? stored.toolUsage : undefined,
+		toolUsagePending: stored.toolUsagePending === "clear" ? "clear" : undefined,
+		toolUsageSecret:
+			typeof stored.toolUsageSecret === "string" &&
+			/^[0-9a-f]{64}$/.test(stored.toolUsageSecret)
+				? stored.toolUsageSecret
+				: undefined,
 	};
+}
+
+/**
+ * The secret that keys tool-call fingerprints: the stored one, or a new one
+ * written once, 0600 like everything in this file.
+ */
+export function machineSecret(env: NodeJS.ProcessEnv = process.env): string {
+	const stored = readStoredConfig(env);
+	if (stored.toolUsageSecret) return stored.toolUsageSecret;
+	const toolUsageSecret = randomBytes(32).toString("hex");
+	writeConfig({ ...stored, toolUsageSecret }, env);
+	return toolUsageSecret;
 }
 
 export function writeConfig(
