@@ -58,6 +58,11 @@ first. Its Step 0 answers are binding.
   | `TOOL_PROGRAM_PATTERN` | `/^[a-z0-9_.+-]{1,32}$/` |
   | `TOOL_FINGERPRINT_PATTERN` | `/^[0-9a-f]{16}$/` |
   | `MAX_TOOL_COUNT` | `1_000_000` |
+  | `TOOL_AT_PATTERN` | `/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/` (also `Date.parse` must be finite) |
+
+  The CLI ignores any record whose `at` fails `TOOL_AT_PATTERN`, so a stray
+  timestamp can't get a whole sessions report refused. The API stores no other
+  free text.
 
 - **`tools` on the summary follows the `usage` rule:** absent keeps what's
   stored, `null` clears it, an object replaces it. `off` uses
@@ -269,7 +274,8 @@ first. Its Step 0 answers are binding.
   - In `sync.ts`:
     - read tools only when `config.toolUsage === true` and no clear is pending;
     - add `tools` only for sessions in the map, after the fold;
-    - a thrown read becomes the note `Tool usage not read: …`.
+    - a thrown read becomes the note `Tool usage not read (<ErrorClass>).`,
+      naming only the error's class: a message can carry a path (R4).
   - The `on` text:
     ```
     Each sync then sends, per session: tool names, whether each call failed, and when; no commands, file names, prompts or replies.
@@ -357,9 +363,9 @@ first. Its Step 0 answers are binding.
 - Modify:
   - `apps/api/src/db/session-summaries.ts` (`getSessionSummary`,
     `SessionSummaryRow`);
-  - `apps/api/src/db/session-tools.ts`;
-  - `packages/api-contract/src/index.ts` (`GET /api/sessions/:m/:s` gains
-    `session.tools`).
+  - `apps/api/src/db/session-tools.ts`.
+  - Not `packages/api-contract`: its table has no 200 case for the
+    single-session read, as for ONL-343's `usage`.
 - Test:
   - `apps/api/src/db/session-tools.test.ts`
   - `apps/api/src/routes/sessions.test.ts`
@@ -374,8 +380,10 @@ first. Its Step 0 answers are binding.
              run: { index: number; of: number } | null;          // on failures in a run of >= 2
              after: number | null }[];                           // on a pass: failures it ended
     failure_marks: number;                                       // failures among marks
+    capped: boolean;                                             // marks.length >= MAX_TOOL_MARKS (R7)
     repeats: { tool: string; program: string | null; failures: number;
-               first_at: string; last_at: string; recovered_at: string | null }[];  // first_at order
+               first_at: string; last_at: string; recovered_at: string | null;
+               cut: boolean }[];  // first_at order; cut: open at the end of a capped list (R7)
   }
   export function viewOf(tools: StoredTool[], marks: StoredMark[]): SessionToolsView | null  // pure, one pass
   ```
@@ -408,12 +416,11 @@ first. Its Step 0 answers are binding.
   - Read both tables in the same request.
   - Add the field to `toSessionSummaryRow` and `StoredSessionRow` only for the
     single read. Leave the list reads unchanged.
-  - Update `packages/api-contract` and the web mock contract.
+  - Update the web mirror of `SessionToolsView` in `sessionsApi.ts`.
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-  Run the commands above, then `pnpm --filter @onlooker/api-contract test` and
-  `pnpm typecheck`.
+  Run the commands above, then `pnpm typecheck`.
 
 ### Task 6: Session detail
 

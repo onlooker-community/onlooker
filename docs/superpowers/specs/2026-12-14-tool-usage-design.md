@@ -152,6 +152,7 @@ report, as `session_usage` is.
 | Program | 1-32 characters of `[a-z0-9_.+-]` |
 | Fingerprint | exactly 16 lowercase hex characters |
 | Counts | non-negative integers, at most 1e6 |
+| Mark time | ISO 8601 in UTC, `YYYY-MM-DDTHH:MM:SS[.sss]Z`. The CLI ignores a record whose time isn't in this form, and the API refuses a mark whose time isn't. `Date.parse` alone accepts free text such as "x 1/2/2026", which would put arbitrary text in storage. |
 
 The UI notes a cut. The total number of failures is the sum of `failed`, so
 "Showing the first 50 failures of 212" needs nothing extra.
@@ -185,6 +186,28 @@ time order, grouped by `(tool, fingerprint)`:
 - A pass ends the run. A different fingerprint doesn't join it.
 - The time a recovered run cost is the time from its first failure to its pass,
   measured from the marks.
+- **The CLI keys a pass mark the same way (R3).** A pass is marked only when
+  the previous paired call of the same `(tool, fingerprint)` failed, with the
+  tool as sent, after the `(other)` merge. Keyed on the fingerprint alone, a
+  pass by another tool on the same input would take a mark, and the pass that
+  ended a run would not.
+- **A cut run is not known (R7).** When the marks are full (100, so later ones
+  may be dropped), the view sets `capped: true`. A run still open at the end
+  of a capped list may have ended in a pass that was dropped, so it gets
+  `cut: true` and `recovered_at: null`. Session detail badges it "Not known:
+  the list was cut" in a neutral color, and leaves it out of the lead's loop
+  clause and of Worth a look. The capped note shows whenever `capped` is true:
+  "Showing the first {failure_marks} failures of {failed}." when failures were
+  dropped, otherwise "Showing the first {marks} marks; later ones were not
+  kept."
+
+### Session detail without tool data (R8)
+
+A session with no tool rows shows one line: "No tool calls are on record for
+this session. They're sent only by syncs run with `onlooker tool-usage on`."
+It says what is missing for this session rather than telling the reader to turn
+on a setting: the setting may already be on, and the session simply predates
+it or came from another machine.
 
 ## Changes from the task brief
 
@@ -192,7 +215,9 @@ time order, grouped by `(tool, fingerprint)`:
   `api-contract` holds only the HTTP response contract. The ingest shape is the
   CLI's `SessionSummary` type, the API's validators and the DB layer's type.
   Shared constants are kept equal by `scripts/source-guards.test.sh`.
-  `api-contract` gets the single-session response fields.
+  `api-contract` is unchanged: its table has no 200 case for the
+  single-session read, so there is nowhere to add the `tools` field, as was
+  the case for ONL-343's `usage`.
 - **Turning it off calls a DELETE**, as described in "Idempotency".
 - **Consent has no first-run prompt.** No feature has one. The disclosure is
   printed by `onlooker tool-usage on`, as for `usage on`.
