@@ -52,6 +52,7 @@ import {
 	toolLead,
 } from "../lib/sessionTools";
 import { sessionCostStat } from "../lib/spend";
+import "./session-detail.css";
 
 // One session, on its own page (ONL-317). Reached from a Sessions row's time.
 // Everything here comes from the one session summary the API stores; nothing
@@ -225,10 +226,6 @@ function Swatch({ color }: { color: string }) {
 	);
 }
 
-/**
- * Failures over time, Repeated failures and Tools used (ONL-355). Only tool
- * names, Bash's program and counts reach here; never what a tool was given.
- */
 /** A plate for recovered or not; a neutral outline when it isn't known. */
 const BADGE_TONE = {
 	ok: {
@@ -270,6 +267,10 @@ function RepeatBadge({ repeat }: { repeat: ToolRepeat }) {
 	);
 }
 
+/**
+ * Failures over time, Repeated failures and Tools used (ONL-355). Only tool
+ * names, Bash's program and counts reach here; never what a tool was given.
+ */
 function ToolSections({
 	session,
 	view,
@@ -327,15 +328,18 @@ function ToolSections({
 									marginTop: "var(--space-2)",
 								}}
 							>
-								{ticks.map((tick, index) => (
+								{ticks.map((tick) => (
 									<span
 										key={tick.pct}
+										data-tick
+										// session-detail.css hides these below 30rem (480px).
+										className={tick.narrow ? undefined : "session-tick-minor"}
 										style={{
 											...TICK,
 											// The ends sit inside the strip; the rest center on their time.
-											...(index === 0
+											...(tick.align === "start"
 												? { left: 0 }
-												: index === ticks.length - 1
+												: tick.align === "end"
 													? { right: 0 }
 													: {
 															left: `${tick.pct}%`,

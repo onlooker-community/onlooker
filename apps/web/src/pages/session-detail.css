@@ -1,0 +1,22 @@
+/*
+ * Session detail's one breakpoint (ONL-355): the Failures over time strip's
+ * clock ticks.
+ *
+ * Five labels collide on a phone, so below 30rem (480px) only the start, the
+ * middle and the end show. It is CSS for the reason pages/lessons.css gives:
+ * an inline style cannot hold a media query, and the jsdom the tests run
+ * against has no matchMedia for a hook to read. Narrow is the default and
+ * wide is the override, as there. Vitest applies no CSS, so the tests assert
+ * the class this keys on, and lib/sessionTools.ts's `narrow` flag that picks
+ * it.
+ */
+
+.session-tick-minor {
+	display: none;
+}
+
+@media (min-width: 30rem) {
+	.session-tick-minor {
+		display: inline;
+	}
+}

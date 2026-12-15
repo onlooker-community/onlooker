@@ -342,11 +342,21 @@ describe("timelinePlacement", () => {
 		expect(
 			timelineTicks(view({ marks }), at("14:00"), at("14:40"), TZ),
 		).toEqual([
-			{ pct: 0, label: t("14:00") },
-			{ pct: 25, label: t("14:10") },
-			{ pct: 50, label: t("14:20") },
-			{ pct: 75, label: t("14:30") },
-			{ pct: 100, label: t("14:40") },
+			{ pct: 0, label: t("14:00"), align: "start", narrow: true },
+			{ pct: 25, label: t("14:10"), align: "center", narrow: false },
+			{ pct: 50, label: t("14:20"), align: "center", narrow: true },
+			{ pct: 75, label: t("14:30"), align: "center", narrow: false },
+			{ pct: 100, label: t("14:40"), align: "end", narrow: true },
+		]);
+	});
+
+	it("keeps start, middle and end on a narrow screen, pinned to the edges", () => {
+		const ticks = timelineTicks(view({ marks }), at("14:00"), at("14:40"), TZ);
+		const narrow = ticks.filter((tick) => tick.narrow);
+		expect(narrow.map((tick) => [tick.pct, tick.align])).toEqual([
+			[0, "start"],
+			[50, "center"],
+			[100, "end"],
 		]);
 	});
 });

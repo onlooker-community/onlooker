@@ -155,13 +155,25 @@ export function timelinePlacement(
 	}));
 }
 
-/** Five clock times, evenly spaced along the strip. */
+export interface TimelineTick {
+	pct: number;
+	label: string;
+	/** The ends sit inside the strip; the rest center on their time. */
+	align: "start" | "center" | "end";
+	/** Kept on a narrow screen, where five labels would collide. */
+	narrow: boolean;
+}
+
+/**
+ * Five clock times, evenly spaced along the strip. A narrow screen keeps
+ * only the start, the middle and the end.
+ */
 export function timelineTicks(
 	view: SessionToolsView,
 	startedAt: string,
 	endedAt: string | null,
 	tz: string,
-): { pct: number; label: string }[] {
+): TimelineTick[] {
 	const { start, end } = timelineSpan(view, startedAt, endedAt);
 	return [0, 1, 2, 3, 4].map((i) => ({
 		pct: i * 25,
@@ -169,6 +181,8 @@ export function timelineTicks(
 			new Date(start + ((end - start) * i) / 4).toISOString(),
 			tz,
 		),
+		align: i === 0 ? "start" : i === 4 ? "end" : "center",
+		narrow: i % 2 === 0,
 	}));
 }
 

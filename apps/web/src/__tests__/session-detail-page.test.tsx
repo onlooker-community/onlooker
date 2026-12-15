@@ -611,6 +611,27 @@ describe("SessionDetailPage tool usage", () => {
 		expect(list.textContent).toContain("Passed, after 3 failures");
 	});
 
+	it("pins the end ticks to the strip's edges and marks the ones a phone drops", async () => {
+		withTools();
+		renderAt();
+		const panel = await screen.findByTestId("session-tool-failures");
+		const ticks = Array.from(
+			panel.querySelectorAll<HTMLElement>("[data-tick]"),
+		);
+		expect(ticks).toHaveLength(5);
+		const [first, , , , last] = ticks;
+		expect(first?.style.left).toBe("0px");
+		expect(first?.style.transform).toBe("");
+		expect(last?.style.right).toBe("0px");
+		expect(last?.style.left).toBe("");
+		// session-detail.css hides the minor ticks below 30rem (480px), so a
+		// phone shows start, middle and end. Vitest applies no CSS; the class
+		// is what the stylesheet keys on.
+		expect(
+			ticks.map((tick) => tick.classList.contains("session-tick-minor")),
+		).toEqual([false, true, false, true, false]);
+	});
+
 	it("hides the timeline when there are no marks", async () => {
 		withTools({ marks: [], failure_marks: 0 });
 		renderAt();
