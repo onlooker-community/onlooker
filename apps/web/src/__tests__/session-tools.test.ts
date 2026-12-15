@@ -4,6 +4,7 @@ import {
 	cappedNote,
 	clockTime,
 	markStatus,
+	repeatBadge,
 	repeatSentence,
 	shareRows,
 	timelineLabel,
@@ -29,6 +30,7 @@ function view(overrides: Partial<SessionToolsView> = {}): SessionToolsView {
 		failed: 7,
 		marks: [],
 		failure_marks: 7,
+		capped: false,
 		repeats: [],
 		...overrides,
 	};
@@ -42,9 +44,14 @@ function repeat(overrides: Partial<ToolRepeat> = {}): ToolRepeat {
 		first_at: at("14:12"),
 		last_at: at("14:16"),
 		recovered_at: at("14:21"),
+		cut: false,
 		...overrides,
 	};
 }
+
+/** A run still open when the capped list of marks ended. */
+const cut = (overrides: Partial<ToolRepeat> = {}) =>
+	repeat({ recovered_at: null, cut: true, ...overrides });
 
 describe("toolLabel", () => {
 	it("joins Bash and its program", () => {
@@ -120,6 +127,23 @@ describe("toolLead", () => {
 	it("has no loop for runs of two", () => {
 		expect(
 			toolLead(view({ repeats: [repeat({ failures: 2 })] })).loop,
+		).toBeNull();
+	});
+
+	it("leaves out a cut run, whose ending is not known", () => {
+		expect(
+			toolLead(
+				view({
+					capped: true,
+					repeats: [
+						cut({ failures: 6 }),
+						repeat({ failures: 4, recovered_at: null }),
+					],
+				}),
+			).loop,
+		).toEqual({ label: "Bash · pnpm", failures: 4, recovered: false });
+		expect(
+			toolLead(view({ capped: true, repeats: [cut({ failures: 6 })] })).loop,
 		).toBeNull();
 	});
 
@@ -244,6 +268,32 @@ describe("toolFindings", () => {
 	it("is empty with no repeats", () => {
 		expect(toolFindings(view(), TZ)).toEqual([]);
 	});
+
+	it("says nothing of a cut run, of any length", () => {
+		expect(
+			toolFindings(
+				view({
+					capped: true,
+					repeats: [cut({ failures: 5 }), cut({ failures: 2 })],
+				}),
+				TZ,
+			),
+		).toEqual([]);
+	});
+});
+
+describe("repeatBadge", () => {
+	it("says recovered, did not recover, or not known when cut", () => {
+		expect(repeatBadge(repeat())).toEqual({ text: "Recovered", tone: "ok" });
+		expect(repeatBadge(repeat({ recovered_at: null }))).toEqual({
+			text: "Did not recover",
+			tone: "danger",
+		});
+		expect(repeatBadge(cut())).toEqual({
+			text: "Not known: the list was cut",
+			tone: "neutral",
+		});
+	});
 });
 
 describe("timelinePlacement", () => {
@@ -367,6 +417,23 @@ describe("cappedNote", () => {
 			"Showing the first 98 failures of 140.",
 		);
 		expect(cappedNote(view({ failed: 7, failure_marks: 7 }))).toBeNull();
+	});
+
+	it("names failures when some were dropped, and marks when only passes were", () => {
+		expect(
+			cappedNote(view({ capped: true, failed: 140, failure_marks: 98 })),
+		).toBe("Showing the first 98 failures of 140.");
+		const marks = Array.from({ length: 100 }, () => ({
+			at: at("14:09"),
+			tool: "Bash",
+			program: null,
+			failed: false,
+			run: null,
+			after: 1,
+		}));
+		expect(
+			cappedNote(view({ capped: true, failed: 7, failure_marks: 7, marks })),
+		).toBe("Showing the first 100 marks; later ones were not kept.");
 	});
 });
 

@@ -393,6 +393,7 @@ function tools(overrides: Record<string, unknown> = {}) {
 			},
 		],
 		failure_marks: 6,
+		capped: false,
 		repeats: [
 			{
 				tool: "Bash",
@@ -401,6 +402,7 @@ function tools(overrides: Record<string, unknown> = {}) {
 				first_at: at("09:12"),
 				last_at: at("09:16"),
 				recovered_at: at("09:21"),
+				cut: false,
 			},
 			{
 				tool: "mcp__curator__save_note",
@@ -409,6 +411,7 @@ function tools(overrides: Record<string, unknown> = {}) {
 				first_at: at("09:33"),
 				last_at: at("09:34"),
 				recovered_at: null,
+				cut: false,
 			},
 		],
 		...overrides,
@@ -446,6 +449,7 @@ describe("SessionDetailPage tool usage", () => {
 					first_at: at("09:12"),
 					last_at: at("09:16"),
 					recovered_at: null,
+					cut: false,
 				},
 			],
 		});
@@ -454,6 +458,33 @@ describe("SessionDetailPage tool usage", () => {
 		expect(lead.textContent).toBe(
 			"This session ran 38m and made 50 tool calls. 6 failed, and one Edit call failed 4 times in a row and did not pass.",
 		);
+	});
+
+	it("leaves a cut run out of the lead and Worth a look, and badges it neutrally", async () => {
+		withTools({
+			capped: true,
+			repeats: [
+				{
+					tool: "Edit",
+					program: null,
+					failures: 4,
+					first_at: at("09:12"),
+					last_at: at("09:16"),
+					recovered_at: null,
+					cut: true,
+				},
+			],
+		});
+		renderAt();
+		const lead = await screen.findByTestId("session-headline");
+		expect(lead.textContent).toBe(
+			"This session ran 38m and made 50 tool calls. 6 failed.",
+		);
+		const worth = await screen.findByTestId("session-worth-a-look");
+		expect(worth.textContent).not.toContain("Edit");
+		const repeats = screen.getByTestId("session-tool-repeats");
+		expect(repeats.textContent).toContain("Not known: the list was cut");
+		expect(repeats.textContent).not.toContain("Did not recover");
 	});
 
 	it("ends the count plainly with failures but no loop", async () => {
@@ -495,7 +526,8 @@ describe("SessionDetailPage tool usage", () => {
 		});
 		renderAt();
 		await screen.findByTestId("session-headline");
-		expect(document.body.textContent).not.toMatch(/tool calls?/);
+		// The off-state line says "No tool calls"; a count never appears.
+		expect(document.body.textContent).not.toMatch(/\d\s*tool calls?/);
 		expect(screen.queryAllByText("0")).toEqual([]);
 		expect(screen.queryByTestId("session-tool-failures")).toBeNull();
 		expect(screen.queryByTestId("session-tool-repeats")).toBeNull();
@@ -511,7 +543,10 @@ describe("SessionDetailPage tool usage", () => {
 		const { unmount } = renderAt();
 		const off = await screen.findByTestId("session-tools-off");
 		expect(off.textContent).toBe(
-			"Tool failures need tool names. Turn them on with onlooker tool-usage on.",
+			"No tool calls are on record for this session. They're sent only by syncs run with onlooker tool-usage on.",
+		);
+		expect(off.querySelector("code")?.textContent).toBe(
+			"onlooker tool-usage on",
 		);
 		expect(off.querySelector("button")).toBeNull();
 		unmount();
@@ -598,6 +633,15 @@ describe("SessionDetailPage tool usage", () => {
 		expect(whole.textContent).not.toContain("Showing the first");
 	});
 
+	it("notes a capped list that kept every failure", async () => {
+		withTools({ capped: true });
+		renderAt();
+		const panel = await screen.findByTestId("session-tool-failures");
+		expect(panel.textContent).toContain(
+			"Showing the first 7 marks; later ones were not kept.",
+		);
+	});
+
 	it("lists repeated failures and whether each recovered", async () => {
 		withTools();
 		renderAt();
@@ -610,6 +654,17 @@ describe("SessionDetailPage tool usage", () => {
 		);
 		expect(repeats.textContent).toContain("Recovered");
 		expect(repeats.textContent).toContain("Did not recover");
+	});
+
+	it("lets a keyboard reach the tools table's scroll", async () => {
+		withTools();
+		renderAt();
+		const panel = await screen.findByTestId("session-tools");
+		const region = within(panel).getByRole("region", {
+			name: "Tools used, scrollable",
+		});
+		expect(region.getAttribute("tabindex")).toBe("0");
+		expect(within(region).getByRole("table")).toBeTruthy();
 	});
 
 	it("tables the tools with each one's share of calls", async () => {

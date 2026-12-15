@@ -115,7 +115,13 @@ export interface ToolRepeat {
 	failures: number;
 	first_at: string;
 	last_at: string;
+	/** Null when no pass of the same tool and input ended it, or when cut. */
 	recovered_at: string | null;
+	/**
+	 * Still open when a capped list of marks ended, so whether it recovered is
+	 * not known: the pass may be one of the marks the CLI did not keep.
+	 */
+	cut: boolean;
 }
 
 /**
@@ -135,6 +141,11 @@ export interface SessionToolsView {
 	 * the page can say the list is not the whole story.
 	 */
 	failure_marks: number;
+	/**
+	 * The CLI sent its most marks, so later ones may have been dropped, passes
+	 * included, even when `failure_marks` equals `failed`.
+	 */
+	capped: boolean;
 	/** Every run of two or more, in order of `first_at`. */
 	repeats: ToolRepeat[];
 }

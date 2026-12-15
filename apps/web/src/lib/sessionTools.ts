@@ -49,7 +49,8 @@ export interface LeadLoop {
 /**
  * The lead's figures. `failed` is null when nothing failed. `loop` is the
  * longest run of three or more that passed in the end, or failing that the
- * longest that didn't; the earlier one wins a tie.
+ * longest that didn't; the earlier one wins a tie. A cut run is neither, so
+ * it is never the loop.
  */
 export function toolLead(view: SessionToolsView): {
 	calls: string;
@@ -59,7 +60,10 @@ export function toolLead(view: SessionToolsView): {
 	const longest = (recovered: boolean) =>
 		view.repeats
 			.filter(
-				(r) => r.failures >= LOOP && (r.recovered_at !== null) === recovered,
+				(r) =>
+					!r.cut &&
+					r.failures >= LOOP &&
+					(r.recovered_at !== null) === recovered,
 			)
 			.reduce<ToolRepeat | null>(
 				(best, r) => (best === null || r.failures > best.failures ? r : best),
@@ -90,11 +94,13 @@ function minutesCost(r: ToolRepeat): number {
 /**
  * "Worth a look" lines, at most three: loops first in the order they began,
  * then runs of two that were never tried again. A run of two that passed is a
- * retry that worked, and not worth a look.
+ * retry that worked, and not worth a look. A cut run is left out: whether it
+ * passed is not known, so neither "did not pass" nor "not tried again" holds.
  */
 export function toolFindings(view: SessionToolsView, tz: string): string[] {
-	const loops = view.repeats.filter((r) => r.failures >= LOOP);
-	const stalls = view.repeats.filter(
+	const known = view.repeats.filter((r) => !r.cut);
+	const loops = known.filter((r) => r.failures >= LOOP);
+	const stalls = known.filter(
 		(r) => r.failures === 2 && r.recovered_at === null,
 	);
 	return [...loops, ...stalls].slice(0, 3).map((r) => {
@@ -192,11 +198,29 @@ export function timelineLabel(view: SessionToolsView, tz: string): string {
 		.join("; ");
 }
 
-/** Said when the CLI capped the marks, so the list isn't taken as whole. */
+/**
+ * Said when the CLI capped the marks, so the list isn't taken as whole. It
+ * names failures when some were dropped; when every failure was kept, only
+ * later passes can be missing, so it names the marks.
+ */
 export function cappedNote(view: SessionToolsView): string | null {
-	return view.failure_marks < view.failed
-		? `Showing the first ${view.failure_marks.toLocaleString()} failures of ${view.failed.toLocaleString()}.`
+	if (view.failure_marks < view.failed) {
+		return `Showing the first ${view.failure_marks.toLocaleString()} failures of ${view.failed.toLocaleString()}.`;
+	}
+	return view.capped
+		? `Showing the first ${view.marks.length.toLocaleString()} marks; later ones were not kept.`
 		: null;
+}
+
+/** A "Repeated failures" row's badge: what it says and how it is colored. */
+export function repeatBadge(r: ToolRepeat): {
+	text: string;
+	tone: "ok" | "danger" | "neutral";
+} {
+	if (r.cut) return { text: "Not known: the list was cut", tone: "neutral" };
+	return r.recovered_at === null
+		? { text: "Did not recover", tone: "danger" }
+		: { text: "Recovered", tone: "ok" };
 }
 
 /** One "Repeated failures" row's sentence. */

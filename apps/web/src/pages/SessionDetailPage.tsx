@@ -9,6 +9,7 @@ import {
 	type SessionRef,
 	type SessionSummary,
 	type SessionToolsView,
+	type ToolRepeat,
 } from "../api/sessionsApi";
 import { RepositoryName } from "../components/ProjectName";
 import { PALETTE } from "../components/palette";
@@ -40,6 +41,7 @@ import {
 	cappedNote,
 	clockTime,
 	markStatus,
+	repeatBadge,
 	repeatSentence,
 	shareRows,
 	timelineLabel,
@@ -227,6 +229,47 @@ function Swatch({ color }: { color: string }) {
  * Failures over time, Repeated failures and Tools used (ONL-355). Only tool
  * names, Bash's program and counts reach here; never what a tool was given.
  */
+/** A plate for recovered or not; a neutral outline when it isn't known. */
+const BADGE_TONE = {
+	ok: {
+		background: PALETTE.plateTeal,
+		color: PALETTE.plateInk,
+		border: PALETTE.plateInk,
+	},
+	danger: {
+		background: PALETTE.plateRed,
+		color: PALETTE.plateInk,
+		border: PALETTE.plateInk,
+	},
+	neutral: {
+		background: PALETTE.track,
+		color: "var(--ink-hi)",
+		border: PALETTE.border,
+	},
+} as const;
+
+function RepeatBadge({ repeat }: { repeat: ToolRepeat }) {
+	const { text, tone } = repeatBadge(repeat);
+	const look = BADGE_TONE[tone];
+	return (
+		<span
+			style={{
+				padding: "2px var(--space-2)",
+				border: `2px solid ${look.border}`,
+				background: look.background,
+				color: look.color,
+				fontFamily: "var(--font-data)",
+				fontSize: "var(--text-data-sm)",
+				letterSpacing: "1px",
+				textTransform: "uppercase",
+				whiteSpace: "nowrap",
+			}}
+		>
+			{text}
+		</span>
+	);
+}
+
 function ToolSections({
 	session,
 	view,
@@ -365,9 +408,11 @@ function ToolSections({
 							The same call, failing again and again. Only the tool and the
 							program name are shown, never what was passed to it.
 						</Caption>
-						{view.repeats.map((r) => (
+						{view.repeats.map((r, index) => (
 							<div
-								key={`${r.tool}:${r.program ?? ""}:${r.first_at}`}
+								// Two runs can share a tool, a program and a start; the
+								// list is fixed, so its position keeps each key unique.
+								key={`${index}:${r.tool}:${r.first_at}`}
 								style={{ ...ROW, alignItems: "flex-start" }}
 							>
 								<div style={{ flex: "1 1 16rem" }}>
@@ -384,24 +429,7 @@ function ToolSections({
 										{repeatSentence(r, tz)}
 									</p>
 								</div>
-								<span
-									style={{
-										padding: "2px var(--space-2)",
-										border: `2px solid ${PALETTE.plateInk}`,
-										background:
-											r.recovered_at === null
-												? PALETTE.plateRed
-												: PALETTE.plateTeal,
-										color: PALETTE.plateInk,
-										fontFamily: "var(--font-data)",
-										fontSize: "var(--text-data-sm)",
-										letterSpacing: "1px",
-										textTransform: "uppercase",
-										whiteSpace: "nowrap",
-									}}
-								>
-									{r.recovered_at === null ? "Did not recover" : "Recovered"}
-								</span>
+								<RepeatBadge repeat={r} />
 							</div>
 						))}
 					</Panel>
@@ -414,7 +442,14 @@ function ToolSections({
 			>
 				<Panel title="Tools used" open>
 					<Caption>{`${plural(view.calls, "call")}, most used first.`}</Caption>
-					<div style={{ overflowX: "auto" }}>
+					{/* A named section is a region. Focusable so a keyboard can
+					    scroll a table wider than the screen. */}
+					<section
+						aria-label="Tools used, scrollable"
+						// biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must take focus to be scrolled by keyboard.
+						tabIndex={0}
+						style={{ overflowX: "auto" }}
+					>
 						<table
 							aria-label="Tool calls in this session"
 							style={{ width: "100%", borderCollapse: "collapse" }}
@@ -484,7 +519,7 @@ function ToolSections({
 								))}
 							</tbody>
 						</table>
-					</div>
+					</section>
 				</Panel>
 			</div>
 		</>
@@ -749,8 +784,10 @@ function Detail({
 								</span>
 							</p>
 						))}
-						{findings.map((finding) => (
-							<p key={finding} style={{ ...ROW, margin: 0 }}>
+						{findings.map((finding, index) => (
+							// Two findings can read alike; the list is fixed, so the
+							// position keeps each key unique.
+							<p key={`${index}:${finding}`} style={{ ...ROW, margin: 0 }}>
 								<span>{finding}</span>
 							</p>
 						))}
@@ -766,8 +803,8 @@ function Detail({
 					style={{ marginBottom: "var(--space-7)" }}
 				>
 					<Caption>
-						Tool failures need tool names. Turn them on with{" "}
-						<code>onlooker tool-usage on</code>.
+						No tool calls are on record for this session. They're sent only by
+						syncs run with <code>onlooker tool-usage on</code>.
 					</Caption>
 				</div>
 			)}
