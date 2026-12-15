@@ -11,9 +11,14 @@ on:
   push:
     branches:
       - main
+  # Every base, not only main, so a pull request stacked on another one is
+  # verified too: one into a feature branch ran no checks at all (ONL-360's
+  # #390). Nothing here deploys from a pull request either way, since every
+  # deploy and publish job also requires refs/heads/main, and the version
+  # gates compare against the pull request's own base.
   pull_request:
     branches:
-      - main
+      - "**"
   # Deploy what is on main right now, without waiting for a commit to push.
   #
   # This exists because a green run is not the same as a deploy, and on
