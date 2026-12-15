@@ -17,7 +17,17 @@
  */
 
 import type { SessionSummary } from "../api/sessionsApi";
+import { periodStart, spanInPeriod } from "./periodSpan";
 import { countedSessions, durationMsOf } from "./sessionRollup";
+import {
+	type StarterSide,
+	type StarterTotals,
+	starterTotals,
+} from "./starterRollup";
+
+// Moved to periodSpan.ts, which the By starter view shares (ONL-364); still
+// importable from here for the page and tests that always have.
+export { periodStart };
 
 /** The periods the page offers. The server keeps 180 days. */
 export const PERIODS = [7, 30, 180] as const;
@@ -54,10 +64,7 @@ export interface Bucket {
 	compactions: number;
 }
 
-export interface Starter {
-	sessions: number;
-	ms: number;
-}
+export type Starter = StarterSide;
 
 export interface TimeRollup {
 	/** One per day of the period, oldest first, empty days included. */
@@ -81,12 +88,7 @@ export interface TimeRollup {
 	/** Sessions still running, left out of the buckets: their length isn't known. */
 	stillRunning: number;
 	/** Every session in the period, by who started it. */
-	starters: { you: Starter; agent: Starter; unknown: number };
-}
-
-/** Local midnight at the start of the oldest day in a period ending today. */
-export function periodStart(now: Date, days: number): Date {
-	return new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1);
+	starters: StarterTotals;
 }
 
 /** "2026-12-09" for the local day `at` falls on. */
@@ -185,35 +187,10 @@ export function rollupTime(
 	const from = start.getTime();
 	const to = now.getTime();
 	// A session's time inside the period, or null when it has none there.
-	const span = (s: SessionSummary): [number, number] | null => {
-		const begin = Math.max(new Date(s.started_at).getTime(), from);
-		const end = Math.min(s.ended_at ? new Date(s.ended_at).getTime() : to, to);
-		return Number.isFinite(begin) && Number.isFinite(end) && end > begin
-			? [begin, end]
-			: null;
-	};
+	const span = (s: SessionSummary) => spanInPeriod(s, from, to);
 
-	const starters = {
-		you: { sessions: 0, ms: 0 },
-		agent: { sessions: 0, ms: 0 },
-		unknown: 0,
-	};
-	let subordinate = 0;
-	for (const s of sessions) {
-		const inside = span(s);
-		if (!inside) continue;
-		const ms = inside[1] - inside[0];
-		if (s.subordinate === true) {
-			subordinate += 1;
-			starters.agent.sessions += 1;
-			starters.agent.ms += ms;
-		} else if (s.subordinate === false) {
-			starters.you.sessions += 1;
-			starters.you.ms += ms;
-		} else {
-			starters.unknown += 1;
-		}
-	}
+	const starters = starterTotals(sessions, from, to);
+	const subordinate = starters.agent.sessions;
 
 	const buckets: Bucket[] = [
 		{ label: "Under 30 minutes", sessions: 0, compactions: 0 },

@@ -41,3 +41,14 @@ export const HEAT: Record<0 | 1 | 2 | 3 | 4, { fill: string; ink: string }> = {
 	3: { fill: "var(--heat-high)", ink: "var(--heat-ink-high)" },
 	4: { fill: "var(--heat-peak)", ink: "var(--heat-ink-high)" },
 };
+
+/**
+ * The By starter view's two series (ONL-364): session time a person started,
+ * and time an agent or script started. Kept out of PALETTE for the reason HEAT
+ * is. Not --teal and --gold: those are 1.07:1 apart in day, so the pair would
+ * be told apart by hue alone. Every use puts a label beside the color too.
+ */
+export const SERIES = {
+	you: "var(--series-you)",
+	agent: "var(--series-agent)",
+} as const;

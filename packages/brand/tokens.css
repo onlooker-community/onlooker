@@ -96,6 +96,14 @@
 	--heat-peak: #00d4aa;
 	--heat-ink-low: #ffffff;
 	--heat-ink-high: #221f38;
+
+	/* The By starter view's two series (ONL-364): session time a person
+	 * started, and time an agent or script started. Each stands off the ground
+	 * at 3:1 and the two sit 2:1 apart in lightness, so the pair reads as two
+	 * without telling green from gold; tokens.test.ts holds both. Near --teal
+	 * and --gold, which are 1.07:1 apart in day. */
+	--series-you: #00a383;
+	--series-agent: #ffdf40;
 }
 
 /* Day is a daytime tileset, not an inversion. Same world, sun up. */
@@ -122,6 +130,9 @@
 		--heat-peak: #004d3e;
 		--heat-ink-low: #141222;
 		--heat-ink-high: #ffffff;
+
+		--series-you: #004d3e;
+		--series-agent: #9a7000;
 	}
 }
 
@@ -147,6 +158,9 @@
 	--heat-peak: #004d3e;
 	--heat-ink-low: #141222;
 	--heat-ink-high: #ffffff;
+
+	--series-you: #004d3e;
+	--series-agent: #9a7000;
 }
 
 :root[data-theme="dark"] {
@@ -171,4 +185,7 @@
 	--heat-peak: #00d4aa;
 	--heat-ink-low: #ffffff;
 	--heat-ink-high: #221f38;
+
+	--series-you: #00a383;
+	--series-agent: #ffdf40;
 }
