@@ -1414,6 +1414,58 @@ export async function mockDataApi(
 		});
 	}
 
+	// GET /api/projects/:key/timeline (ONL-360). This mock holds no sessions,
+	// so it answers what apps/api answers a project with no git data: empty
+	// weeks, no main group. The key, period and tz checks run in the route's
+	// order.
+	const timeline = /^\/api\/projects\/([^/]+)\/timeline$/.exec(poolPath);
+	if (timeline && (options.method ?? "GET") === "GET") {
+		requireAuth(options);
+		if (!/^[0-9a-f]{12}$/.test(timeline[1])) {
+			throw new AuthApiError(400, "invalid_project", "That is not a project");
+		}
+		const query = new URLSearchParams(path.split("?")[1] ?? "");
+		const days = Number(query.get("days"));
+		if (![7, 30, 180].includes(days)) {
+			throw new AuthApiError(
+				400,
+				"invalid_period",
+				"days must be one of 7, 30, 180",
+			);
+		}
+		const tz = query.get("tz") ?? "";
+		let valid = tz !== "";
+		try {
+			if (valid) new Intl.DateTimeFormat("en-US", { timeZone: tz });
+		} catch {
+			valid = false;
+		}
+		if (!valid) {
+			throw new AuthApiError(
+				400,
+				"invalid_timezone",
+				"Send the reader's IANA timezone as tz, e.g. America/New_York",
+			);
+		}
+		return json({
+			days,
+			tz,
+			totals: {
+				sessions: 0,
+				minutes: 0,
+				sessions_with_git: 0,
+				commits: null,
+				commits_complete: true,
+				branches_merged: 0,
+				branches_open: 0,
+				merged_sessions: 0,
+				merged_commits: null,
+			},
+			weeks: [],
+			main: null,
+		});
+	}
+
 	// GET /api/spend (ONL-343). Priced from session usage, and this mock holds
 	// no sessions (see /api/sessions), so it answers what apps/api answers an
 	// account with none: every day of the period, all empty. The period and

@@ -400,6 +400,58 @@ export function subordinateOf(payload: unknown): boolean | null {
 }
 
 /**
+ * Where a session started and what git said there, for git context alone
+ * (ONL-360).
+ *
+ * The fourth payload read this module makes, under the rule the others
+ * follow: none of it reaches `EventEnvelope`, so `summarizeSessions` still
+ * cannot see it. It goes to a separate callback that only `sync` passes, and
+ * only after `onlooker git-context on`. The directory and the commit never
+ * leave the machine; git-context.ts reads the repository there and sends a
+ * branch name and counts.
+ *
+ * `git_branch` is absent on a detached HEAD and outside a repository, and
+ * `git_commit` is `rev-parse --short HEAD`: ecosystem's session-tracker.sh.
+ */
+export interface GitStart {
+	session_id: string;
+	timestamp: string;
+	project: string;
+	project_basis: "remote" | "root";
+	working_directory: string;
+	git_branch?: string;
+	git_commit?: string;
+	parent_session_id?: string;
+}
+
+/** The `GitStart` in one session.start record, or null when it has none. */
+function gitStartOf(
+	record: Record<string, unknown>,
+	basis: "remote" | "root" | undefined,
+): GitStart | null {
+	const payload = record.payload as Record<string, unknown> | undefined;
+	const dir = payload?.working_directory;
+	if (typeof record.project !== "string" || !basis || typeof dir !== "string") {
+		return null;
+	}
+	const text = (value: unknown) =>
+		typeof value === "string" && value !== "" ? value : undefined;
+	const branch = text(payload?.git_branch);
+	const commit = text(payload?.git_commit);
+	const parent = text(payload?.parent_session_id);
+	return {
+		session_id: record.session_id as string,
+		timestamp: record.timestamp as string,
+		project: record.project,
+		project_basis: basis,
+		working_directory: dir,
+		...(branch && { git_branch: branch }),
+		...(commit && { git_commit: commit }),
+		...(parent && { parent_session_id: parent }),
+	};
+}
+
+/**
  * A prompt's text, from session.prompt's `payload.input_summary`, for session
  * titles alone (ONL-340).
  *
@@ -454,8 +506,10 @@ async function* emptyEnvelopes(): AsyncGenerator<EventEnvelope> {}
  * `payload` is never read, except on `session.start`: `working_directory` when
  * a caller passes `onSessionStart` (see `SessionStart`), and
  * `parent_session_id` and `attended` when it passes `onSubordinate` (see
- * `subordinateOf`); and on `session.prompt`, `input_summary` when it passes
- * `onPrompt` (see `OnPrompt`). Only `event_type`, `session_id`, `timestamp`,
+ * `subordinateOf`), and `working_directory`, `git_branch`, `git_commit` and
+ * `parent_session_id` when it passes `onGitStart` (see `GitStart`); and on
+ * `session.prompt`, `input_summary` when it passes `onPrompt` (see
+ * `OnPrompt`). Only `event_type`, `session_id`, `timestamp`,
  * `machine_id`, `plugin`, `plugin_version`, `project` and `project_basis` are
  * pulled off each parsed line - all envelope fields, which is what keeps the
  * payload-safety boundary this projection draws intact. The list is
@@ -480,6 +534,7 @@ async function* streamEnvelopes(
 		onSessionStart?: (start: SessionStart) => void;
 		onSubordinate?: (sessionId: string, subordinate: boolean) => void;
 		onPrompt?: OnPrompt;
+		onGitStart?: (start: GitStart) => void;
 	} = {},
 ): AsyncGenerator<EventEnvelope> {
 	try {
@@ -536,6 +591,12 @@ async function* streamEnvelopes(
 					if (subordinate !== null) {
 						callbacks.onSubordinate(record.session_id, subordinate);
 					}
+				}
+				// Guarded on the callback, as for prompts: with git context off
+				// these payload fields are never looked at.
+				if (callbacks.onGitStart) {
+					const start = gitStartOf(record, basis);
+					if (start) callbacks.onGitStart(start);
 				}
 			}
 
@@ -598,6 +659,7 @@ export async function readEventEnvelopes(
 		onSessionStart?: (start: SessionStart) => void;
 		onSubordinate?: (sessionId: string, subordinate: boolean) => void;
 		onPrompt?: OnPrompt;
+		onGitStart?: (start: GitStart) => void;
 	} = {},
 ): Promise<EventLogEnvelopes> {
 	const path = join(onlookerDir(env), "logs", "onlooker-events.jsonl");

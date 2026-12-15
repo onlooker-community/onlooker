@@ -1,3 +1,4 @@
+import type { SessionGit } from "./git-context";
 import type { SessionTools } from "./tool-usage";
 import type { SessionUsage } from "./usage";
 
@@ -155,6 +156,16 @@ export interface SessionSummary {
 	 * an object replaces them.
 	 */
 	tools?: SessionTools | null;
+	/**
+	 * The branch the session ended on and its commit counts (ONL-360),
+	 * present only when `onlooker git-context on` is set.
+	 *
+	 * Never produced by this fold: `sync` reads them from the repository
+	 * (git-context.ts) for the summaries this returns, and adds them after.
+	 * On the wire, absent leaves the stored git context as it is, null
+	 * clears it, and an object replaces it.
+	 */
+	git?: SessionGit | null;
 }
 
 /**

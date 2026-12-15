@@ -87,14 +87,16 @@ export {
 	handleGetProjectLabels,
 	handlePutProjectLabel,
 } from "./project-labels";
-export { handleGetProjects } from "./projects";
+export { handleGetProjects, handleGetProjectTimeline } from "./projects";
 export {
+	handleDeleteGitContext,
 	handleDeleteSessionTitles,
 	handleDeleteSessionTools,
 	handleDeleteSessionUsage,
 	handleGetSession,
 	handleGetSessions,
 	handleGetSpend,
+	handlePostBranchStatus,
 	handlePostSessions,
 } from "./sessions";
 export { handleClientError } from "./telemetry";

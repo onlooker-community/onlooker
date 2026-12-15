@@ -500,11 +500,17 @@ describe("GET /api/sessions/:machine_id/:session_id", () => {
 		const detail = (await (
 			await get(access, detailPath(machine.id, "old-cli"))
 		).json()) as WireDetail;
-		// Only the single read carries `tools` (ONL-355); the rest is the same.
-		const { tools, ...rest } = detail.session as WireSummary & {
-			tools: unknown;
-		};
+		// Only the single read carries `tools` (ONL-355) and the branch's
+		// status and sessions (ONL-360); the rest is the same.
+		const { tools, branch_status, branch_sessions, ...rest } =
+			detail.session as WireSummary & {
+				tools: unknown;
+				branch_status: unknown;
+				branch_sessions: unknown;
+			};
 		expect(tools).toBeNull();
+		expect(branch_status).toBeNull();
+		expect(branch_sessions).toBeNull();
 		expect(rest).toEqual(list.sessions[0]);
 	});
 
