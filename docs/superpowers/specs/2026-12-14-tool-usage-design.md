@@ -147,7 +147,7 @@ report, as `session_usage` is.
 | Limit | Value |
 |---|---|
 | Tools per session | 64, most calls first. The rest are merged into one `(other)` row. |
-| Marks per session | 100 (`MAX_MARKS`), in time order. A mark is every failure, plus each pass whose fingerprint's previous paired call failed (for "Recovered" and the teal mark). Once full, later marks are dropped. |
+| Marks per session | 100 (`MAX_MARKS`), in time order. A mark is every failure, plus each pass whose `(tool, fingerprint)`'s previous paired call failed (for "Recovered" and the teal mark). Once full, later marks are dropped. |
 | Tool name | 1-128 characters of `[A-Za-z0-9_.:-]`. Anything else is dropped. |
 | Program | 1-32 characters of `[a-z0-9_.+-]` |
 | Fingerprint | exactly 16 lowercase hex characters |
@@ -178,12 +178,13 @@ clear that fails is retried at the next sync (`toolUsagePending: "clear"`).
 These are computed on read in the API, in one pass over a session's marks in
 time order, grouped by `(tool, fingerprint)`:
 
-- A **run** is 2 or more failures in a row, with no pass of the same
-  fingerprint between them.
+- A **run** is 2 or more failures of one `(tool, fingerprint)` in a row, with
+  no pass of the same `(tool, fingerprint)` between them.
 - A **retry loop** is a run of 3 or more.
-- A run is **Recovered** if the same fingerprint later passes in that session.
-  Otherwise it **did not recover**.
-- A pass ends the run. A different fingerprint doesn't join it.
+- A run is **Recovered** if the same `(tool, fingerprint)` later passes in
+  that session. Otherwise it **did not recover**.
+- A pass of the same `(tool, fingerprint)` ends the run. A different tool or
+  fingerprint doesn't join it or end it.
 - The time a recovered run cost is the time from its first failure to its pass,
   measured from the marks.
 - **The CLI keys a pass mark the same way (R3).** A pass is marked only when
