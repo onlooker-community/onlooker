@@ -120,19 +120,25 @@ export function toolFindings(view: SessionToolsView, tz: string): string[] {
 /**
  * The strip's span in epoch ms: the session's start to its end, or to the
  * last mark while it runs, or a minute when there's nothing else to go on.
+ * It widens to take in every mark. The recorded start can be later than the
+ * transcript's first call, and a clamped mark would sit at the edge.
  */
 function timelineSpan(
 	view: SessionToolsView,
 	startedAt: string,
 	endedAt: string | null,
 ): { start: number; end: number } {
-	const start = new Date(startedAt).getTime();
-	const last = view.marks[view.marks.length - 1];
-	const end = endedAt
-		? new Date(endedAt).getTime()
-		: last
-			? new Date(last.at).getTime()
-			: start + 60_000;
+	const times = view.marks.map((mark) => new Date(mark.at).getTime());
+	const recorded = new Date(startedAt).getTime();
+	const start = Math.min(recorded, ...times);
+	const end = Math.max(
+		endedAt
+			? new Date(endedAt).getTime()
+			: times.length > 0
+				? recorded
+				: recorded + 60_000,
+		...times,
+	);
 	return { start, end };
 }
 
