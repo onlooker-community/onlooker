@@ -1,14 +1,7 @@
-import {
-	closeSync,
-	createReadStream,
-	existsSync,
-	openSync,
-	readSync,
-} from "node:fs";
 import { join, sep } from "node:path";
-import { createInterface } from "node:readline";
 import { onlookerDir } from "./config";
 import { CliError } from "./errors";
+import { logParts, readLog } from "./log-segments";
 import type { EventEnvelope } from "./sessions";
 
 /**
@@ -115,49 +108,9 @@ function isValidProjectKey(key: string): boolean {
 	return /^[0-9a-f]{12}$/.test(key);
 }
 
-/**
- * Whether the byte at `offset` (0-indexed) in `path` is a newline.
- *
- * Reads a SPECIFIC, already-written offset - not "the file's current last
- * byte," which keeps moving on a log a hook can append to at any moment.
- * `offset` must be one this process itself already read (see
- * `stream.bytesRead - 1` at both call sites, captured once the read loop
- * has finished) - a byte at a fixed position that has already been written
- * is immutable even if the file keeps growing past it, which is what makes
- * this check race-free in a way re-statting the file's current end is not.
- *
- * This function's first cut queried the file's current end instead
- * (`endsWithNewline(path)`, no offset), *after* the read loop had already
- * finished - both logs are appended continuously, including while a scan
- * runs, so a hook completing a torn line's write (or starting an unrelated
- * new one) between when the read actually finished and when that
- * after-the-fact check ran could flip the answer either way: a genuinely
- * torn line forgiven nothing became `unreadable` because someone else's
- * write happened to complete it moments later, or a genuinely complete
- * line's own unrelated failure got forgiven because a new write happened
- * to be in flight. Reading the fixed offset the read itself reached avoids
- * the race instead of racing to beat it.
- *
- * Returns `true` (treat as complete, today's behavior) for `offset < 0`
- * (nothing was read, so nothing could have been torn) or on any error
- * reading the file - a path this function cannot even check must not
- * silently forgive every malformed line it happens to end with.
- */
-export function byteAtOffsetIsNewline(path: string, offset: number): boolean {
-	if (offset < 0) return true;
-	try {
-		const fd = openSync(path, "r");
-		try {
-			const buf = Buffer.alloc(1);
-			const bytesRead = readSync(fd, buf, 0, 1, offset);
-			return bytesRead === 0 || buf[0] === 0x0a; // '\n'
-		} finally {
-			closeSync(fd);
-		}
-	} catch {
-		return true;
-	}
-}
+// Lives with the segment reader now, which is what asks it; kept importable
+// from here for the callers and tests that always have.
+export { byteAtOffsetIsNewline } from "./log-segments";
 
 /** True when `dir` is `root` itself or sits underneath it. */
 function within(dir: unknown, root: string): boolean {
@@ -193,12 +146,12 @@ export async function scanEvents(opts: {
 		missing: false,
 	};
 
-	const path = join(
-		onlookerDir(opts.env ?? process.env),
-		"logs",
-		"onlooker-events.jsonl",
+	// The month segments too, not just the live file: a rotation leaves the
+	// live file holding only what came after it (see log-segments.ts).
+	const parts = logParts(
+		join(onlookerDir(opts.env ?? process.env), "logs", "onlooker-events.jsonl"),
 	);
-	if (!existsSync(path)) {
+	if (parts.length === 0) {
 		scan.missing = true;
 		return scan;
 	}
@@ -230,16 +183,9 @@ export async function scanEvents(opts: {
 	// information twice per session.
 	const typeBySession = new Map<string, Record<string, string>>();
 
-	let stream: ReturnType<typeof createReadStream>;
-	try {
-		stream = createReadStream(path, { encoding: "utf8" });
-	} catch {
-		// `existsSync` proves the path existed at that instant, not that it can
-		// be opened - it may be a directory, or unreadable. Same contract as
-		// the readdirSync guards in pipeline.ts: become a reported state.
-		scan.missing = true;
-		return scan;
-	}
+	// Opens each part lazily, so a part that exists but cannot be opened (a
+	// directory, or unreadable) fails inside the loop below, not here.
+	const log = readLog(parts);
 
 	// A single line's worth of parsing/tracking, factored out so the final
 	// line of the file can be run through it a beat later than every other
@@ -341,24 +287,20 @@ export async function scanEvents(opts: {
 		// other line, first through second-to-last, is held to the same
 		// standard as always.
 		let pendingLine: string | null = null;
-		for await (const line of createInterface({
-			input: stream,
-			crlfDelay: Number.POSITIVE_INFINITY,
-		})) {
+		for await (const line of log.lines) {
 			if (pendingLine !== null) processLine(pendingLine);
 			pendingLine = line;
 		}
 		if (pendingLine !== null) {
-			// `stream.bytesRead - 1`: the offset of the last byte THIS read
-			// actually consumed, fixed and already written - not the file's
-			// current end, which a concurrent hook can move at any moment
-			// between now and whenever this line finishes processing. See
-			// `byteAtOffsetIsNewline`'s docstring for why that distinction
-			// is the whole fix.
-			const forgiveFailure = !byteAtOffsetIsNewline(path, stream.bytesRead - 1);
-			processLine(pendingLine, forgiveFailure);
+			// `tailTorn` checks the byte THIS read actually reached, fixed and
+			// already written - not the file's current end, which a
+			// concurrent hook can move at any moment between now and whenever
+			// this line finishes processing. See `byteAtOffsetIsNewline`'s
+			// docstring for why that distinction is the whole fix.
+			processLine(pendingLine, log.tailTorn());
 		}
 	} catch {
+		// A segment that is not gzip, or was cut off, fails here the same way.
 		// `createReadStream` does not throw synchronously for EISDIR/EACCES -
 		// the failure can surface here instead, asynchronously, as the loop's
 		// first and only error, and there is no way to tell "never actually
@@ -532,7 +474,7 @@ async function* emptyEnvelopes(): AsyncGenerator<EventEnvelope> {}
  * those comparisons the same way it would `scanEvents`'s `lastByPrefix`.
  */
 async function* streamEnvelopes(
-	stream: ReturnType<typeof createReadStream>,
+	lines: AsyncIterable<string>,
 	path: string,
 	callbacks: {
 		onSessionStart?: (start: SessionStart) => void;
@@ -541,10 +483,7 @@ async function* streamEnvelopes(
 	} = {},
 ): AsyncGenerator<EventEnvelope> {
 	try {
-		for await (const line of createInterface({
-			input: stream,
-			crlfDelay: Number.POSITIVE_INFINITY,
-		})) {
+		for await (const line of lines) {
 			const trimmed = line.trim();
 			if (trimmed === "") continue;
 
@@ -630,7 +569,7 @@ async function* streamEnvelopes(
 		// Same asymmetry `scanEvents` documents: `createReadStream` does not
 		// throw synchronously for EISDIR/EACCES, so a failure like that can
 		// surface here instead, asynchronously, as the read loop's first and
-		// only error. Re-thrown with the path attached, worded the same way
+		// only error. So can a segment that is not gzip or was cut off. Re-thrown with the path attached, worded the same way
 		// `readEventEnvelopes`'s own local-problem messages are, so a caller
 		// catching this cannot tell it apart from one of those.
 		throw new CliError(
@@ -644,8 +583,8 @@ async function* streamEnvelopes(
  * fields `summarizeSessions` (sessions.ts) needs to fold sessions out of it.
  *
  * Same streaming approach as `scanEvents` above, for the same reason: line by
- * line via `createReadStream`, never `readFileSync`'d whole, because the file
- * is tens of megabytes and growing. Unlike `scanEvents` this hands back the
+ * line through `readLog` (log-segments.ts), never `readFileSync`'d whole,
+ * because the log is tens of megabytes and growing. Unlike `scanEvents` this hands back the
  * envelopes themselves rather than an aggregate - `summarizeSessions` already
  * owns the folding, and this module must not grow a second way to do it. And
  * unlike a version that collected those envelopes into an array first, this
@@ -663,28 +602,22 @@ export async function readEventEnvelopes(
 ): Promise<EventLogEnvelopes> {
 	const path = join(onlookerDir(env), "logs", "onlooker-events.jsonl");
 
-	if (!existsSync(path)) {
+	// The month segments too, not just the live file: a rotation leaves the
+	// live file holding only what came after it, and a session that spans one
+	// would be summarized from its second half (see log-segments.ts).
+	const parts = logParts(path);
+	if (parts.length === 0) {
 		return {
 			envelopes: emptyEnvelopes(),
 			unavailable: `${path} does not exist, so no sessions have been logged on this machine yet.`,
 		};
 	}
 
-	let stream: ReturnType<typeof createReadStream>;
-	try {
-		stream = createReadStream(path, { encoding: "utf8" });
-	} catch (error) {
-		// `existsSync` proves the path existed a moment ago, not that it can be
-		// opened - the same distinction `scanEvents` draws, for the same
-		// reason: it may be a directory, or unreadable.
-		return {
-			envelopes: emptyEnvelopes(),
-			unavailable: `${path} could not be read: ${(error as Error).message}`,
-		};
-	}
-
+	// Each part opens lazily, so one that exists but cannot be opened (a
+	// directory, or unreadable) rejects from `envelopes`, as a read that fails
+	// partway does.
 	return {
-		envelopes: streamEnvelopes(stream, path, opts),
+		envelopes: streamEnvelopes(readLog(parts).lines, path, opts),
 		unavailable: null,
 	};
 }
@@ -791,23 +724,15 @@ export async function scanHooks(opts: {
 		sessionsByHook: Object.create(null) as Record<string, string[]>,
 	};
 
-	const path = join(
-		onlookerDir(opts.env ?? process.env),
-		"logs",
-		"hook-health.jsonl",
+	// The month segments too: see the same read in `scanEvents`.
+	const parts = logParts(
+		join(onlookerDir(opts.env ?? process.env), "logs", "hook-health.jsonl"),
 	);
-	if (!existsSync(path)) {
+	if (parts.length === 0) {
 		scan.missing = true;
 		return scan;
 	}
-
-	let stream: ReturnType<typeof createReadStream>;
-	try {
-		stream = createReadStream(path, { encoding: "utf8" });
-	} catch {
-		scan.missing = true;
-		return scan;
-	}
+	const log = readLog(parts);
 
 	// `undefined` means "no scoping requested" (every existing call site in
 	// this file); a real array, even an empty one, means "scope to exactly
@@ -927,18 +852,14 @@ export async function scanHooks(opts: {
 		// processed inline - the log is appended continuously here too, so
 		// the same mid-write race applies.
 		let pendingLine: string | null = null;
-		for await (const line of createInterface({
-			input: stream,
-			crlfDelay: Number.POSITIVE_INFINITY,
-		})) {
+		for await (const line of log.lines) {
 			if (pendingLine !== null) processLine(pendingLine);
 			pendingLine = line;
 		}
 		if (pendingLine !== null) {
 			// See `scanEvents` for why this reads the offset the stream
 			// itself actually reached, not the file's current end.
-			const forgiveFailure = !byteAtOffsetIsNewline(path, stream.bytesRead - 1);
-			processLine(pendingLine, forgiveFailure);
+			processLine(pendingLine, log.tailTorn());
 		}
 	} catch {
 		// Same asymmetry as scanEvents: createReadStream does not throw
