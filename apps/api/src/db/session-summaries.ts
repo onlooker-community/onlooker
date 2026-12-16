@@ -5,6 +5,17 @@ import type { Cost, SessionUsage } from "../pricing.js";
 import { client } from "./client.js";
 import { BROWSE_MAX_LIMIT, InvalidCursorError } from "./lessons.js";
 import {
+	type BranchSessions,
+	type BranchStatusView,
+	gitColumn,
+	gitStatements,
+	parseGit,
+	pruneBranchStatuses,
+	readBranchContext,
+	type SessionGitInput,
+	type SessionGitView,
+} from "./session-git.js";
+import {
 	readSessionTools,
 	type SessionToolsInput,
 	type SessionToolsView,
@@ -84,6 +95,12 @@ export interface SessionSummaryInput {
 	 * it, as for `usage`.
 	 */
 	tools?: SessionToolsInput | null;
+	/**
+	 * The branch the session ended on and its commit counts (ONL-360),
+	 * already validated by the route against this summary's own projects.
+	 * Absent keeps what's stored, null clears it, an object replaces it.
+	 */
+	git?: SessionGitInput | null;
 }
 
 /** One repository's share of a session. Mirrors the CLI's own ProjectCount. */
@@ -233,6 +250,16 @@ export async function putSessionSummaries(
 				summary.session_id,
 				summary.tools,
 			),
+			...gitStatements(
+				drizzle,
+				userId,
+				machineId,
+				summary.session_id,
+				summary.git,
+				summary.git
+					? summary.counts_by_project?.[summary.git.project]?.basis
+					: undefined,
+			),
 		];
 	});
 
@@ -279,6 +306,15 @@ export interface SessionSummaryRow {
 	 * zero calls (ONL-355).
 	 */
 	tools?: SessionToolsView | null;
+	/**
+	 * The branch it ended on and its counts (ONL-360), on both reads. Null
+	 * when none is on record, which is not "no commits". Never the head.
+	 */
+	git: SessionGitView | null;
+	/** The branch's merged status, on the single read when it has a branch. */
+	branch_status?: BranchStatusView | null;
+	/** Every session on that branch, on the single read when it has one. */
+	branch_sessions?: BranchSessions | null;
 }
 
 export interface SessionSummariesPage {
@@ -379,7 +415,8 @@ export function projectFilterClause(
 const SESSION_COLUMNS = `machine_id, session_id, started_at, ended_at, event_count,
 	counts_by_prefix, counts_by_type, counts_by_project, plugins,
 	prompts, compactions, subordinate, title,
-	${usageColumn("session_summaries")} AS usage`;
+	${usageColumn("session_summaries")} AS usage,
+	${gitColumn("session_summaries")} AS git`;
 
 /** A session_summaries row as D1 returns it, JSON columns still TEXT. */
 interface StoredSessionRow {
@@ -397,6 +434,7 @@ interface StoredSessionRow {
 	subordinate?: number | null;
 	title?: string | null;
 	usage?: string | null;
+	git?: string | null;
 }
 
 /**
@@ -436,6 +474,7 @@ function toSessionSummaryRow(r: StoredSessionRow): SessionSummaryRow {
 		subordinate: r.subordinate == null ? null : r.subordinate === 1,
 		title: r.title ?? null,
 		...withCost(parseUsage(r.usage)),
+		git: parseGit(r.git, r.machine_id),
 	};
 }
 
@@ -605,15 +644,23 @@ export async function getSessionSummary(
 			.first<SessionRef>();
 	};
 
-	const [earlier, later, tools] = await Promise.all([
+	const session = toSessionSummaryRow(row);
+	const [earlier, later, tools, branch] = await Promise.all([
 		neighbor("earlier"),
 		neighbor("later"),
 		// The row above is this user's, so the tool rows read for the same
 		// (user, machine, session) are too.
 		readSessionTools(db, userId, row.machine_id, row.session_id),
+		// Scoped by user_id inside, like every read here.
+		session.git ? readBranchContext(db, userId, session.git) : null,
 	]);
 	return {
-		session: { ...toSessionSummaryRow(row), tools },
+		session: {
+			...session,
+			tools,
+			branch_status: branch?.status ?? null,
+			branch_sessions: branch?.sessions ?? null,
+		},
 		earlier: earlier ?? null,
 		later: later ?? null,
 	};
@@ -684,5 +731,7 @@ export async function pruneSessionSummaries(
 		.bind(cutoff)
 		.run();
 
-	return result.meta.changes;
+	// Statuses go on the same clock, by when they were last checked: one no
+	// machine has re-checked in the window names a branch nothing shows.
+	return result.meta.changes + (await pruneBranchStatuses(db, cutoff));
 }

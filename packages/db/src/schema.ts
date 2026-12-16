@@ -812,6 +812,97 @@ export const session_tool_marks = sqliteTable(
 );
 
 /**
+ * The branch a session ended on and its commit counts (ONL-360), worked out
+ * on the machine from the repository's reflog and sent only after `onlooker
+ * git-context on`. One row per session at most, cascading from the summary
+ * like session_usage. No row means no git data, which is never shown as 0.
+ *
+ * `project_key` and `basis` are the session's own repository, the one its
+ * session.start named; a session can touch several. `branch` is nullable for
+ * a counts-only setting to come. `head` is the end commit's first 12 hex,
+ * kept only to match a merge and never read out to a browser. Nothing else
+ * from git is stored: no paths, messages, authors, remotes or diffs.
+ */
+export const session_git = sqliteTable(
+	"session_git",
+	{
+		user_id: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		machine_id: text("machine_id").notNull(),
+		session_id: text("session_id").notNull(),
+		project_key: text("project_key").notNull(),
+		basis: text("basis").notNull(),
+		branch: text("branch"),
+		/** Null when the session's own commits couldn't be told apart. */
+		commits_during: integer("commits_during"),
+		ahead_of_default: integer("ahead_of_default"),
+		head: text("head"),
+	},
+	(table) => ({
+		pk: primaryKey({ columns: [table.machine_id, table.session_id] }),
+		sessionFk: foreignKey({
+			columns: [table.machine_id, table.session_id],
+			foreignColumns: [
+				session_summaries.machine_id,
+				session_summaries.session_id,
+			],
+		}).onDelete("cascade"),
+		// The timeline and "every session on this branch" read by these.
+		branchIdx: index("session_git_branch_idx").on(
+			table.user_id,
+			table.project_key,
+			table.branch,
+		),
+	}),
+);
+
+/**
+ * Whether a branch had reached the default branch, as one machine last saw
+ * it (ONL-360). A verdict, kept apart from the sessions' facts: it can change,
+ * so it carries when it was checked. One row per machine, project and branch;
+ * when machines disagree, a reader takes the newest "merged", else the newest
+ * row. `state` is merged, open, deleted (gone and not found on main), unknown
+ * or default (the default branch itself). Cascades with its machine, and is
+ * pruned with the sessions, by `checked_at`.
+ */
+export const branch_status = sqliteTable(
+	"branch_status",
+	{
+		user_id: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		machine_id: text("machine_id")
+			.notNull()
+			.references(() => machine_tokens.id, { onDelete: "cascade" }),
+		project_key: text("project_key").notNull(),
+		basis: text("basis").notNull(),
+		branch: text("branch").notNull(),
+		state: text("state").notNull(),
+		merged_at: text("merged_at"),
+		checked_at: text("checked_at").notNull(),
+	},
+	(table) => ({
+		// Name order, for the reason session_projects gives.
+		//
+		// `basis` is not in the key. Two rows would clash only if one machine
+		// reported the same 12-hex key under both bases: a remote key hashes an
+		// origin URL and a root key a local path, so that takes a 48-bit hash
+		// collision. Adding it would mean changing `putBranchStatuses`'s ON
+		// CONFLICT target and the lookup index to match, for no case that
+		// happens.
+		pk: primaryKey({
+			columns: [table.branch, table.machine_id, table.project_key],
+		}),
+		lookupIdx: index("branch_status_lookup_idx").on(
+			table.user_id,
+			table.project_key,
+			table.branch,
+		),
+	}),
+);
+
+/**
  * A readable name for a project key (ONL-189).
  *
  * A key is an opaque hash, so this is the only place a repository's name can

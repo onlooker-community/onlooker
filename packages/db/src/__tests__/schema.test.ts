@@ -403,12 +403,12 @@ describe("the schema as a whole", () => {
 	// aliases (ONL-189); twelve before that, as of login_attempts landing with
 	// the failed-login backoff (onlooker-9s0m); eleven before that, since
 	// orgs/org_memberships/org_invites arrived with org accounts (ONL-12).
-	it("declares only the twenty tables in use", async () => {
+	it("declares only the twenty-two tables in use", async () => {
 		const schema = await import("../schema.js");
 		// is(v, SQLiteTable) rather than "_" in v: drizzle-orm moved table
 		// metadata behind a symbol in 0.31, so the string key no longer matches.
 		const tables = Object.values(schema).filter((v) => is(v, SQLiteTable));
-		expect(tables).toHaveLength(20);
+		expect(tables).toHaveLength(22);
 	});
 });
 

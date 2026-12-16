@@ -1673,13 +1673,15 @@ describe("sync reports token counts", () => {
 		const fetchImpl = routed();
 		const read = vi
 			.spyOn(transcripts, "usageForSessions")
-			.mockRejectedValue(new Error("disk on fire"));
+			.mockRejectedValue(new TypeError("disk on fire at /secret/path"));
 
 		const message = await sync({ env, fetchImpl });
 		read.mockRestore();
 
 		expect(sentSummaries(fetchImpl)).toHaveLength(1);
-		expect(message).toMatch(/Token counts not read: disk on fire/);
+		expect(message).toContain("Token counts not read (TypeError).");
+		expect(message).not.toContain("disk on fire");
+		expect(message).not.toContain("/secret/path");
 	});
 
 	it("finishes a pending clear before the report, and then sends counts", async () => {

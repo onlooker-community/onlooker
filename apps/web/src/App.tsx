@@ -25,6 +25,7 @@ import ProjectsPage from "./pages/ProjectsPage";
 import ResetPasswordPage from "./pages/ResetPasswordPage";
 import SessionDetailPage from "./pages/SessionDetailPage";
 import SessionsPage from "./pages/SessionsPage";
+import SessionsStartersPage from "./pages/SessionsStartersPage";
 import SessionsTimePage from "./pages/SessionsTimePage";
 import SettingsPage from "./pages/SettingsPage";
 import SignupPage from "./pages/SignupPage";
@@ -288,6 +289,15 @@ export default function App() {
 								<Protected>
 									<SessionViewTabs />
 									<SessionsTimePage />
+								</Protected>
+							}
+						/>
+						<Route
+							path="/sessions/starters"
+							element={
+								<Protected>
+									<SessionViewTabs />
+									<SessionsStartersPage />
 								</Protected>
 							}
 						/>

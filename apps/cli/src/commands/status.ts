@@ -16,6 +16,7 @@ import {
 	type Theme,
 	warn,
 } from "../ui";
+import { describeGitContext } from "./git-context";
 import { describeLabels } from "./project-labels";
 import { describeTitles } from "./session-titles";
 import { describeToolUsage } from "./tool-usage";
@@ -54,6 +55,7 @@ export async function status({
 		field("Titles:", describeTitles(config, theme)),
 		field("Usage:", describeUsage(config, theme)),
 		field("Tools:", describeToolUsage(config, theme)),
+		field("Git:", describeGitContext(config, theme)),
 	];
 
 	if (!config.machineToken) {

@@ -2,6 +2,7 @@ import { ApiError } from "./api";
 import { configCommand } from "./commands/config";
 import { crashReports } from "./commands/crash-reports";
 import { doctor } from "./commands/doctor";
+import { gitContext } from "./commands/git-context";
 import { link } from "./commands/link";
 import { playbook } from "./commands/playbook";
 import { projectLabels } from "./commands/project-labels";
@@ -42,6 +43,7 @@ const COMMANDS: Array<[name: string, does: string]> = [
 	["session-titles", "whether sync may title sessions from your first prompt"],
 	["usage", "whether sync may send token counts for estimated spend"],
 	["tool-usage", "whether sync may send tool names and failures"],
+	["git-context", "whether sync may send branch names and commit counts"],
 	["trigger", "add, list, edit or retire when a lesson is shown"],
 ];
 
@@ -142,6 +144,8 @@ export async function run(
 			show("usage", await usageCommand(argv[3], { theme: out }));
 		} else if (command === "tool-usage") {
 			show("tool-usage", await toolUsageCommand(argv[3], { theme: out }));
+		} else if (command === "git-context") {
+			show("git-context", await gitContext(argv[3], { theme: out }));
 		} else if (command === "trigger") {
 			show("trigger", await trigger(argv.slice(3), { env, theme: out }));
 		} else if (

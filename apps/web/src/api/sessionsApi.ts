@@ -93,6 +93,61 @@ export interface SessionSummary {
 	 * `onlooker tool-usage on`, or the session predates it. Never shown as 0.
 	 */
 	tools?: SessionToolsView | null;
+	/**
+	 * The branch the session ended on and its commit counts (ONL-360), or
+	 * null: null unless the machine that ran it has `onlooker git-context
+	 * on`. Undefined from a mock or an older API; read the same as null.
+	 */
+	git?: SessionGitView | null;
+	/** That branch's merged status, on the single-session read only. */
+	branch_status?: BranchStatusView | null;
+	/** Every session on that branch, on the single-session read only. */
+	branch_sessions?: BranchSessions | null;
+}
+
+/**
+ * What git said about a session, worked out on its machine (ONL-360). A
+ * branch name and counts only; never a commit, path or message.
+ */
+export interface SessionGitView {
+	project_key: string;
+	/** The machine a root key belongs to, for the project's link. */
+	project_machine_id: string | null;
+	/** Null for a machine that sends counts without names. */
+	branch: string | null;
+	/**
+	 * Commits made during this session, or null when they couldn't be told
+	 * apart from another session's in the same working tree. Never 0 for that.
+	 */
+	commits_during: number | null;
+	ahead_of_default: number | null;
+}
+
+export type BranchState = "merged" | "open" | "deleted" | "unknown" | "default";
+
+export interface BranchStatusView {
+	state: BranchState;
+	merged_at: string | null;
+	/** Null when no machine has checked the branch. */
+	checked_at: string | null;
+}
+
+export interface BranchSession {
+	machine_id: string;
+	session_id: string;
+	started_at: string;
+	ended_at: string | null;
+	title: string | null;
+	commits_during: number | null;
+}
+
+export interface BranchSessions {
+	/** Oldest first, at most 50. */
+	sessions: BranchSession[];
+	total: number;
+	minutes: number;
+	/** Ahead of the default at the newest session that could say. */
+	commits: number | null;
 }
 
 /** One failed tool call, or the pass that ended a run of them. */

@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { createReadStream, existsSync } from "node:fs";
 import { basename, join } from "node:path";
-import { createInterface } from "node:readline";
 import { onlookerDir } from "./config";
+import { type LogPart, logParts, readLog } from "./log-segments";
 
 /**
  * Which Claude Code sessions on this machine are still running (ONL-322).
@@ -159,17 +158,17 @@ export function liveSessions(
 	return live.sort((a, b) => a.session.localeCompare(b.session));
 }
 
-/** Read a JSONL file line by line, parsing only the lines `keep` lets through. */
+/**
+ * Read a log line by line, parsing only the lines `keep` lets through. The
+ * month segments too: a running session can predate the last rotation, and
+ * the lines that place it are then in one (see log-segments.ts).
+ */
 async function eachRecord(
-	path: string,
+	parts: readonly LogPart[],
 	keep: (line: string) => boolean,
 	visit: (record: Record<string, unknown>) => void,
 ): Promise<void> {
-	const lines = createInterface({
-		input: createReadStream(path, { encoding: "utf8" }),
-		crlfDelay: Number.POSITIVE_INFINITY,
-	});
-	for await (const line of lines) {
+	for await (const line of readLog(parts).lines) {
 		// Both logs run to hundreds of megabytes. A substring test first keeps
 		// the parse to the few lines about a running process or session.
 		if (!keep(line)) continue;
@@ -193,14 +192,15 @@ export async function readHookRows(
 	pids: readonly number[],
 ): Promise<{ rows: HookRow[] } | { missing: string }> {
 	const path = join(onlookerDir(env), "logs", "hook-health.jsonl");
-	if (!existsSync(path)) return { missing: path };
+	const parts = logParts(path);
+	if (parts.length === 0) return { missing: path };
 	// Followed by a non-digit, so pid 100 does not pull in pid 1001's rows.
 	const needle = new RegExp(`"host_pid":(?:${pids.join("|")})(?!\\d)`);
 	const rows: HookRow[] = [];
 	if (pids.length === 0) return { rows };
 	try {
 		await eachRecord(
-			path,
+			parts,
 			(line) => needle.test(line),
 			(record) => {
 				const { session_id, host_pid, timestamp, hook_event } = record;
@@ -253,10 +253,11 @@ export async function readSessionPlaces(
 		]),
 	);
 	if (sessions.length === 0) return places;
-	if (!existsSync(path)) return null;
+	const parts = logParts(path);
+	if (parts.length === 0) return null;
 	try {
 		await eachRecord(
-			path,
+			parts,
 			(line) => sessions.some((s) => line.includes(s)),
 			(record) => {
 				const session = record.session_id;

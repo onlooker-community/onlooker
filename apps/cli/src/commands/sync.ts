@@ -8,7 +8,14 @@ import {
 } from "../api";
 import { machineSecret, readConfig } from "../config";
 import { CliError } from "../errors";
-import { readEventEnvelopes } from "../eventlog";
+import { type GitStart, readEventEnvelopes } from "../eventlog";
+import {
+	type BranchStatus,
+	GitCollector,
+	NoGit,
+	observed,
+	resolveGitContext,
+} from "../git-context";
 import { collectInventory } from "../inventory";
 import { CandidateCollector } from "../label-candidates";
 import { batch, discoverApproved, MAX_BATCH, parseLesson } from "../lessons";
@@ -25,6 +32,7 @@ import {
 } from "../transcripts";
 import { pullTriggers } from "../triggers";
 import { muted, ok, PLAIN, type Theme, warn } from "../ui";
+import { clearGitContextWith } from "./git-context";
 import { clearWith } from "./session-titles";
 import { clearToolUsageWith } from "./tool-usage";
 import { clearUsageWith } from "./usage";
@@ -71,6 +79,16 @@ async function reportInventory(
 
 /** Seven days, per the design: a window over the data rather than over syncs. */
 const SESSION_WINDOW_DAYS = 7;
+
+/**
+ * How far back a session's branch is still checked for a merge (ONL-360).
+ * Longer than the session window, since a branch is often merged days after
+ * its last session; a branch older than this keeps its last status.
+ */
+const STATUS_WINDOW_DAYS = 30;
+
+/** Branch statuses per request; the API's MAX_BRANCH_STATUSES. */
+const MAX_BRANCH_STATUSES = 200;
 
 /** A thrown value's class name, for a note that must not echo its message. */
 function errorClass(error: unknown): string {
@@ -124,6 +142,7 @@ async function reportSessions(
 	withTitles: boolean,
 	withUsage = false,
 	withTools = false,
+	git?: GitCollector,
 ): Promise<{ note: string | null; reported: Set<string> }> {
 	const reported = new Set<string>();
 	// OR, not last-wins: a session resumed several times has several starts,
@@ -142,6 +161,9 @@ async function reportSessions(
 				if (!titles.has(id)) titles.set(id, deriveTitle(text));
 			},
 		}),
+		// ONL-360. Only with git context on, so with it off no session.start
+		// is read for git and no git command runs.
+		...(git && { onGitStart: (start: GitStart) => git.start(start) }),
 	});
 	if (unavailable !== null) {
 		return { note: `Sessions not reported: ${unavailable}`, reported };
@@ -149,11 +171,14 @@ async function reportSessions(
 
 	let summaries: Awaited<ReturnType<typeof summarizeSessions>>;
 	try {
-		summaries = await summarizeSessions(envelopes, {
-			since,
-			subordinate,
-			titles,
-		});
+		summaries = await summarizeSessions(
+			git ? observed(envelopes, git) : envelopes,
+			{
+				since,
+				subordinate,
+				titles,
+			},
+		);
 	} catch (error) {
 		// A failure discovered mid-stream rather than up front - see
 		// `EventLogEnvelopes.unavailable`'s own docstring. Still a local
@@ -182,8 +207,9 @@ async function reportSessions(
 					: summary,
 			);
 		} catch (error) {
-			// Counting is extra; reporting the sessions is not.
-			usageNote = `Token counts not read: ${(error as Error).message}`;
+			// Counting is extra; reporting the sessions is not. The class only,
+			// as for tool usage below (ONL-359): this reads the same transcripts.
+			usageNote = `Token counts not read (${errorClass(error)}).`;
 		}
 	}
 
@@ -206,6 +232,32 @@ async function reportSessions(
 			);
 		} catch (error) {
 			toolsNote = `Tool usage not read (${errorClass(error)}).`;
+		}
+	}
+
+	// ONL-360. After the fold like tools, on its own gate. The note names the
+	// error's class only: a message from git can carry a path or a branch.
+	let gitNote: string | null = null;
+	let statuses: BranchStatus[] = [];
+	if (git) {
+		try {
+			const context = resolveGitContext(git, {
+				report: summaries.map((summary) => summary.session_id),
+				statusSince: new Date(
+					Date.now() - STATUS_WINDOW_DAYS * 24 * 60 * 60 * 1000,
+				).toISOString(),
+			});
+			summaries = summaries.map((summary) =>
+				context.sessions.has(summary.session_id)
+					? { ...summary, git: context.sessions.get(summary.session_id) }
+					: summary,
+			);
+			statuses = context.statuses;
+		} catch (error) {
+			gitNote =
+				error instanceof NoGit
+					? "Git context not read: git is not on PATH."
+					: `Git context not read (${errorClass(error)}).`;
 		}
 	}
 
@@ -238,10 +290,36 @@ async function reportSessions(
 			}
 		}
 	}
+	// After every session landed: a status names a branch the sessions do.
+	const statusNote = await reportStatuses(client, statuses);
 	return {
-		note: [usageNote, toolsNote].filter((n) => n !== null).join("\n") || null,
+		note:
+			[usageNote, toolsNote, gitNote, statusNote]
+				.filter((n) => n !== null)
+				.join("\n") || null,
 		reported,
 	};
+}
+
+/**
+ * Send branch statuses a page at a time, stopping at the first refusal like
+ * the session report. The note never echoes the server's message alone: it
+ * names how many went, and the request's own error, which carries no branch.
+ */
+async function reportStatuses(
+	client: ApiClient,
+	statuses: BranchStatus[],
+): Promise<string | null> {
+	for (let at = 0; at < statuses.length; at += MAX_BRANCH_STATUSES) {
+		try {
+			await client.reportBranchStatus(
+				statuses.slice(at, at + MAX_BRANCH_STATUSES),
+			);
+		} catch (error) {
+			return `Branch status not reported (${errorClass(error)}): ${at} of ${statuses.length} sent.`;
+		}
+	}
+	return null;
 }
 
 /**
@@ -349,6 +427,12 @@ export async function sync({
 			: null;
 	const withTools =
 		config.toolUsage === true && toolsClearNote?.cleared !== false;
+	// And for git context (ONL-360). Off means no collector, so no git runs.
+	const gitClearNote =
+		config.gitContextPending === "clear"
+			? await clearGitContextWith(client, env)
+			: null;
+	const withGit = config.gitContext === true && gitClearNote?.cleared !== false;
 	const { note: sessionsNote, reported } = await reportSessions(
 		client,
 		env,
@@ -357,6 +441,7 @@ export async function sync({
 		withTitles,
 		withUsage,
 		withTools,
+		withGit ? new GitCollector() : undefined,
 	);
 	// Uploads only after the sessions landed, and only for the keys they
 	// carried: the server names a key only if this machine has reported it,
@@ -402,6 +487,7 @@ export async function sync({
 			titlesNote?.cleared === false ? notice(titlesNote.note) : null,
 			usageNote?.cleared === false ? notice(usageNote.note) : null,
 			toolsClearNote?.cleared === false ? notice(toolsClearNote.note) : null,
+			gitClearNote?.cleared === false ? notice(gitClearNote.note) : null,
 		]
 			.filter((line): line is string => line !== null)
 			.join("\n");
