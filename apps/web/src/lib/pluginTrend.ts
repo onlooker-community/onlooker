@@ -5,11 +5,15 @@
  * Pure, so the thresholds below are pinned by tests rather than by eye.
  */
 
+import { PERIOD_WEEKS } from "@onlooker/plugin-health";
 import type { PluginHealth, PluginWeek } from "../api/pluginsApi";
 import { plural } from "./sessionRollup";
 
-/** The recent period, and the one it's compared with, in weeks. */
-export const PERIOD_WEEKS = 4;
+/**
+ * The recent period, and the one it's compared with, in weeks. Shared with
+ * run times (ONL-368), so slow and failing are judged over the same weeks.
+ */
+export { PERIOD_WEEKS };
 /** Below this many sessions in either period, no direction is claimed. */
 export const MIN_SESSIONS = 5;
 /** A change smaller than this, in percentage points, is flat. */

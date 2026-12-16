@@ -1,4 +1,5 @@
 import { AuthApiError } from "@onlooker/auth-react";
+import { BUCKETS, bucketOf } from "@onlooker/plugin-health";
 import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -257,5 +258,182 @@ describe("PluginDetailPage", () => {
 		mocks.getPlugin.mockRejectedValue(new Error("boom"));
 		renderAt();
 		expect(await screen.findByRole("alert")).toBeInTheDocument();
+	});
+});
+
+/** One week of `runs` runs at `ms` each, or none. */
+function timedWeek(i: number, ms: number | null, runs = 12) {
+	const buckets = Array.from({ length: BUCKETS }, () => 0);
+	if (ms !== null) buckets[bucketOf(ms)] = runs;
+	return {
+		week_start: `2026-09-${String(14 + i).padStart(2, "0")}`,
+		runs: ms === null ? 0 : runs,
+		sum_ms: ms === null ? 0 : ms * runs,
+		min_ms: ms ?? 0,
+		max_ms: ms ?? 0,
+		buckets,
+	};
+}
+
+function timing(before: number, now: number, runs = 12) {
+	return {
+		weeks: Array.from({ length: 12 }, (_, i) =>
+			timedWeek(i, i < 4 ? null : i < 8 ? before : now, runs),
+		),
+		machines: [
+			{
+				...timedWeek(0, now, 30),
+				machine_id: "m1",
+				machine_name: "work laptop",
+				versions: ["0.7.1"],
+			},
+			{
+				...timedWeek(0, 11_800, 18),
+				machine_id: "m2",
+				machine_name: "desk",
+				versions: ["0.6.4"],
+			},
+		],
+		slowest: [
+			{
+				machine_id: "m1",
+				session_id: "s9",
+				started_at: "2026-12-08T15:00:00Z",
+				machine_name: "work laptop",
+				projects: [],
+				max_ms: 84_000,
+			},
+		],
+	};
+}
+
+/** No failures at all, so only speed can move the lead. */
+const steady = Array.from({ length: 12 }, (_, i) => ({
+	week_start: `2026-09-${14 + i}`,
+	sessions: i < 4 ? 0 : 10,
+	failed_sessions: 0,
+}));
+
+describe("PluginDetailPage run times", () => {
+	it("leads with slower, not failing, and shows the numbers behind it", async () => {
+		mocks.getPlugin.mockResolvedValue(
+			detail({ name: "historian", weeks: steady, timing: timing(3100, 6400) }),
+		);
+		renderAt("/plugins/historian");
+
+		expect(await screen.findByTestId("plugin-finding")).toHaveTextContent(
+			"historian is getting slower, not failing. Its typical run went from 3.1s to 6.4s over the last 4 weeks, and it failed in none of 40 sessions.",
+		);
+		const band = screen.getByTestId("stat-band");
+		expect(band).toHaveTextContent("6.4s");
+		expect(band).toHaveTextContent("typical run");
+		expect(band).toHaveTextContent("slowest typical");
+		expect(band).toHaveTextContent("48runs");
+		expect(band).toHaveTextContent("0%of sessions failed");
+		expect(
+			screen.getByText(/A run is one time historian did its work/),
+		).toBeInTheDocument();
+	});
+
+	it("gives the chart a text alternative that names every week", async () => {
+		mocks.getPlugin.mockResolvedValue(
+			detail({ name: "historian", weeks: steady, timing: timing(3100, 6400) }),
+		);
+		renderAt("/plugins/historian");
+
+		const chart = await screen.findByRole("img", {
+			name: /Typical run by week/,
+		});
+		const alt = chart.getAttribute("aria-label") ?? "";
+		expect(alt.split(";")).toHaveLength(12);
+		expect(alt).toContain("no runs");
+		expect(alt).toContain("6.4s, slowest typical 6.4s");
+		expect(within(chart).queryAllByTestId("run-bar")).toHaveLength(8);
+	});
+
+	it("shows the bands, the machines and the slowest sessions", async () => {
+		mocks.getPlugin.mockResolvedValue(
+			detail({ name: "historian", weeks: steady, timing: timing(3100, 6400) }),
+		);
+		renderAt("/plugins/historian");
+
+		const bands = await screen.findByTestId("run-bands");
+		const rows = within(bands).getAllByRole("row");
+		expect(rows[2]).toHaveTextContent("1 to 5 seconds480");
+		expect(rows[3]).toHaveTextContent("5 to 15 seconds048");
+		expect(
+			screen.getByText(/Runs over 15 seconds: 0 of 48/),
+		).toBeInTheDocument();
+
+		const machines = screen.getByTestId("run-machines");
+		expect(within(machines).getAllByRole("row")[2]).toHaveTextContent(
+			"desk0.6.41812s",
+		);
+		expect(
+			screen.getByText(/so version and machine can't be told apart/),
+		).toBeInTheDocument();
+
+		const slowest = screen.getByTestId("slowest-runs");
+		expect(slowest).toHaveTextContent("1m 24s");
+		expect(within(slowest).getByRole("link")).toHaveAttribute(
+			"href",
+			expect.stringContaining("s9"),
+		);
+	});
+
+	it("keeps the failure sections as they were", async () => {
+		mocks.getPlugin.mockResolvedValue(
+			detail({ name: "historian", timing: timing(3100, 6400) }),
+		);
+		renderAt("/plugins/historian");
+
+		expect(await screen.findByTestId("plugin-finding")).toHaveTextContent(
+			"historian is getting slower and failing more.",
+		);
+		expect(
+			screen.getByRole("heading", { name: "Failure rate by week" }),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("heading", { name: "Sessions that failed" }),
+		).toBeInTheDocument();
+	});
+
+	it("says timing needs turning on, and hides the run-time sections, with no data", async () => {
+		mocks.getPlugin.mockResolvedValue(detail({ timing: null }));
+		renderAt();
+
+		expect(await screen.findByTestId("timing-off")).toHaveTextContent(
+			"Run times need timing turned on. Use onlooker plugin-timing on.",
+		);
+		expect(screen.queryByTestId("stat-band")).not.toBeInTheDocument();
+		expect(screen.queryByText("Twelve weeks")).not.toBeInTheDocument();
+		expect(screen.queryByTestId("run-bands")).not.toBeInTheDocument();
+	});
+
+	it("says a plugin that reports no durations has none, without asking to turn timing on", async () => {
+		mocks.getPlugin.mockResolvedValue(detail({ name: "scribe", timing: null }));
+		renderAt("/plugins/scribe");
+
+		expect(await screen.findByTestId("timing-off")).toHaveTextContent(
+			"scribe doesn't report how long its runs take, so there are no run times to show.",
+		);
+	});
+
+	it("says too few runs, and shows dashes, never 0s", async () => {
+		mocks.getPlugin.mockResolvedValue(
+			detail({
+				name: "historian",
+				weeks: steady,
+				timing: timing(3100, 6400, 2),
+			}),
+		);
+		renderAt("/plugins/historian");
+
+		expect(await screen.findByTestId("plugin-finding")).toHaveTextContent(
+			"Too few runs to say whether it got slower.",
+		);
+		const band = screen.getByTestId("stat-band");
+		expect(band).toHaveTextContent("—typical run");
+		expect(band).not.toHaveTextContent("0s");
 	});
 });
