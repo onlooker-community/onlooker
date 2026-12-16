@@ -1,9 +1,9 @@
 {
-	"commit": "e9e203c896e9f1d2607924066158af516c573208",
+	"commit": "3a777b1a7df74f7624e15d3845af8496c2adc1c6",
 	"plugins": [
 		{
 			"name": "ecosystem",
-			"version": "0.91.7",
+			"version": "0.92.0",
 			"description": "Observability substrate for Claude Code. Provides the shared $ONLOOKER_DIR storage root (default $HOME/.onlooker), canonical schema-validated event emission, session and tool tracking hooks, and prompt rules. Other Onlooker plugins emit their events through it: without it they still run and keep their own files, but write nothing to the shared event log.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/README.md"
 		},
@@ -63,8 +63,8 @@
 		},
 		{
 			"name": "customs",
-			"version": "0.3.6",
-			"description": "Outbound secret gate. Before a Bash command or WebFetch URL leaves the machine, checks it for secret-shaped literals and asks when one is headed to a host that is not where that kind of secret goes. A GitHub token to api.github.com passes; the same token to anywhere else asks. The counterpart to warden, which guards what comes in. Builds on the Onlooker ecosystem plugin.",
+			"version": "0.4.0",
+			"description": "Outbound secret gate and destructive-command gate. Asks when a secret-shaped literal in a Bash command or WebFetch URL is headed to a host that is not where that kind of secret goes, and before a force push to the default branch, a hard reset that would lose work, or an rm -rf outside the project. Deterministic, no model call. The counterpart to warden, which guards what comes in. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/customs/README.md"
 		},
 		{
