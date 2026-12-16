@@ -811,6 +811,73 @@ export const session_tool_marks = sqliteTable(
 	}),
 );
 
+/** One bucket's count of runs; see BUCKET_UPPER_MS in @onlooker/plugin-health. */
+const bucket = (name: string) => integer(name).notNull().default(0);
+
+/**
+ * How long a session's plugin runs took (ONL-368), as counts per run kind:
+ * never a duration list, a command, a path or an output. Sent only after
+ * `onlooker plugin-timing on`. Replaced whole on each report and cascades
+ * from the summary, like session_tools. No rows means no timing on record,
+ * which is shown as a dash, never as 0.
+ *
+ * `kind` is the run's event type (`historian.retrieval.complete`); the plugin
+ * is its first segment. `outcome` is `ok` or `failed` for timed runs, and
+ * `skipped` or `dropped` for runs counted without a duration, which use
+ * `runs` alone. No `failed` row is written yet: no failed run reports a
+ * duration (ONL-369). `b0`..`b13` are the bucket counts, columns rather than
+ * a document so a read can sum them in SQL.
+ */
+export const session_plugin_timing = sqliteTable(
+	"session_plugin_timing",
+	{
+		user_id: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		machine_id: text("machine_id").notNull(),
+		session_id: text("session_id").notNull(),
+		kind: text("kind").notNull(),
+		outcome: text("outcome").notNull(),
+		runs: integer("runs").notNull(),
+		sum_ms: integer("sum_ms").notNull().default(0),
+		/** Null on skipped and dropped rows, which have no duration. */
+		min_ms: integer("min_ms"),
+		max_ms: integer("max_ms"),
+		b0: bucket("b0"),
+		b1: bucket("b1"),
+		b2: bucket("b2"),
+		b3: bucket("b3"),
+		b4: bucket("b4"),
+		b5: bucket("b5"),
+		b6: bucket("b6"),
+		b7: bucket("b7"),
+		b8: bucket("b8"),
+		b9: bucket("b9"),
+		b10: bucket("b10"),
+		b11: bucket("b11"),
+		b12: bucket("b12"),
+		b13: bucket("b13"),
+	},
+	(table) => ({
+		// Name order, for the reason session_projects gives.
+		pk: primaryKey({
+			columns: [table.kind, table.machine_id, table.outcome, table.session_id],
+		}),
+		sessionFk: foreignKey({
+			columns: [table.machine_id, table.session_id],
+			foreignColumns: [
+				session_summaries.machine_id,
+				session_summaries.session_id,
+			],
+		}).onDelete("cascade"),
+		// The report's DELETE and every read by session, as for session_tools.
+		sessionIdx: index("session_plugin_timing_session_idx").on(
+			table.machine_id,
+			table.session_id,
+		),
+	}),
+);
+
 /**
  * The branch a session ended on and its commit counts (ONL-360), worked out
  * on the machine from the repository's reflog and sent only after `onlooker
