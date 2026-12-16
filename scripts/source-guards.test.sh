@@ -846,6 +846,64 @@ for pair in "MAX_GIT_COUNT ${cli_git}" "MAX_BRANCH_STATUSES ${cli_sync}"; do
 done
 
 echo
+echo "source-guards: browser and Worker code imports the event schema's light entries"
+
+# @onlooker-community/schema's root import reads its JSON files with node:fs
+# and compiles them with ajv at import time, so it throws in a browser and in
+# the Workers runtime. apps/web, apps/api and plugin-health (bundled into
+# both) may import only ./event-roles and ./event-types, which import nothing
+# outside the package. packages/schema/src/browser-entries.test.ts keeps those
+# two entries light; this keeps the bundles on them, which the package's own
+# suite can't see.
+imports_schema_root() {
+	{ tr '\n' ' ' < "$1"; printf ' '; } |
+		grep -Eq "(from|import\(?)[[:space:]]*[\"']@onlooker-community/schema[\"']"
+}
+
+printf '%s' 'import { validateEvent } from "@onlooker-community/schema";' > "${probe_dir}/probe.ts"
+if imports_schema_root "${probe_dir}/probe.ts"; then
+	pass "catches: a root import"
+else
+	fail "catches: a root import" "the matcher ignores it"
+fi
+printf '%s' 'const s = await import(
+	"@onlooker-community/schema");' > "${probe_dir}/probe.ts"
+if imports_schema_root "${probe_dir}/probe.ts"; then
+	pass "catches: a dynamic root import across lines"
+else
+	fail "catches: a dynamic root import across lines" "the matcher ignores it"
+fi
+printf '%s' 'import { roleOf } from "@onlooker-community/schema/event-roles";' > "${probe_dir}/probe.ts"
+if imports_schema_root "${probe_dir}/probe.ts"; then
+	fail "ignores: a subpath import" "the matcher catches it"
+else
+	pass "ignores: a subpath import"
+fi
+
+root_importers=""
+while IFS= read -r -d '' file; do
+	imports_schema_root "${file}" && root_importers="${root_importers} ${file#"${ROOT}/"}"
+done < <(find "${ROOT}/apps/web/src" "${ROOT}/apps/api/src" "${ROOT}/packages/plugin-health/src" \
+	-type f \( -name '*.ts' -o -name '*.tsx' \) -print0)
+
+if [[ -n "${root_importers}" ]]; then
+	fail "nothing bundled for a browser or Worker imports the schema's root" \
+		"imported by:${root_importers}"
+else
+	pass "nothing bundled for a browser or Worker imports the schema's root"
+fi
+
+for entry in ./event-roles ./event-types; do
+	if jq -e --arg e "${entry}" '.exports[$e].import' \
+		"${ROOT}/packages/schema/package.json" >/dev/null; then
+		pass "the schema package exports ${entry}"
+	else
+		fail "the schema package exports ${entry}" \
+			"missing from packages/schema/package.json exports"
+	fi
+done
+
+echo
 echo "source-guards: every TypeScript workspace is typechecked"
 
 # ONL-100. CI's `pnpm typecheck` is `turbo run typecheck`, which runs only in
