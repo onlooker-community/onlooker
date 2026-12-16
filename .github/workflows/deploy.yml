@@ -1,6 +1,6 @@
 # Not "Deploy to Cloudflare". Verification is the invariant and deploying is
-# the exception: all four deploy and publish jobs are gated on main and push,
-# with the three deploys also running on a manual dispatch, so a pull request
+# the exception: all five deploy and publish jobs are gated on main and push,
+# with the four deploys also running on a manual dispatch, so a pull request
 # runs four jobs and deploys nothing at all. A push to main
 # deploys only the surfaces `changes` reports, and publishes a package to npm
 # that has nothing to do with Cloudflare. The old name described the last job
@@ -252,6 +252,66 @@ jobs:
           newest="$(printf '%s\n%s\n' "${old}" "${new}" | sort -V | tail -1)"
           if [ "${newest}" != "${new}" ]; then
             echo "::error title=Version moved backward::packages/lesson-contract went from ${old} to ${new}. Publishing that would move the latest dist-tag backward, and a consumer doing a bare install would silently get an older contract. This cannot be cleanly undone on a public registry."
+            exit 1
+          fi
+
+          echo "version moved ${old} -> ${new}"
+
+  # ============================================================================
+  # EVENT SCHEMA VERSION GUARD
+  # ============================================================================
+  # contract-version's rule for @onlooker-community/schema. deploy-schema
+  # publishes only a version npm doesn't have, so a schema change merged
+  # without a bump publishes nothing, and schema.onlooker.dev would then serve
+  # files no published version contains. Tests are left out: they don't ship.
+  schema-version:
+    name: Schema version bumped with its source
+    runs-on: ubuntu-latest
+    # Pull requests only, for contract-version's reason.
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Fail if the schema changed without a version bump
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+
+          if git diff --quiet "${BASE}...HEAD" -- \
+            packages/schema/schemas/ packages/schema/src/ \
+            ':!packages/schema/src/**/*.test.ts'; then
+            echo "event schema unchanged - nothing to check"
+            exit 0
+          fi
+
+          echo "event schema changed; checking for a version bump"
+
+          # Absent on a base from before the package moved here, and then
+          # there is nothing to move backward from.
+          if ! old="$(git show "${BASE}:packages/schema/package.json" 2>/dev/null | jq -r .version)"; then
+            echo "packages/schema is new on this branch - nothing to compare"
+            exit 0
+          fi
+          new="$(jq -r .version packages/schema/package.json)"
+
+          if [ "${old}" = "${new}" ]; then
+            echo "::error title=Schema changed without a version bump::packages/schema changed but the version is still ${new}. Nothing would publish, and schema.onlooker.dev would serve files no published version has. Bump the version and add a CHANGELOG entry - a removed event type or a narrowed payload is a major bump."
+            exit 1
+          fi
+
+          newest="$(printf '%s\n%s\n' "${old}" "${new}" | sort -V | tail -1)"
+          if [ "${newest}" != "${new}" ]; then
+            echo "::error title=Version moved backward::packages/schema went from ${old} to ${new}. Publishing that would move the latest dist-tag backward. This cannot be cleanly undone on a public registry."
+            exit 1
+          fi
+
+          # deploy-schema writes the GitHub Release from this entry, and
+          # release-please no longer writes it.
+          if ! grep -qE "^## \[?${new//./\\.}\]?([ (]|$)" packages/schema/CHANGELOG.md; then
+            echo "::error title=No CHANGELOG entry::packages/schema/CHANGELOG.md has no '## [${new}]' heading. The GitHub Release for this version is written from it."
             exit 1
           fi
 
@@ -546,6 +606,7 @@ jobs:
       staging: ${{ steps.filter.outputs.staging }}
       production: ${{ steps.filter.outputs.production }}
       website: ${{ steps.filter.outputs.website }}
+      schema: ${{ steps.filter.outputs.schema }}
       preview: ${{ steps.filter.outputs.preview }}
     steps:
       - uses: actions/checkout@v5
@@ -589,6 +650,7 @@ jobs:
             echo "staging=true" >> "$GITHUB_OUTPUT"
             echo "production=true" >> "$GITHUB_OUTPUT"
             echo "website=true" >> "$GITHUB_OUTPUT"
+            echo "schema=true" >> "$GITHUB_OUTPUT"
 
             # The one question a pull request does ask: does it change the
             # website, so that preview-website should upload a preview? It is
@@ -645,11 +707,19 @@ jobs:
             echo "deployable: website check failed; deploying rather than guessing"
             WEBSITE=true
           fi
-          echo "staging=${STAGING} production=${PRODUCTION} website=${WEBSITE}"
+          # The schema package publishes to npm and deploys schema.onlooker.dev
+          # in one job, recorded in its own environment for the website's
+          # reason. See deploy-schema.
+          if ! SCHEMA="$(./scripts/deployable.sh schema schema)"; then
+            echo "deployable: schema check failed; deploying rather than guessing"
+            SCHEMA=true
+          fi
+          echo "staging=${STAGING} production=${PRODUCTION} website=${WEBSITE} schema=${SCHEMA}"
 
           echo "staging=${STAGING}" >> "$GITHUB_OUTPUT"
           echo "production=${PRODUCTION}" >> "$GITHUB_OUTPUT"
           echo "website=${WEBSITE}" >> "$GITHUB_OUTPUT"
+          echo "schema=${SCHEMA}" >> "$GITHUB_OUTPUT"
 
   # ============================================================================
   # DEPLOY TO STAGING
@@ -1266,6 +1336,257 @@ jobs:
             console.log(`Commit: ${commit_sha}`);
 
   # ============================================================================
+  # PUBLISH AND DEPLOY THE EVENT SCHEMA
+  # ============================================================================
+  # @onlooker-community/schema to npm, then its JSON Schemas to
+  # schema.onlooker.dev, in that order so the site never serves a schema npm
+  # doesn't have. Both moved here from onlooker-community/schema (ONL-370).
+  #
+  # One job, not publish-contract's pattern of a publish job beside the
+  # deploys, because of the environment. npm's trusted publisher for this
+  # package names this workflow AND the `schema` environment, so the publish
+  # has to run in a job that declares it. Every job that does writes a
+  # deployment record, and scripts/deployable.sh measures the surface from the
+  # last successful one: a publish job that succeeded ahead of a failed site
+  # deploy would mark the site deployed. Here a failed deploy fails the record,
+  # and a rerun skips the version npm already has and retries the deploy.
+  #
+  # Must stay GitHub-hosted, for publish-contract's reason: npm refuses a
+  # provenance bundle from a self-hosted runner.
+  deploy-schema:
+    name: Publish and deploy the event schema
+    runs-on: ubuntu-latest
+    # Queued and never cancelled, like the other deploys.
+    concurrency:
+      group: deploy-schema
+      cancel-in-progress: false
+    needs: [test, changes]
+    # A manual run ignores the filter for deploy-staging's reason.
+    if: >-
+      github.ref == 'refs/heads/main'
+      && (
+        (github.event_name == 'push' && needs.changes.outputs.schema == 'true')
+        || github.event_name == 'workflow_dispatch'
+      )
+    environment:
+      name: schema
+      url: https://schema.onlooker.dev/schemas/event.v1.json
+    permissions:
+      # The schema-v* tag and its GitHub Release.
+      contents: write
+      # Trusted publishing: npm exchanges this OIDC token for short-lived
+      # publish rights. See publish-contract.
+      id-token: write
+      # deployable.sh --superseded reads this environment's deployments.
+      deployments: read
+      # The superseded path's `gh workflow run`.
+      actions: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # See deploy-staging: the check needs history.
+          fetch-depth: 0
+
+      - name: Check that newer code is not already live
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "newer=$(./scripts/deployable.sh --superseded schema)" >> "$GITHUB_OUTPUT"
+
+      - name: Run main again if nothing else will deploy it
+        if: steps.current.outputs.newer != '' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEWER: ${{ steps.current.outputs.newer }}
+        run: |
+          main="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+          if [ "${main}" = "${NEWER}" ]; then
+            echo "main (${main}) is already live; nothing to run"
+          else
+            gh workflow run deploy.yml --repo "${GITHUB_REPOSITORY}" --ref main
+          fi
+
+      - name: Setup Node.js
+        if: steps.current.outputs.newer == ''
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: 'https://registry.npmjs.org'
+          # See publish-contract: pnpm is installed after this step.
+          package-manager-cache: false
+
+      - name: Install pnpm
+        if: steps.current.outputs.newer == ''
+        run: npm install -g pnpm@${{ env.PNPM_VERSION }}
+
+      - name: Install dependencies
+        if: steps.current.outputs.newer == ''
+        run: pnpm install --frozen-lockfile
+
+      # Asserted rather than trusted, for publish-contract's reason: a
+      # `--filter` that matches nothing exits 0 and builds nothing. Every
+      # runtime entry, and every schema file the site serves and the package
+      # ships - validate.js reads them from ../schemas at import time.
+      - name: Build
+        if: steps.current.outputs.newer == ''
+        run: |
+          set -euo pipefail
+          pnpm --filter @onlooker-community/schema build
+          for path in dist/index.js dist/event-roles.js dist/event-types.js \
+            schemas/event.v1.json \
+            schemas/payload/session.json schemas/payload/task.json \
+            schemas/payload/tool.json schemas/payload/skill.json \
+            schemas/payload/plugins-memory.json schemas/payload/plugins-ops.json \
+            schemas/payload/plugins-safety.json; do
+            if [ ! -s "packages/schema/${path}" ]; then
+              echo "::error title=Missing from the publish tree::packages/schema/${path} is missing or empty after the build. Publishing now would ship a package that resolves and then fails its consumers."
+              exit 1
+            fi
+          done
+          node packages/schema/scripts/validate-schemas.js
+
+      # publish-contract's step, for this package. Read that one for why each
+      # check is there; the registry answer is interpreted the same way.
+      - name: Publish if this exact version is not on the registry
+        if: steps.current.outputs.newer == ''
+        working-directory: packages/schema
+        run: |
+          set -euo pipefail
+
+          npm_version="$(npm --version)"
+          if ! printf '%s\n%s\n' "11.5.1" "${npm_version}" | sort -V -C; then
+            echo "::error title=npm too old for trusted publishing::npm ${npm_version} does not support OIDC trusted publishing; 11.5.1 or newer is required."
+            exit 1
+          fi
+
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error title=OIDC token unavailable::This job has no id-token permission, so npm cannot exchange an OIDC token for publish rights. Restore 'permissions: id-token: write' on deploy-schema."
+            exit 1
+          fi
+
+          name="$(jq -r .name package.json)"
+          version="$(jq -r .version package.json)"
+
+          # Fast path only; the registry can lag minutes behind a publish.
+          if npm view "${name}@${version}" version >/dev/null 2>&1; then
+            echo "${name}@${version} is already on the registry; nothing to do"
+            exit 0
+          fi
+
+          echo "registry did not report ${name}@${version}; attempting publish"
+
+          set +e
+          publish_out="$(npm publish 2>&1)"
+          publish_rc=$?
+          set -e
+
+          printf '%s\n' "${publish_out}"
+
+          if [ "${publish_rc}" -eq 0 ]; then
+            echo "published ${name}@${version}"
+            exit 0
+          fi
+
+          if printf '%s' "${publish_out}" | grep -q 'cannot publish over the previously published versions'; then
+            echo "::notice title=Already published::${name}@${version} was already on the registry; the pre-check missed it, most likely registry propagation lag. Treating as a no-op."
+            exit 0
+          fi
+
+          echo "::error title=Publish failed::${name}@${version} could not be published, and not because it already exists. See the npm output above. If npm reports an OIDC or trusted-publisher error, check the package's trusted publisher on npmjs.com names this repository, deploy.yml and the schema environment."
+          exit "${publish_rc}"
+
+      # One tag and one GitHub Release per version, as the old repository's
+      # publish workflow made. Skipped when the release exists, so a merge
+      # without a bump, or a rerun, does nothing here. --latest=false keeps
+      # GitHub's "Latest" badge on the CLI's releases, which are what a person
+      # landing on the releases page is looking for.
+      - name: Tag and release this version
+        if: steps.current.outputs.newer == ''
+        working-directory: packages/schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version package.json)"
+          tag="schema-v${version}"
+
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            echo "${tag} is already released; nothing to do"
+            exit 0
+          fi
+
+          # The version's CHANGELOG entry: from its heading to the next one.
+          # schema-version requires the entry, so a missing one here means the
+          # heading was written in a shape this doesn't read.
+          awk -v v="${version}" '
+            /^## / {
+              if (found) exit
+              if (index($0, "## [" v "]") == 1 || index($0, "## " v) == 1) { found = 1; next }
+            }
+            found
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::warning title=No CHANGELOG entry found::CHANGELOG.md has no heading for ${version}; releasing ${tag} with a pointer to npm instead."
+            printf 'See https://www.npmjs.com/package/@onlooker-community/schema/v/%s\n' "${version}" > notes.md
+          fi
+
+          gh release create "${tag}" \
+            --target "${GITHUB_SHA}" \
+            --title "@onlooker-community/schema ${version}" \
+            --notes-file notes.md \
+            --latest=false
+
+      # Workers Builds must stay disconnected from this Worker: on 2026-12-11
+      # it deployed without prepare:assets and served 404 for every schema
+      # (ONL-336). This step is the only thing that deploys it.
+      - name: Deploy schema.onlooker.dev
+        if: steps.current.outputs.newer == ''
+        working-directory: packages/schema
+        run: |
+          set -euo pipefail
+          node scripts/prepare-static-assets.js
+          pnpm exec wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # Verified by fetching, not by reading the deploy log: ONL-336's deploy
+      # reported success and served nothing. ecosystem's
+      # schema-published.test.mjs fails on any non-OK answer from these URLs,
+      # so they are checked here first. Each must answer 200 with the file
+      # this commit holds, whose $id is its own URL. A few tries, because a
+      # new deployment can take seconds to reach every edge.
+      - name: Check every schema URL serves this commit's file
+        if: steps.current.outputs.newer == ''
+        working-directory: packages/schema
+        run: |
+          set -euo pipefail
+          failed=0
+          for path in event.v1.json payload/session.json payload/task.json \
+            payload/tool.json payload/skill.json payload/plugins-memory.json \
+            payload/plugins-ops.json payload/plugins-safety.json; do
+            url="https://schema.onlooker.dev/schemas/${path}"
+            want="$(jq -S . "schemas/${path}")"
+            ok=false
+            for attempt in 1 2 3 4 5 6; do
+              if body="$(curl -fsS "${url}?v=${GITHUB_SHA}")" \
+                && [ "$(printf '%s' "${body}" | jq -r '."$id"')" = "${url}" ] \
+                && [ "$(printf '%s' "${body}" | jq -S .)" = "${want}" ]; then
+                ok=true
+                break
+              fi
+              sleep 10
+            done
+            if [ "${ok}" = true ]; then
+              echo "ok    ${url}"
+            else
+              echo "::error title=Schema not served::${url} did not answer 200 with this commit's file and its own \$id after six tries."
+              failed=1
+            fi
+          done
+          exit "${failed}"
+
+  # ============================================================================
   # PREVIEW WEBSITE
   # ============================================================================
   # A preview URL for each pull request that changes the website, so a draft
@@ -1457,19 +1778,21 @@ jobs:
   required:
     name: All checks passed
     runs-on: ubuntu-latest
-    needs: [quality, test, contract-version, cli-version, changes]
+    needs: [quality, test, contract-version, schema-version, cli-version, changes]
     # Without always(), one failed dependency skips the gate rather than
     # failing it, and a skipped required check is pending forever.
     if: always()
     steps:
       - name: Check results
         run: |
-          # `contract-version` and `cli-version` are pull-request-only, so both
-          # are skipped on a push to main - expected, not a failure. Anything
-          # other than success or skipped fails the gate.
+          # `contract-version`, `schema-version` and `cli-version` are
+          # pull-request-only, so all three are skipped on a push to main -
+          # expected, not a failure. Anything other than success or skipped
+          # fails the gate.
           for r in "${{ needs.quality.result }}" \
                    "${{ needs.test.result }}" \
                    "${{ needs.contract-version.result }}" \
+                   "${{ needs.schema-version.result }}" \
                    "${{ needs.cli-version.result }}" \
                    "${{ needs.changes.result }}"; do
             if [[ "$r" != "success" && "$r" != "skipped" ]]; then

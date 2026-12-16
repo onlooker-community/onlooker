@@ -176,6 +176,25 @@ expect_match "false" website "the website's own readme does not" \
 expect_match "true" apps "an app doc alongside its code deploys" \
 	"apps/api/DEV.md" "apps/api/src/router.ts"
 
+# The schema surface is the package and deploy.yml, nothing else shared. The
+# site serves the package's JSON files as they are, so only they can change it.
+expect_match "true" schema "a schema file deploys the schema" \
+	"packages/schema/schemas/event.v1.json"
+expect_match "true" schema "the role map deploys the schema" \
+	"packages/schema/src/event-roles.ts"
+expect_match "true" schema "deploy.yml deploys the schema" ".github/workflows/deploy.yml"
+expect_match "false" schema "another package does not deploy the schema" \
+	"packages/plugin-health/src/tallies.ts"
+expect_match "false" schema "the lockfile does not deploy the schema" "pnpm-lock.yaml"
+expect_match "false" schema "an api source file does not deploy the schema" \
+	"apps/api/src/index.ts"
+expect_match "false" schema "the schema's readme does not deploy it" \
+	"packages/schema/README.md"
+# The other half: apps/api and apps/web bundle event-roles, so a schema change
+# still deploys them through the shared packages/ path.
+expect_match "true" apps "a schema change deploys the apps" \
+	"packages/schema/src/event-roles.ts"
+
 expect_match "true" apps "one deployable file among many that are not" \
 	"README.md" "docs/notes.md" "apps/api/src/index.ts" ".beads/issues.jsonl"
 
@@ -291,6 +310,7 @@ expect_exit 2 "--match with a surface that does not exist" "--match" "everything
 expect_exit 2 "--newer-than with no commit" "--newer-than"
 expect_exit 2 "--superseded with no environment" "--superseded"
 expect_exit 2 "--superseded with an environment that does not exist" "--superseded" "preprod"
+expect_exit 2 "the schema environment with a surface that does not exist" "schema" "everything"
 
 echo
 if ((failures > 0)); then

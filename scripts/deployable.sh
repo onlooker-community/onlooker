@@ -3,7 +3,7 @@
 #
 # Prints `true` or `false`. deploy.yml gates its deploy jobs on the answer.
 #
-# Usage: scripts/deployable.sh production|staging|website apps|website
+# Usage: scripts/deployable.sh production|staging|website|schema apps|website|schema
 #
 # WHY THIS IS NOT A DIFF FROM github.event.before
 #
@@ -60,6 +60,12 @@ set -euo pipefail
 readonly SHARED_PATHS='packages/|package\.json|pnpm-lock\.yaml|turbo\.json|\.github/workflows/deploy\.yml'
 readonly APPS_PATHS="^(apps/(api|web)/|${SHARED_PATHS})"
 readonly WEBSITE_PATHS="^(apps/website/|${SHARED_PATHS})"
+# `schema` is the @onlooker-community/schema package: its npm publish and
+# schema.onlooker.dev, which deploy together to the `schema` environment. It
+# takes none of SHARED_PATHS but deploy.yml. The site serves the package's
+# JSON files as they are, and npm publishes only a version it doesn't have, so
+# another package or a lockfile change can't alter what either one ships.
+readonly SCHEMA_PATHS='^(packages/schema/|\.github/workflows/deploy\.yml)'
 
 # How far back to look for a successful deployment.
 #
@@ -69,11 +75,11 @@ readonly WEBSITE_PATHS="^(apps/website/|${SHARED_PATHS})"
 readonly DEPLOYMENT_SEARCH_DEPTH=50
 
 usage() {
-	echo "usage: $(basename "$0") production|staging|website apps|website" >&2
-	echo "       $(basename "$0") --match apps|website < changed-file-list" >&2
+	echo "usage: $(basename "$0") production|staging|website|schema apps|website|schema" >&2
+	echo "       $(basename "$0") --match apps|website|schema < changed-file-list" >&2
 	echo "       $(basename "$0") --select-sha        < deployments-json" >&2
 	echo "       $(basename "$0") --newer-than <sha>  < deployments-json" >&2
-	echo "       $(basename "$0") --superseded production|staging|website" >&2
+	echo "       $(basename "$0") --superseded production|staging|website|schema" >&2
 	exit 2
 }
 
@@ -83,6 +89,7 @@ paths_for() {
 	case "${1:-}" in
 		apps) printf '%s\n' "${APPS_PATHS}" ;;
 		website) printf '%s\n' "${WEBSITE_PATHS}" ;;
+		schema) printf '%s\n' "${SCHEMA_PATHS}" ;;
 		*) return 1 ;;
 	esac
 }
@@ -233,7 +240,7 @@ case "${1:-}" in
 	# wrong skip would hold back code nobody would know to ship.
 	--superseded)
 		case "${2:-}" in
-			production | staging | website) ;;
+			production | staging | website | schema) ;;
 			*) usage ;;
 		esac
 		head_sha="${GITHUB_SHA:-$(git rev-parse HEAD)}"
@@ -247,7 +254,7 @@ case "${1:-}" in
 		fi
 		exit 0
 		;;
-	production | staging | website) ;;
+	production | staging | website | schema) ;;
 	*) usage ;;
 esac
 
