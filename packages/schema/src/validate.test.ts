@@ -29,6 +29,8 @@ import {
 	CURATOR_SCAN_ERRORED,
 	CURATOR_SCAN_STARTED,
 	CUSTOMS_CHECK_FAILED,
+	CUSTOMS_DESTRUCTIVE_FLAGGED,
+	CUSTOMS_DESTRUCTIVE_PASSED,
 	CUSTOMS_EGRESS_ALLOWED,
 	CUSTOMS_EGRESS_FLAGGED,
 	ECHO_SUITE_SKIPPED,
@@ -3887,8 +3889,8 @@ describe("ALL_EVENT_TYPES", () => {
 		expect(set.size).toBe(ALL_EVENT_TYPES.length);
 	});
 
-	it("has exactly 154 entries", () => {
-		expect(ALL_EVENT_TYPES.length).toBe(154);
+	it("has exactly 156 entries", () => {
+		expect(ALL_EVENT_TYPES.length).toBe(156);
 	});
 });
 
@@ -3990,7 +3992,13 @@ describe("customs events", () => {
 	});
 
 	it("validates a failed check for every stage, with and without a tool", () => {
-		for (const stage of ["input", "detect", "destination", "config"] as const) {
+		for (const stage of [
+			"input",
+			"detect",
+			"destination",
+			"config",
+			"destructive",
+		] as const) {
 			expect(validate(customs(CUSTOMS_CHECK_FAILED, { stage })).valid).toBe(
 				true,
 			);
@@ -3998,6 +4006,69 @@ describe("customs events", () => {
 				validate(customs(CUSTOMS_CHECK_FAILED, { tool: "Bash", stage })).valid,
 			).toBe(true);
 		}
+	});
+	const destructiveActions = ["force_push", "reset_hard", "rm_rf"] as const;
+	const destructiveReasons = [
+		"default_branch",
+		"protected_branch",
+		"unknown_target",
+		"dirty_tree",
+		"unpushed_commits",
+		"unexpanded",
+		"home_or_root",
+		"outside_project",
+		"project_root",
+		"git_dir",
+	] as const;
+
+	it("validates a destructive flag for every action, reason and decision", () => {
+		for (const action of destructiveActions) {
+			for (const reason of destructiveReasons) {
+				for (const decision of ["ask", "deny"] as const) {
+					const event = customs(CUSTOMS_DESTRUCTIVE_FLAGGED, {
+						action,
+						reason,
+						decision,
+					});
+					expect(validate(event).valid).toBe(true);
+				}
+			}
+		}
+	});
+
+	it("rejects a destructive flag with decision none", () => {
+		const event = loose(CUSTOMS_DESTRUCTIVE_FLAGGED, {
+			action: "rm_rf",
+			reason: "git_dir",
+			decision: "none",
+		});
+		expect(validate(event).valid).toBe(false);
+	});
+
+	it("rejects a destructive flag carrying a path", () => {
+		const event = loose(CUSTOMS_DESTRUCTIVE_FLAGGED, {
+			action: "rm_rf",
+			reason: "git_dir",
+			decision: "ask",
+			path: "/tmp/x",
+		});
+		expect(validate(event).valid).toBe(false);
+	});
+
+	it("validates a destructive pass for every action", () => {
+		for (const action of destructiveActions) {
+			expect(
+				validate(customs(CUSTOMS_DESTRUCTIVE_PASSED, { action })).valid,
+			).toBe(true);
+		}
+	});
+
+	it("rejects a destructive pass with a reason", () => {
+		const event = loose(CUSTOMS_DESTRUCTIVE_PASSED, {
+			action: "rm_rf",
+			reason: "git_dir",
+		});
+		expect(validate(event).valid).toBe(false);
 	});
 });
 

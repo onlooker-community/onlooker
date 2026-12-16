@@ -611,7 +611,45 @@
 				"tool": { "type": "string", "enum": ["Bash", "WebFetch"] },
 				"stage": {
 					"type": "string",
-					"enum": ["input", "detect", "destination", "config"]
+					"enum": ["input", "detect", "destination", "config", "destructive"]
+				}
+			}
+		},
+		"customs.destructive.flagged": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["action", "reason", "decision"],
+			"properties": {
+				"action": {
+					"type": "string",
+					"enum": ["force_push", "reset_hard", "rm_rf"]
+				},
+				"reason": {
+					"type": "string",
+					"enum": [
+						"default_branch",
+						"protected_branch",
+						"unknown_target",
+						"dirty_tree",
+						"unpushed_commits",
+						"unexpanded",
+						"home_or_root",
+						"outside_project",
+						"project_root",
+						"git_dir"
+					]
+				},
+				"decision": { "type": "string", "enum": ["ask", "deny"] }
+			}
+		},
+		"customs.destructive.passed": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["action"],
+			"properties": {
+				"action": {
+					"type": "string",
+					"enum": ["force_push", "reset_hard", "rm_rf"]
 				}
 			}
 		},

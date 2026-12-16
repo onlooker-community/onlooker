@@ -119,6 +119,10 @@ export const EVENT_TYPE_ROLES: Readonly<Record<EventType, EventRole>> = {
 	// It ran, found a secret, and the destination was its issuer.
 	"customs.egress.allowed": "skipped",
 	"customs.check.failed": "failed",
+	"customs.destructive.flagged": "output",
+	// Passed is the calibration denominator (ONL-158): without the calls the
+	// gate let through, the flag rate has nothing to be a rate of.
+	"customs.destructive.passed": "skipped",
 
 	// A showing means cue did its job: a trigger matched and the lesson went
 	// in front of the agent.

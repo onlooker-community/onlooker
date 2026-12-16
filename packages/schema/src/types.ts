@@ -443,7 +443,33 @@ export interface CustomsEgressAllowedPayload {
 export interface CustomsCheckFailedPayload {
 	// Absent when the hook input itself could not be parsed.
 	tool?: CustomsTool;
-	stage: "input" | "detect" | "destination" | "config";
+	stage: "input" | "detect" | "destination" | "config" | "destructive";
+}
+
+export type CustomsDestructiveAction = "force_push" | "reset_hard" | "rm_rf";
+
+export type CustomsDestructiveReason =
+	| "default_branch"
+	| "protected_branch"
+	| "unknown_target"
+	| "dirty_tree"
+	| "unpushed_commits"
+	| "unexpanded"
+	| "home_or_root"
+	| "outside_project"
+	| "project_root"
+	| "git_dir";
+
+// Action and reason only. A destructive-gate event must never carry the path,
+// branch name or command text that triggered it.
+export interface CustomsDestructiveFlaggedPayload {
+	action: CustomsDestructiveAction;
+	reason: CustomsDestructiveReason;
+	decision: "ask" | "deny";
+}
+
+export interface CustomsDestructivePassedPayload {
+	action: CustomsDestructiveAction;
 }
 
 export type CompassToolName = "Write" | "Edit" | "MultiEdit" | "Bash";
@@ -1841,6 +1867,8 @@ export interface PayloadMap {
 	"customs.egress.flagged": CustomsEgressFlaggedPayload;
 	"customs.egress.allowed": CustomsEgressAllowedPayload;
 	"customs.check.failed": CustomsCheckFailedPayload;
+	"customs.destructive.flagged": CustomsDestructiveFlaggedPayload;
+	"customs.destructive.passed": CustomsDestructivePassedPayload;
 	"cue.lesson.shown": CueLessonShownPayload;
 	"oracle.calibration.requested": OracleCalibrationRequestedPayload;
 	"oracle.calibration.complete": OracleCalibrationCompletePayload;

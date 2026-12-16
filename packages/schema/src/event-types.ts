@@ -48,6 +48,9 @@ export const WARDEN_GATE_BLOCKED = "warden.gate.blocked" as const;
 export const CUSTOMS_EGRESS_FLAGGED = "customs.egress.flagged" as const;
 export const CUSTOMS_EGRESS_ALLOWED = "customs.egress.allowed" as const;
 export const CUSTOMS_CHECK_FAILED = "customs.check.failed" as const;
+export const CUSTOMS_DESTRUCTIVE_FLAGGED =
+	"customs.destructive.flagged" as const;
+export const CUSTOMS_DESTRUCTIVE_PASSED = "customs.destructive.passed" as const;
 
 export const CUE_LESSON_SHOWN = "cue.lesson.shown" as const;
 
@@ -256,6 +259,8 @@ export const ALL_EVENT_TYPES = [
 	CUSTOMS_EGRESS_FLAGGED,
 	CUSTOMS_EGRESS_ALLOWED,
 	CUSTOMS_CHECK_FAILED,
+	CUSTOMS_DESTRUCTIVE_FLAGGED,
+	CUSTOMS_DESTRUCTIVE_PASSED,
 	CUE_LESSON_SHOWN,
 	ORACLE_CALIBRATION_REQUESTED,
 	ORACLE_CALIBRATION_COMPLETE,
