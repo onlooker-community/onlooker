@@ -1,9 +1,14 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import {
+	BUCKETS,
+	type Bucketed,
 	compareVersions,
 	EMITTERS,
+	emptyBucketed,
 	installedOnlookerPlugins,
+	merge,
 	ONLOOKER_MARKETPLACE,
+	PERIOD_WEEKS,
 	PLUGIN_VERSION_PATTERN,
 	type PluginTally,
 	pluginTallies,
@@ -47,11 +52,52 @@ export interface PluginWindow {
 	weeks: number;
 }
 
+/**
+ * One week's successful runs of a plugin, every kind summed (ONL-368). Counts
+ * only: the web estimates the typical run from the buckets with
+ * @onlooker/plugin-health, so a rule change needs no API deploy.
+ */
+export interface TimingWeek extends Bucketed {
+	week_start: string;
+}
+
 export interface PluginHealth {
 	name: string;
 	weeks: PluginWeek[];
 	/** Live, reporting machines with the plugin enabled in some scope. */
 	installed_machines: number;
+	/**
+	 * The twelve weeks' run times, oldest first. Null when no session in the
+	 * window carried a timed run of the plugin: it reports no durations, or
+	 * timing is off on every machine. Never weeks of zeros in its place.
+	 */
+	timing: TimingWeek[] | null;
+}
+
+/** One machine's runs of a plugin in the last PERIOD_WEEKS weeks. */
+export interface MachineTiming extends Bucketed {
+	machine_id: string;
+	machine_name: string;
+	/** The plugin's versions in those sessions, newest first. */
+	versions: string[];
+}
+
+/** A session's longest single run of a plugin. */
+export interface SlowRun {
+	machine_id: string;
+	session_id: string;
+	started_at: string;
+	machine_name: string;
+	projects: { key: string; basis: "remote" | "root" }[];
+	max_ms: number;
+}
+
+export interface PluginTimingDetail {
+	weeks: TimingWeek[];
+	/** Most runs first. */
+	machines: MachineTiming[];
+	/** The SLOWEST_RUNS sessions with the longest single run, longest first. */
+	slowest: SlowRun[];
 }
 
 export interface PluginsOverview {
@@ -129,6 +175,40 @@ export interface PluginDetail {
 	 * installed anywhere".
 	 */
 	reporting_machines: number;
+	/** Null on the same terms as PluginHealth's `timing`. */
+	timing: PluginTimingDetail | null;
+}
+
+/** How many of the slowest sessions the detail read lists. */
+export const SLOWEST_RUNS = 4;
+
+/**
+ * Each session's successful runs per plugin, summed across run kinds in SQL.
+ * Driven from session_summaries, whose (user_id, started_at) index finds the
+ * window, so the timing rows are reached by their session index. Exported for
+ * the query-plan test, as WINDOW_SQL is.
+ */
+export const TIMING_SQL = `SELECT t.machine_id, t.session_id,
+	substr(t.kind, 1, instr(t.kind, '.') - 1) AS plugin,
+	SUM(t.runs) AS runs, SUM(t.sum_ms) AS sum_ms,
+	MIN(t.min_ms) AS min_ms, MAX(t.max_ms) AS max_ms,
+	${Array.from({ length: BUCKETS }, (_, i) => `SUM(t.b${i}) AS b${i}`).join(", ")}
+	FROM session_summaries s
+	JOIN session_plugin_timing t
+	  ON t.machine_id = s.machine_id AND t.session_id = s.session_id
+	WHERE s.user_id = ? AND s.started_at >= ?
+	  AND t.user_id = ? AND t.outcome = 'ok'
+	GROUP BY t.machine_id, t.session_id, plugin`;
+
+interface TimingRow {
+	machine_id: string;
+	session_id: string;
+	plugin: string;
+	runs: number;
+	sum_ms: number;
+	min_ms: number | null;
+	max_ms: number | null;
+	[bucket: `b${number}`]: number;
 }
 
 /**
@@ -388,6 +468,140 @@ function weeksFor(
 	return [...byWeek.values()];
 }
 
+async function readTiming(
+	db: D1Database,
+	userId: string,
+	weeks: string[],
+): Promise<TimingRow[]> {
+	const { results } = await db
+		.prepare(TIMING_SQL)
+		.bind(userId, readFrom(weeks[0]), userId)
+		.all<TimingRow>();
+	return results ?? [];
+}
+
+const sessionKey = (machineId: string, sessionId: string) =>
+	`${machineId}\n${sessionId}`;
+
+/**
+ * A row's runs, or null for one that can't be read as runs. Upload checked
+ * every value; a stored row is checked again because it is whatever the
+ * table holds, and one bad row costs its session, not the page.
+ */
+function bucketedOf(row: TimingRow): Bucketed | null {
+	const buckets = Array.from({ length: BUCKETS }, (_, i) => row[`b${i}`] ?? 0);
+	const runs = buckets.reduce((sum, n) => sum + n, 0);
+	if (runs <= 0 || runs !== row.runs) return null;
+	if (row.min_ms === null || row.max_ms === null) return null;
+	return {
+		runs,
+		sum_ms: row.sum_ms,
+		min_ms: row.min_ms,
+		max_ms: row.max_ms,
+		buckets,
+	};
+}
+
+/** One plugin's timed sessions in the window, each with its place. */
+interface TimedSession {
+	placed: Placed;
+	runs: Bucketed;
+}
+
+/**
+ * Every plugin's timed sessions. A row whose session isn't placed (outside
+ * the window, or a summary that didn't parse) is left out, by the rule
+ * place() applies to the failure counts.
+ */
+function timedByPlugin(
+	rows: TimingRow[],
+	placed: Placed[],
+): Map<string, TimedSession[]> {
+	const bySession = new Map(
+		placed.map((p) => [sessionKey(p.row.machine_id, p.row.session_id), p]),
+	);
+	const out = new Map<string, TimedSession[]>();
+	for (const row of rows) {
+		const session = bySession.get(sessionKey(row.machine_id, row.session_id));
+		const runs = bucketedOf(row);
+		if (!session || !runs) continue;
+		const list = out.get(row.plugin) ?? [];
+		list.push({ placed: session, runs });
+		out.set(row.plugin, list);
+	}
+	return out;
+}
+
+/** The twelve weeks' runs, oldest first, or null with no timed session. */
+function timingWeeks(
+	timed: TimedSession[] | undefined,
+	weeks: string[],
+): TimingWeek[] | null {
+	if (!timed || timed.length === 0) return null;
+	const byWeek = new Map(weeks.map((week) => [week, emptyBucketed()]));
+	for (const { placed, runs } of timed) {
+		const week = byWeek.get(placed.week);
+		if (week) byWeek.set(placed.week, merge(week, runs));
+	}
+	return weeks.map((week_start) => ({
+		week_start,
+		...(byWeek.get(week_start) ?? emptyBucketed()),
+	}));
+}
+
+function timingDetail(
+	name: string,
+	timed: TimedSession[] | undefined,
+	weeks: string[],
+	names: Map<string, string>,
+): PluginTimingDetail | null {
+	const byWeek = timingWeeks(timed, weeks);
+	if (!timed || !byWeek) return null;
+	const recent = new Set(weeks.slice(-PERIOD_WEEKS));
+	const current = timed.filter((t) => recent.has(t.placed.week));
+
+	const machines = new Map<string, MachineTiming>();
+	for (const { placed, runs } of current) {
+		const id = placed.row.machine_id;
+		const was = machines.get(id);
+		const merged = merge(was ?? emptyBucketed(), runs);
+		const versions = new Set([
+			...(was?.versions ?? []),
+			...(versionsOf(placed.row.plugin_versions, name) ?? []),
+		]);
+		machines.set(id, {
+			...merged,
+			machine_id: id,
+			machine_name: names.get(id) ?? id,
+			versions: [...versions].sort((a, b) => compareVersions(b, a)),
+		});
+	}
+
+	const slowest = [...current]
+		.sort(
+			(a, b) =>
+				b.runs.max_ms - a.runs.max_ms ||
+				b.placed.row.started_at.localeCompare(a.placed.row.started_at),
+		)
+		.slice(0, SLOWEST_RUNS)
+		.map(({ placed: { row }, runs }) => ({
+			machine_id: row.machine_id,
+			session_id: row.session_id,
+			started_at: row.started_at,
+			machine_name: names.get(row.machine_id) ?? row.machine_id,
+			projects: projectsOf(row.counts_by_project),
+			max_ms: runs.max_ms,
+		}));
+
+	return {
+		weeks: byWeek,
+		machines: [...machines.values()].sort(
+			(a, b) => b.runs - a.runs || byName(a.machine_name, b.machine_name),
+		),
+		slowest,
+	};
+}
+
 /** The home panel's rule (lib/pluginRollup.ts): only types the schema can't place. */
 function isUnclassified(t: PluginTally): boolean {
 	return (
@@ -405,11 +619,13 @@ export async function readPluginsOverview(
 	at: { tz: string; now: Date },
 ): Promise<PluginsOverview> {
 	const weeks = windowWeeks(at.now, at.tz);
-	const [rows, machineRows] = await Promise.all([
+	const [rows, machineRows, timingRows] = await Promise.all([
 		readWindow(db, userId, weeks),
 		readMachines(db, userId),
+		readTiming(db, userId, weeks),
 	]);
 	const placed = place(rows, weeks, at.tz);
+	const timed = timedByPlugin(timingRows, placed);
 
 	const totals = new Map<string, PluginTally>();
 	const heard = new Set<string>();
@@ -446,6 +662,7 @@ export async function readPluginsOverview(
 				name,
 				weeks: weeksFor(name, placed, weeks),
 				installed_machines: perMachine.filter((set) => set.has(name)).length,
+				timing: timingWeeks(timed.get(name), weeks),
 			}))
 			.sort((a, b) => byName(a.name, b.name)),
 		unclassified: all
@@ -470,9 +687,10 @@ export async function readPluginDetail(
 	at: { tz: string; now: Date },
 ): Promise<PluginDetail | null> {
 	const weeks = windowWeeks(at.now, at.tz);
-	const [rows, machineRows] = await Promise.all([
+	const [rows, machineRows, timingRows] = await Promise.all([
 		readWindow(db, userId, weeks),
 		readMachines(db, userId),
+		readTiming(db, userId, weeks),
 	]);
 	const placed = place(rows, weeks, at.tz);
 	const live = reporting(machineRows);
@@ -521,5 +739,11 @@ export async function readPluginDetail(
 		versions: versionCounts(name, placed),
 		machines,
 		reporting_machines: live.length,
+		timing: timingDetail(
+			name,
+			timedByPlugin(timingRows, placed).get(name),
+			weeks,
+			names,
+		),
 	};
 }

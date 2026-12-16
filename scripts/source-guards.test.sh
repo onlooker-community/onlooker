@@ -742,6 +742,75 @@ else
 fi
 
 echo
+echo "source-guards: the CLI and API agree on how plugin run times are counted"
+
+# ONL-368. The CLI counts each run into a bucket by BUCKET_UPPER_MS and drops
+# any run over MAX_DURATION_MS; the API refuses a body whose buckets or bounds
+# don't match its own copy (in @onlooker/plugin-health), which refuses the
+# whole chunk. Bucket edges that drift apart would put a run in one bucket on
+# the machine and read it back from another. The kind and count caps are the
+# same kind of pair as the tool-usage caps above.
+cli_timing="${ROOT}/apps/cli/src/plugin-timing.ts"
+shared_timing="${ROOT}/packages/plugin-health/src/timing.ts"
+api_timing="${ROOT}/apps/api/src/db/session-timing.ts"
+# The array literal's numbers, comma-joined, wherever biome wrapped it. The
+# `_` separators go with the whitespace, so the name is matched without its own.
+array_literal() {
+	sed -n "/^export const $1 = \\[/,/\\]/p" "$2" | tr -d ' \t\n_' |
+		sed -nE "s/^exportconst${1//_/}=\\[([0-9,]*[0-9]),?\\]asconst;\$/\\1/p"
+}
+cli="$(array_literal BUCKET_UPPER_MS "${cli_timing}")"
+shared="$(array_literal BUCKET_UPPER_MS "${shared_timing}")"
+if [[ -z "${cli}" || -z "${shared}" ]]; then
+	fail "both BUCKET_UPPER_MSs are still number array literals" \
+		"CLI '${cli:-none}', shared '${shared:-none}'"
+elif [[ "${cli}" == "${shared}" ]]; then
+	pass "the CLI and plugin-health hold BUCKET_UPPER_MS at the same ${cli}"
+else
+	fail "the CLI and plugin-health hold BUCKET_UPPER_MS at the same edges" \
+		"CLI ${cli}, shared ${shared}"
+fi
+cli="$(tool_int MAX_DURATION_MS "${cli_timing}")"
+shared="$(tool_int MAX_DURATION_MS "${shared_timing}")"
+if [[ -z "${cli}" || -z "${shared}" ]]; then
+	fail "both MAX_DURATION_MSs are still plain integer constants" \
+		"CLI '${cli:-none}', shared '${shared:-none}'"
+elif (( cli == shared )); then
+	pass "the CLI and plugin-health hold MAX_DURATION_MS at the same $(( cli ))"
+else
+	fail "the CLI and plugin-health hold MAX_DURATION_MS at the same number" \
+		"CLI $(( cli )), shared $(( shared ))"
+fi
+# The pages call a plugin outside TIMED_PLUGINS one that reports no durations,
+# so it has to be exactly the plugins RUN_EVENTS reads.
+run_plugins="$(sed -n '/^export const RUN_EVENTS/,/^\]);/p' "${cli_timing}" |
+	sed -nE 's/^[[:space:]]*"([a-z0-9_-]+)\.[^"]*",$/\1/p' | sort -u | tr '\n' ' ')"
+timed_plugins="$(sed -n '/^export const TIMED_PLUGINS/,/^\]);/p' "${shared_timing}" |
+	sed -nE 's/^[[:space:]]*"([a-z0-9_-]+)",$/\1/p' | sort -u | tr '\n' ' ')"
+if [[ -z "${run_plugins}" || -z "${timed_plugins}" ]]; then
+	fail "RUN_EVENTS and TIMED_PLUGINS are still one string per line" \
+		"CLI '${run_plugins:-none}', shared '${timed_plugins:-none}'"
+elif [[ "${run_plugins}" == "${timed_plugins}" ]]; then
+	pass "TIMED_PLUGINS is exactly the plugins RUN_EVENTS reads"
+else
+	fail "TIMED_PLUGINS is exactly the plugins RUN_EVENTS reads" \
+		"CLI ${run_plugins}, shared ${timed_plugins}"
+fi
+for name in MAX_TIMING_KINDS MAX_TIMING_COUNT; do
+	cli="$(tool_int "${name}" "${cli_timing}")"
+	api="$(tool_int "${name}" "${api_timing}")"
+	if [[ -z "${cli}" || -z "${api}" ]]; then
+		fail "both ${name}s are still plain integer constants" \
+			"CLI '${cli:-none}', API '${api:-none}'"
+	elif (( cli == api )); then
+		pass "the CLI and API hold ${name} at the same $(( cli ))"
+	else
+		fail "the CLI and API hold ${name} at the same number" \
+			"CLI $(( cli )), API $(( api ))"
+	fi
+done
+
+echo
 echo "source-guards: the CLI and API agree on what a session's git context looks like"
 
 # ONL-360. The CLI sends a branch only when it matches BRANCH_PATTERN, and the
