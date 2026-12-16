@@ -1,27 +1,27 @@
 {
-	"commit": "a26e97a936d0969ba8c4b6bf178a13a6876edc3f",
+	"commit": "e9e203c896e9f1d2607924066158af516c573208",
 	"plugins": [
 		{
 			"name": "ecosystem",
-			"version": "0.91.3",
+			"version": "0.91.7",
 			"description": "Observability substrate for Claude Code. Provides the shared $ONLOOKER_DIR storage root (default $HOME/.onlooker), canonical schema-validated event emission, session and tool tracking hooks, and prompt rules. Other Onlooker plugins emit their events through it: without it they still run and keep their own files, but write nothing to the shared event log.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/README.md"
 		},
 		{
 			"name": "archivist",
-			"version": "0.10.12",
+			"version": "0.10.13",
 			"description": "Structured session memory across context truncation: extracts decisions, dead ends, and open questions on PreCompact and reinjects the most important items at SessionStart. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/archivist/README.md"
 		},
 		{
 			"name": "cartographer",
-			"version": "0.13.10",
+			"version": "0.13.11",
 			"description": "Proactive periodic auditor of the persistent instruction layer (CLAUDE.md, AGENTS.md, .claude/rules/). Discovers all instruction files in the repo, extracts semantic maps, and surfaces contradictions, dead rules, stale references, scope collisions, and undocumented entities before they cause expensive agent misbehavior. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/cartographer/README.md"
 		},
 		{
 			"name": "tribunal",
-			"version": "1.11.2",
+			"version": "1.11.3",
 			"description": "Multi-agent execution with LLM-as-a-Judge quality gates. An Actor performs work; a jury of typed Judges scores it against a project-overridable rubric; a Meta-Judge reviews the jury for bias; the gate decides accept, retry, or exhaust. Grounded in LLM-as-a-Judge (Zheng et al. 2023) and LLM-as-a-Meta-Judge (Wu et al. 2024). Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/tribunal/README.md"
 		},
@@ -39,25 +39,25 @@
 		},
 		{
 			"name": "compass",
-			"version": "0.10.13",
+			"version": "0.10.14",
 			"description": "Pre-write intent clarity gate. Intercepts write-class tool calls and requires a confidence threshold before allowing them to proceed. Evaluates the pending write against the prior assistant turn as context to avoid false positives on question-answer turns. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/compass/README.md"
 		},
 		{
 			"name": "scribe",
-			"version": "0.11.11",
+			"version": "0.11.12",
 			"description": "Intent documentation from agent activity. Captures why changes were made — problem context, decisions, tradeoffs — and distills them into readable artifacts at session end.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/scribe/README.md"
 		},
 		{
 			"name": "counsel",
-			"version": "0.13.11",
+			"version": "0.13.12",
 			"description": "Weekly synthesis and recommendations from the full observability stack. Reads all plugin event logs, produces a structured improvement brief, and injects it at session start when the last brief is stale.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/counsel/README.md"
 		},
 		{
 			"name": "warden",
-			"version": "0.8.9",
+			"version": "0.8.11",
 			"description": "Untrusted-content gate. Scans content flowing in through WebFetch and Read for prompt-injection patterns, and when a threat is detected closes a session-scoped gate that blocks Write, Edit, MultiEdit, and Bash until the user explicitly clears it. Grounded in Meta's Agents Rule of Two: an agent should hold no more than two of {private data, external actions, untrusted content} at once — warden removes the external-actions property while untrusted content is in play. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/warden/README.md"
 		},
@@ -69,19 +69,19 @@
 		},
 		{
 			"name": "librarian",
-			"version": "0.34.2",
+			"version": "0.34.3",
 			"description": "Consolidation layer between archivist's per-session artifacts and the user's durable typed memory store. Detects which session decisions, dead-ends, and open questions deserve to live across sessions, classifies them into the user/feedback/project/reference types, and queues them as proposals for explicit confirmation. Auto-promotion is opt-in. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/librarian/README.md"
 		},
 		{
 			"name": "curator",
-			"version": "0.8.7",
+			"version": "0.8.8",
 			"description": "Maintenance layer for the user's typed auto-memory store. At every SessionStart, runs four cheap heuristic checks (date_decayed, path_broken, broken_index, orphaned_memory) against the memories at ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<encoded>/memory/ inside a wall-clock budget, and records what it finds. The one-line SessionStart pointer to those findings stays off until /curator review ships. Never edits the memory store directly. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/curator/README.md"
 		},
 		{
 			"name": "historian",
-			"version": "0.13.9",
+			"version": "0.13.10",
 			"description": "Episodic memory layer. At SessionEnd, chunks and sanitizes the session transcript and stores chunks under $ONLOOKER_DIR/historian/<project-key>/sessions/ (default $HOME/.onlooker). On UserPromptSubmit, embeds the prompt and performs similarity retrieval over stored chunks to surface relevant past context. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/historian/README.md"
 		},
