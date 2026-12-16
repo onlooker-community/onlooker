@@ -2,6 +2,7 @@ import { join, sep } from "node:path";
 import { onlookerDir } from "./config";
 import { CliError } from "./errors";
 import { logParts, readLog } from "./log-segments";
+import { RUN_EVENTS, runOf, type TimingRecord } from "./plugin-timing";
 import type { EventEnvelope } from "./sessions";
 
 /**
@@ -464,6 +465,19 @@ function gitStartOf(
  */
 export type OnPrompt = (sessionId: string, text: string) => void;
 
+/**
+ * One plugin run's duration and skip flag, for plugin timing alone
+ * (ONL-368).
+ *
+ * The fifth payload read this module makes, under the rule the others follow:
+ * nothing of it reaches `EventEnvelope`, so `summarizeSessions` still cannot
+ * see it. It goes to a separate callback that only `sync` passes, and only
+ * after `onlooker plugin-timing on`, and only for the run events in
+ * plugin-timing.ts's `RUN_EVENTS`. `runOf` reads three fields and hands on a
+ * number and a boolean.
+ */
+export type OnTiming = (sessionId: string, run: TimingRecord) => void;
+
 /** What one pass over `logs/onlooker-events.jsonl` found for session reporting. */
 export interface EventLogEnvelopes {
 	/**
@@ -507,9 +521,10 @@ async function* emptyEnvelopes(): AsyncGenerator<EventEnvelope> {}
  * a caller passes `onSessionStart` (see `SessionStart`), and
  * `parent_session_id` and `attended` when it passes `onSubordinate` (see
  * `subordinateOf`), and `working_directory`, `git_branch`, `git_commit` and
- * `parent_session_id` when it passes `onGitStart` (see `GitStart`); and on
+ * `parent_session_id` when it passes `onGitStart` (see `GitStart`); on
  * `session.prompt`, `input_summary` when it passes `onPrompt` (see
- * `OnPrompt`). Only `event_type`, `session_id`, `timestamp`,
+ * `OnPrompt`); and on a run event, `duration_ms`, `outcome` and `skip_reason`
+ * when it passes `onTiming` (see `OnTiming`). Only `event_type`, `session_id`, `timestamp`,
  * `machine_id`, `plugin`, `plugin_version`, `project` and `project_basis` are
  * pulled off each parsed line - all envelope fields, which is what keeps the
  * payload-safety boundary this projection draws intact. The list is
@@ -535,6 +550,7 @@ async function* streamEnvelopes(
 		onSubordinate?: (sessionId: string, subordinate: boolean) => void;
 		onPrompt?: OnPrompt;
 		onGitStart?: (start: GitStart) => void;
+		onTiming?: OnTiming;
 	} = {},
 ): AsyncGenerator<EventEnvelope> {
 	try {
@@ -610,6 +626,18 @@ async function* streamEnvelopes(
 				}
 			}
 
+			// The same guard: with timing off, or on any event that isn't a
+			// run, the payload isn't looked at.
+			if (callbacks.onTiming && RUN_EVENTS.has(record.event_type)) {
+				const run = runOf(record.payload);
+				if (run) {
+					callbacks.onTiming(record.session_id, {
+						kind: record.event_type,
+						...run,
+					});
+				}
+			}
+
 			yield {
 				event_type: record.event_type,
 				session_id: record.session_id,
@@ -660,6 +688,7 @@ export async function readEventEnvelopes(
 		onSubordinate?: (sessionId: string, subordinate: boolean) => void;
 		onPrompt?: OnPrompt;
 		onGitStart?: (start: GitStart) => void;
+		onTiming?: OnTiming;
 	} = {},
 ): Promise<EventLogEnvelopes> {
 	const path = join(onlookerDir(env), "logs", "onlooker-events.jsonl");

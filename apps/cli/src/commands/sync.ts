@@ -20,6 +20,7 @@ import { collectInventory } from "../inventory";
 import { CandidateCollector } from "../label-candidates";
 import { batch, discoverApproved, MAX_BATCH, parseLesson } from "../lessons";
 import { pipelineClause, surveyPipeline } from "../pipeline";
+import { foldTiming, type TimingRecord } from "../plugin-timing";
 import { type PullOutcome, pull } from "../pull";
 import { lessonDigest, writePushed } from "../pushed";
 import { reportProjectLabels } from "../report-labels";
@@ -33,6 +34,7 @@ import {
 import { pullTriggers } from "../triggers";
 import { muted, ok, PLAIN, type Theme, warn } from "../ui";
 import { clearGitContextWith } from "./git-context";
+import { clearPluginTimingWith } from "./plugin-timing";
 import { clearWith } from "./session-titles";
 import { clearToolUsageWith } from "./tool-usage";
 import { clearUsageWith } from "./usage";
@@ -143,8 +145,13 @@ async function reportSessions(
 	withUsage = false,
 	withTools = false,
 	git?: GitCollector,
+	withTiming = false,
 ): Promise<{ note: string | null; reported: Set<string> }> {
 	const reported = new Set<string>();
+	// ONL-368. Undefined unless timing is on, and then `onTiming` is never
+	// passed, so no run event's payload is read. Each record is a kind, a
+	// duration and a skip flag, folded per session after the summaries.
+	const runs = withTiming ? new Map<string, TimingRecord[]>() : undefined;
 	// OR, not last-wins: a session resumed several times has several starts,
 	// and one that any start calls spawned was not a person's.
 	const subordinate = new Map<string, boolean>();
@@ -164,6 +171,13 @@ async function reportSessions(
 		// ONL-360. Only with git context on, so with it off no session.start
 		// is read for git and no git command runs.
 		...(git && { onGitStart: (start: GitStart) => git.start(start) }),
+		...(runs && {
+			onTiming: (id: string, run: TimingRecord) => {
+				const list = runs.get(id) ?? [];
+				list.push(run);
+				runs.set(id, list);
+			},
+		}),
 	});
 	if (unavailable !== null) {
 		return { note: `Sessions not reported: ${unavailable}`, reported };
@@ -189,6 +203,17 @@ async function reportSessions(
 		};
 	}
 	if (summaries.length === 0) return { note: null, reported };
+
+	// ONL-368. Every reported session gets a value while timing is on: its
+	// runs folded, or null when it had none, which clears anything an earlier
+	// sync stored for it. Pure counting over what the read already collected,
+	// so there is no failure of its own to report.
+	if (runs) {
+		summaries = summaries.map((summary) => ({
+			...summary,
+			timing: foldTiming(runs.get(summary.session_id) ?? []),
+		}));
+	}
 
 	// ONL-343. Only with usage on, and only for the sessions about to be
 	// reported: the transcripts are read after the fold, so the fold itself
@@ -433,6 +458,13 @@ export async function sync({
 			? await clearGitContextWith(client, env)
 			: null;
 	const withGit = config.gitContext === true && gitClearNote?.cleared !== false;
+	// And for plugin timing (ONL-368), on its own pending flag.
+	const timingClearNote =
+		config.pluginTimingPending === "clear"
+			? await clearPluginTimingWith(client, env)
+			: null;
+	const withTiming =
+		config.pluginTiming === true && timingClearNote?.cleared !== false;
 	const { note: sessionsNote, reported } = await reportSessions(
 		client,
 		env,
@@ -442,6 +474,7 @@ export async function sync({
 		withUsage,
 		withTools,
 		withGit ? new GitCollector() : undefined,
+		withTiming,
 	);
 	// Uploads only after the sessions landed, and only for the keys they
 	// carried: the server names a key only if this machine has reported it,
@@ -488,6 +521,7 @@ export async function sync({
 			usageNote?.cleared === false ? notice(usageNote.note) : null,
 			toolsClearNote?.cleared === false ? notice(toolsClearNote.note) : null,
 			gitClearNote?.cleared === false ? notice(gitClearNote.note) : null,
+			timingClearNote?.cleared === false ? notice(timingClearNote.note) : null,
 		]
 			.filter((line): line is string => line !== null)
 			.join("\n");

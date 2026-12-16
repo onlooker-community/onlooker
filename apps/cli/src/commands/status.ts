@@ -17,6 +17,7 @@ import {
 	warn,
 } from "../ui";
 import { describeGitContext } from "./git-context";
+import { describePluginTiming } from "./plugin-timing";
 import { describeLabels } from "./project-labels";
 import { describeTitles } from "./session-titles";
 import { describeToolUsage } from "./tool-usage";
@@ -56,6 +57,7 @@ export async function status({
 		field("Usage:", describeUsage(config, theme)),
 		field("Tools:", describeToolUsage(config, theme)),
 		field("Git:", describeGitContext(config, theme)),
+		field("Timing:", describePluginTiming(config, theme)),
 	];
 
 	if (!config.machineToken) {
