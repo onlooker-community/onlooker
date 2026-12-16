@@ -1,0 +1,164 @@
+---
+title: "Release-please across eighteen plugins"
+description: "One commit footer meant for echo downgraded the ecosystem package from 0.61.10 to 0.9.0, and it came back a month later. Three release-please behaviors that only bite in a monorepo, and the config that avoids each."
+published: 2026-12-15
+tags: ["building-onlooker", "marketplace"]
+draft: false
+---
+
+import Term from "../../components/Term.astro";
+
+Once, release-please shipped a downgrade to everyone who had our marketplace installed. It was
+one of three times it did something we didn't expect. The setup is one release-please config covering the Onlooker ecosystem:
+eighteen plugins plus the <Term id="substrate">substrate</Term> they all depend on. That makes nineteen components, each with its own version, changelog and tag. 
+Most weeks it just works.
+
+What those three surprises have in common is that release-please works out what a commit means one component at a time. Its rules for doing that aren't what you'd expect from reading the commit.
+
+## The setup
+
+The config has one entry for the repo root, which is the `ecosystem` package, and one for each plugin. Trimmed to the fields that matter here, as it stood when these went wrong:
+
+```json
+{
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "bump-minor-pre-major": false,
+      "extra-files": [
+        { "type": "json", "path": ".claude-plugin/plugin.json", "jsonpath": "$.version" }
+      ]
+    },
+    "plugins/echo": {
+      "release-type": "simple",
+      "component": "echo",
+      "bump-minor-pre-major": true,
+      "extra-files": [
+        { "type": "json", "path": ".claude-plugin/plugin.json", "jsonpath": "$.version" }
+      ]
+    }
+  }
+}
+```
+
+The `extra-files` entry is why version mistakes matter. Release-please writes each new version into the component's `plugin.json`, and the marketplace reads it from there. A wrong number doesn't stay in a changelog. It reaches every install.
+
+## A bare `Release-As:` hits every component
+
+In September, a fix to echo landed as a patch when it should have been a minor. Echo's drift threshold went from 0.05 to 0.28, so echo went from reporting drift regularly to reporting it rarely. A user going from 0.8.5 to 0.8.6 would expect no change in behavior, and the likeliest way they'd notice was to decide echo had broken.
+
+So the follow-up commit added an upgrade note to echo's README and a footer to force the version:
+
+```text
+fix(echo): flag the drift_threshold jump as a behavior change
+
+Release-As: 0.9.0
+```
+
+That commit changed one file, `plugins/echo/README.md`. Release-please applied the footer to every component in the release PR anyway. Echo went to 0.9.0 as intended. The root `ecosystem` package went from 0.61.10 to 0.9.0, and it was tagged `ecosystem-v0.9.0`.
+
+Semver reads 0.9.0 as lower than 0.61.10. An install at 0.61.10 won't update to it, and the marketplace was now advertising a version below what people already had.
+
+It got worse when we tried to fix it. `ecosystem-v0.9.0` already existed. It was a real release from May. Release-please set the manifest to 0.9.0, went to create the tag, found it there, and cut no release. With no tag for the version in the manifest, the root component had nothing to anchor to, so release-please scanned all the way back to May: 365 commits, footer included. Every later release PR forced 0.9.0 again and folded the whole backlog into one changelog section, 171 entries under a link comparing `v0.9.0` to itself. Editing the version strings back up didn't help. The next release PR reverted them.
+
+What broke the loop was cutting the missing release by hand, so the tag and the manifest agreed again:
+
+```sh
+gh release create ecosystem-v0.62.0 --target <sha where the manifest says 0.62.0>
+```
+
+We used `gh release create` rather than `git tag`. Release-please creates lightweight tags through the API. This repo signs tags locally, so a hand-made `git tag` would be annotated and signed, and wouldn't match the others.
+
+**The config that avoids it.** To force one component's version, set it on that package, not in a commit footer:
+
+```json
+"plugins/echo": {
+  "release-type": "simple",
+  "component": "echo",
+  "release-as": "0.9.0"
+}
+```
+
+Then take it out in the PR right after the release merges. A `release-as` left in the config forces the same version on every release after it, and you're back in the loop above.
+
+## A `!` would take the root to 1.0.0
+
+Every plugin sets `bump-minor-pre-major: true`. Until this week, the root set it to `false`. All of them are below 1.0, so the same breaking marker means different things depending on which component it lands in:
+
+- `feat(echo)!:` takes echo from 0.10.1 to 0.11.0, a minor, which is what we want for a pre-1.0 plugin.
+- The same `!` applied to the root would have taken `ecosystem` from 0.67.0 to 1.0.0.
+
+The scope in the title doesn't protect the root. Release-please assigns a commit to every component whose files it changed, and the version bump comes from the title. A PR titled `feat(echo)!:` that also touches `scripts/`, `test/` or `.claude-plugin/marketplace.json` breaks the root too. A breaking change in one plugin is routine. An accidental 1.0.0 of the substrate isn't, and no follow-up commit takes it back.
+
+This is the same rule that once patch-released seventeen plugins at once. A `fix(cartographer)` PR also edited a comment header in every plugin's config script. Squashed, it was one `fix` commit touching seventeen components, and every one of them got a release whose changelog said "**cartographer:** find global instruction files in CLAUDE_CONFIG_DIR". Their only change was a comment.
+
+**The config that avoids it.** The root is pre-1.0 like everything else, so now it follows the same rule:
+
+```json
+".": {
+  "release-type": "node",
+  "bump-minor-pre-major": true
+}
+```
+
+Before that one-line change, the repo relied on a convention: when a change broke one plugin and also touched root paths, the commit left out the `!` and said in the body what broke. The path rule still applies to every other commit, though. Before opening a `fix` or `feat` PR, this shows how many components it'll release:
+
+```sh
+git diff --name-only origin/main | cut -d/ -f1-2 | sort -u
+```
+
+More than one `plugins/<name>` line means more than one release.
+
+## Tagging is what stops the downgrade
+
+The `Release-As: 0.9.0` footer came back in October, and the second time taught us more than the first.
+
+A release-process change wrote 0.71.2 to the root, but nothing tagged it. Release-please again had no `ecosystem-v0.71.2` to anchor to, scanned from the beginning, reached the September commit, and forced 0.9.0. We set the root to 0.72.0 to clear it. 0.72.0 wasn't tagged either, and the very next release PR pushed all four version files straight back to 0.9.0, with another full-history changelog section.
+
+That showed us why the September fix had worked. The number 0.62.0 had nothing to do with it. Cutting that release created a tag, and the tag gave release-please a place to stop scanning. Without a tag behind it, any manifest value just leads back to the full scan.
+
+The fix was to set the root to a version that already had a tag, `0.71.1`, and check three things before merging:
+
+1. `ecosystem-v0.71.1` exists, so the anchor resolves.
+2. The `Release-As` commit is an ancestor of that tag, so it's permanently behind the boundary.
+3. 0.71.1 is above 0.9.0, so no install is left behind.
+
+And one command to confirm nothing left in the scan window can do it again:
+
+```sh
+git log ecosystem-v0.71.1..main --grep=Release-As
+```
+
+It returned nothing.
+
+**The config that avoids it.** Both downgrades were caught by someone reading a release diff after it had merged. Now CI checks for them. The rule is that the root version must never be below the highest `ecosystem-v*` tag. That holds in both healthy states: on a release PR the version is a pending bump above the highest tag, and on `main` it equals one. So the check fires on the release PR that proposes a downgrade, before it merges.
+
+```json
+"scripts": {
+  "lint:release-anchor": "node scripts/lint/check-release-anchor.mjs"
+}
+```
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+```
+
+Two details in it were wrong in our first attempt, or would have been.
+
+The comparison has to be numeric. As strings, `"0.9.0"` sorts above `"0.71.1"`, because `9` comes after `7`. A string comparison would call the exact downgrade we were guarding against healthy, with 0.9.0 as the highest tag. Two tests pin it, including the reverse case, 0.70.10 against 0.70.9.
+
+The check also needs tags to exist in CI, and `actions/checkout` doesn't fetch them by default. The first version set `fetch-tags: true`, which is accepted and does nothing at the default depth of 1: checkout fetches the merge commit by SHA and never asks for tags. Its first CI run saw zero tags. It now uses `fetch-depth: 0`, and the script exits 2, not 0, when it finds no `ecosystem-v*` tags. A check that passes when it has nothing to compare would pass forever.
+
+It doesn't catch the untagged state itself. An untagged 0.71.2 above a tagged 0.71.1 looks the same as a release whose tag is about to be created. The check catches what follows from it, which is the part that reaches installs.
+
+## What we'd tell another monorepo
+
+- **Never write a bare `Release-As:` footer.** Set `release-as` on one package in the config, and remove it after the release.
+- **Give every pre-1.0 component the same `bump-minor-pre-major`.** If one is different, a `!` means something different there.
+- **Read the paths, not the scope.** A commit releases every component whose files it touches, under the PR title's type.
+- **A version without a tag is a liability.** Release-please anchors to tags, not to the manifest. A version that was never tagged sends it back to the start of history, where old footers are waiting.
+- **Check for the downgrade in CI.** Compare versions numerically and fail when there are no tags to compare.
+
+None of these are unusual release-please behaviors. They're documented, or close to it. They're just easy to miss when you have one package, and with nineteen we found them by shipping them.
