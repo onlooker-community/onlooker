@@ -1,17 +1,16 @@
 {
+	"extends": "@onlooker/config-typescript/base.json",
 	"compilerOptions": {
 		"target": "ES2022",
 		"module": "NodeNext",
 		"moduleResolution": "NodeNext",
 		"lib": ["ES2022"],
-		"strict": true,
 		"exactOptionalPropertyTypes": true,
 		"noUncheckedIndexedAccess": true,
 		"noImplicitReturns": true,
-		"esModuleInterop": true,
-		"skipLibCheck": true,
-		"declaration": true,
-		"declarationMap": true,
+		// types.ts proves PayloadMap covers every EventType with a type alias
+		// nothing references; the check is the declaration itself.
+		"noUnusedLocals": false,
 		"sourceMap": true,
 		"outDir": "./dist",
 		"rootDir": "./src"

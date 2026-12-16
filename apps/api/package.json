@@ -16,7 +16,7 @@
 		"@onlooker/auth-core": "workspace:*",
 		"@onlooker/db": "workspace:*",
 		"@onlooker-community/lesson-contract": "workspace:*",
-		"@onlooker-community/schema": "3.8.0",
+		"@onlooker-community/schema": "workspace:*",
 		"bcryptjs": "^2.4.3",
 		"drizzle-orm": "^0.31.2",
 		"jose": "^5.4.0",

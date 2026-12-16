@@ -136,29 +136,27 @@ Each schema file declares a canonical `$id` under `https://schema.onlooker.dev/s
 Local preview:
 
 ```bash
-npm run prepare:assets
-npx wrangler dev
+pnpm --filter @onlooker-community/schema prepare:assets
+cd packages/schema && pnpm exec wrangler dev
 # e.g. http://localhost:8787/schemas/event.v1.json
 ```
 
-Deploy (requires [Wrangler](https://developers.cloudflare.com/workers/wrangler/) login or API token):
+The `deploy-schema` job in the monorepo's `.github/workflows/deploy.yml` deploys the `onlooker-schemas` Worker on a merge to `main` that changes `packages/schema/`, after publishing to npm, and then fetches every schema URL to check it serves this commit's file.
 
-```bash
-npm run deploy:schemas
-```
-
-CI deploys when a GitHub release is published (after a successful `v*.*.*` tag release and npm publish) via `.github/workflows/deploy-schemas.yml`. Set repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, then attach the custom domain `schema.onlooker.dev` to the `onlooker-schemas` Worker in the Cloudflare dashboard.
-
-That workflow must be the only thing that deploys the Worker. Leave Cloudflare Workers Builds (the dashboard's Git integration) disconnected: it deploys on every push to `main` without running `prepare:assets`, so it ships a `public/` with no schemas in it and every schema path returns 404. On 2026-12-11 it replaced a correct release deploy 17 seconds after CI finished.
+That job must be the only thing that deploys the Worker. Don't deploy it by hand, and leave Cloudflare Workers Builds (the dashboard's Git integration) disconnected: it deploys on every push to `main` without running `prepare:assets`, so it ships a `public/` with no schemas in it and every schema path returns 404. On 2026-12-11 it replaced a correct release deploy 17 seconds after CI finished.
 
 ## Development
 
+This package lives in [onlooker-community/onlooker](https://github.com/onlooker-community/onlooker) at `packages/schema`. It moved there from [onlooker-community/schema](https://github.com/onlooker-community/schema) in December 2026, with its history; that repository is kept for its old pull requests and `v*` tags.
+
 ```bash
-npm install
-npm run typecheck
-npm test
-npm run validate-schemas
-npm run build
+pnpm install
+pnpm --filter @onlooker-community/schema build
+pnpm --filter @onlooker-community/schema test       # validate-schemas, then vitest
+pnpm --filter @onlooker-community/schema typecheck
+pnpm --filter @onlooker-community/schema lint
 ```
 
-`npm run prepublishOnly` runs `build`, `validate-schemas`, and `test` and is enforced before publishing.
+## Releasing
+
+Bump `version` in `package.json` and add a `## [x.y.z]` entry to `CHANGELOG.md` in the same pull request. CI's `schema-version` check fails a pull request that changes `schemas/` or `src/` without both, or that moves the version backward. On merge, `deploy-schema` publishes the version to npm through trusted publishing, tags it `schema-vx.y.z` with a GitHub Release written from the CHANGELOG entry, and deploys schema.onlooker.dev.

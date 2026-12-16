@@ -21,6 +21,9 @@ out/
 .wrangler/
 .vercel/
 
+# Copied from packages/schema/schemas just before the schema Worker deploys
+packages/schema/public/schemas/
+
 # Testing
 coverage/
 **/test-results/

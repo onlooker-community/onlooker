@@ -15,7 +15,7 @@
 		"clean": "rimraf node_modules .turbo"
 	},
 	"dependencies": {
-		"@onlooker-community/schema": "3.8.0"
+		"@onlooker-community/schema": "workspace:*"
 	},
 	"devDependencies": {
 		"@onlooker/config-biome": "workspace:*",
