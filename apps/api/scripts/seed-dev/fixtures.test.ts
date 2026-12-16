@@ -1,6 +1,7 @@
 import { ZLesson } from "@onlooker-community/lesson-contract";
 import { roleOf } from "@onlooker-community/schema/event-roles";
 import { describe, expect, it } from "vitest";
+import { isValidTiming } from "../../src/db/session-timing";
 import { isValidTools, viewOf } from "../../src/db/session-tools";
 import { weekOf, windowWeeks } from "../../src/utils/weeks";
 import {
@@ -396,6 +397,28 @@ describe("seed sessions", () => {
 		expect(
 			(newer.failed / newer.ran - older.failed / older.ran) * 100,
 		).toBeGreaterThanOrEqual(5);
+	});
+
+	// ONL-368: run times the API would store, never more runs than the
+	// session logged completions, for each plugin the Plugins page judges.
+	it("gives sessions run times the API would store", () => {
+		const timed = all.filter((s) => s.body.timing !== undefined);
+		expect(timed.length).toBeGreaterThan(0);
+		const plugins = new Set<string>();
+		for (const s of timed) {
+			expect(isValidTiming(s.body.timing)).toBe(true);
+			for (const [kind, t] of Object.entries(s.body.timing ?? {})) {
+				plugins.add(kind.slice(0, kind.indexOf(".")));
+				const counted = (t.ok?.runs ?? 0) + (t.skipped ?? 0) + (t.dropped ?? 0);
+				expect(counted).toBe(s.body.counts_by_type?.[kind]);
+			}
+		}
+		expect([...plugins].sort()).toEqual([
+			"cartographer",
+			"curator",
+			"historian",
+			"librarian",
+		]);
 	});
 
 	it("gives every session a unique id", () => {
