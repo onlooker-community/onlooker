@@ -1,0 +1,30 @@
+CREATE TABLE `session_plugin_timing` (
+	`user_id` text NOT NULL,
+	`machine_id` text NOT NULL,
+	`session_id` text NOT NULL,
+	`kind` text NOT NULL,
+	`outcome` text NOT NULL,
+	`runs` integer NOT NULL,
+	`sum_ms` integer DEFAULT 0 NOT NULL,
+	`min_ms` integer,
+	`max_ms` integer,
+	`b0` integer DEFAULT 0 NOT NULL,
+	`b1` integer DEFAULT 0 NOT NULL,
+	`b2` integer DEFAULT 0 NOT NULL,
+	`b3` integer DEFAULT 0 NOT NULL,
+	`b4` integer DEFAULT 0 NOT NULL,
+	`b5` integer DEFAULT 0 NOT NULL,
+	`b6` integer DEFAULT 0 NOT NULL,
+	`b7` integer DEFAULT 0 NOT NULL,
+	`b8` integer DEFAULT 0 NOT NULL,
+	`b9` integer DEFAULT 0 NOT NULL,
+	`b10` integer DEFAULT 0 NOT NULL,
+	`b11` integer DEFAULT 0 NOT NULL,
+	`b12` integer DEFAULT 0 NOT NULL,
+	`b13` integer DEFAULT 0 NOT NULL,
+	PRIMARY KEY(`kind`, `machine_id`, `outcome`, `session_id`),
+	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`machine_id`,`session_id`) REFERENCES `session_summaries`(`machine_id`,`session_id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `session_plugin_timing_session_idx` ON `session_plugin_timing` (`machine_id`,`session_id`);

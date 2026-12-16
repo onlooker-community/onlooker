@@ -52,3 +52,20 @@ export const SERIES = {
 	you: "var(--series-you)",
 	agent: "var(--series-agent)",
 } as const;
+
+/**
+ * The plate behind each plugin verdict (ONL-368): plates, so constant across
+ * themes, with plate-ink on them. Gold is the plate the brand keeps for "look
+ * at this" that isn't a failure. Too few to say has no plate fill, only the
+ * edge, so it doesn't read as a verdict. Every use puts the words beside it.
+ */
+export const VERDICT_PLATE = {
+	both: "var(--plate-red)",
+	slower: "var(--plate-gold)",
+	failing: "var(--plate-red)",
+	fine: "var(--plate-teal)",
+	thin: "transparent",
+} as const;
+
+/** The run-time chart's slowest-typical mark, ink on the bar's ground. */
+export const RUN_TIME_MARK = "var(--ink-hi)";

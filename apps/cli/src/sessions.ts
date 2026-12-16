@@ -1,4 +1,5 @@
 import type { SessionGit } from "./git-context";
+import type { SessionTiming } from "./plugin-timing";
 import type { SessionTools } from "./tool-usage";
 import type { SessionUsage } from "./usage";
 
@@ -166,6 +167,16 @@ export interface SessionSummary {
 	 * clears it, and an object replaces it.
 	 */
 	git?: SessionGit | null;
+	/**
+	 * How long each plugin run took, as counts per run kind (ONL-368), present
+	 * only when `onlooker plugin-timing on` is set.
+	 *
+	 * Never produced by this fold: the run events' durations reach `sync`
+	 * through `readEventEnvelopes`'s `onTiming`, and plugin-timing.ts folds
+	 * them for the summaries this returns. On the wire, absent leaves the
+	 * stored timing as it is, null clears it, and an object replaces it.
+	 */
+	timing?: SessionTiming | null;
 }
 
 /**

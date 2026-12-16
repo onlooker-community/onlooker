@@ -79,6 +79,17 @@ export interface CliConfig {
 	 * sync retries the clearing first, and sends none until it succeeds.
 	 */
 	gitContextPending?: "clear";
+	/**
+	 * Whether `sync` may read how long plugin runs took from the event log and
+	 * send them (ONL-368). Absent until `onlooker plugin-timing on|off`; absent
+	 * and false both mean no run event's payload is read.
+	 */
+	pluginTiming?: boolean;
+	/**
+	 * Set when `off` could not clear the run times already sent. Every later
+	 * sync retries the clearing first, and sends none until it succeeds.
+	 */
+	pluginTimingPending?: "clear";
 }
 
 const DEFAULT_API = "https://api.onlooker.dev";
@@ -165,6 +176,12 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): CliConfig {
 			typeof stored.gitContext === "boolean" ? stored.gitContext : undefined,
 		gitContextPending:
 			stored.gitContextPending === "clear" ? "clear" : undefined,
+		pluginTiming:
+			typeof stored.pluginTiming === "boolean"
+				? stored.pluginTiming
+				: undefined,
+		pluginTimingPending:
+			stored.pluginTimingPending === "clear" ? "clear" : undefined,
 	};
 }
 

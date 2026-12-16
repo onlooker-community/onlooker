@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { BUCKETS, bucketOf } from "@onlooker/plugin-health";
 import { beforeEach, describe, expect, it } from "vitest";
 import { putMachineInventory } from "./machine-inventory.js";
 import {
@@ -13,6 +14,7 @@ import {
 } from "./plugin-health.js";
 import { createUser } from "./queries.js";
 import { putSessionSummaries } from "./session-summaries.js";
+import type { BucketedInput, SessionTimingInput } from "./session-timing.js";
 
 const db = () => env.DB;
 const TZ = "America/New_York";
@@ -42,10 +44,12 @@ function report(
 		machine = machineId,
 		user = userId,
 		plugin_versions,
+		timing,
 	}: {
 		machine?: string;
 		user?: string;
 		plugin_versions?: Record<string, string[]>;
+		timing?: SessionTimingInput | null;
 	} = {},
 ) {
 	return putSessionSummaries(db(), user, machine, [
@@ -61,6 +65,7 @@ function report(
 			prompts: 1,
 			compactions: 0,
 			plugin_versions,
+			timing,
 		},
 	]);
 }
@@ -525,5 +530,156 @@ describe("readPluginDetail / versions", () => {
 		const detail = await readPluginDetail(db(), userId, "curator", AT);
 
 		expect(detail?.versions).toEqual([]);
+	});
+});
+
+describe("timing (ONL-368)", () => {
+	const KIND = "historian.retrieval.complete";
+
+	/** `runs` runs all at `ms`, as the CLI folds them. */
+	function at(ms: number, runs = 1): BucketedInput {
+		const buckets = Array.from({ length: BUCKETS }, () => 0);
+		buckets[bucketOf(ms)] = runs;
+		return { runs, sum_ms: ms * runs, min_ms: ms, max_ms: ms, buckets };
+	}
+
+	const historian = { "historian.retrieval.surfaced": 1 };
+
+	it("is null for a plugin no session carried a timed run of", async () => {
+		await report("a", "2026-12-08T15:00:00Z", historian);
+
+		const overview = await readPluginsOverview(db(), userId, AT);
+		const detail = await readPluginDetail(db(), userId, "historian", AT);
+
+		expect(
+			overview.plugins.find((p) => p.name === "historian")?.timing,
+		).toBeNull();
+		expect(detail?.timing).toBeNull();
+	});
+
+	// A session synced before this change has no timing rows at all, which
+	// must read as no timing, not as weeks of zero-second runs.
+	it("reads a session reported before timing existed as no timing", async () => {
+		await report("old", "2026-12-08T15:00:00Z", historian);
+		await report("new", "2026-12-08T16:00:00Z", historian, {
+			timing: { [KIND]: { ok: at(640) } },
+		});
+
+		const weeks = (await readPluginsOverview(db(), userId, AT)).plugins.find(
+			(p) => p.name === "historian",
+		)?.timing;
+
+		expect(weeks?.at(-1)?.runs).toBe(1);
+	});
+
+	it("places runs by the reader's week and sums a plugin's kinds", async () => {
+		await report("a", "2026-12-08T15:00:00Z", historian, {
+			timing: {
+				[KIND]: { ok: at(640, 2) },
+				"historian.indexing.complete": { ok: at(3000) },
+			},
+		});
+		await report("b", "2026-11-02T04:30:00Z", historian, {
+			timing: { [KIND]: { ok: at(200) } },
+		});
+
+		const weeks = (await readPluginsOverview(db(), userId, AT)).plugins.find(
+			(p) => p.name === "historian",
+		)?.timing;
+
+		expect(weeks).toHaveLength(12);
+		expect(weeks?.at(-1)).toMatchObject({
+			week_start: "2026-12-07",
+			runs: 3,
+			sum_ms: 4280,
+			min_ms: 640,
+			max_ms: 3000,
+		});
+		// 23:30 on Sunday 1 November in New York: the week before, not UTC's.
+		expect(weeks?.find((w) => w.week_start === "2026-10-26")?.runs).toBe(1);
+		expect(weeks?.[0]).toMatchObject({ week_start: "2026-09-21", runs: 0 });
+	});
+
+	it("leaves failed, skipped and dropped rows out of the runs", async () => {
+		await report("a", "2026-12-08T15:00:00Z", historian, {
+			timing: {
+				[KIND]: { ok: at(640), failed: at(60, 5), skipped: 9, dropped: 3 },
+			},
+		});
+
+		const weeks = (await readPluginsOverview(db(), userId, AT)).plugins.find(
+			(p) => p.name === "historian",
+		)?.timing;
+
+		expect(weeks?.at(-1)).toMatchObject({ runs: 1, min_ms: 640 });
+	});
+
+	it("never reads another user's runs", async () => {
+		const other = (await createUser(db(), "q@example.com", "hash", "Bo")).id;
+		const theirs = (await createMachineToken(db(), other, "theirs")).id;
+		await report("x", "2026-12-08T15:00:00Z", historian, {
+			machine: theirs,
+			user: other,
+			timing: { [KIND]: { ok: at(9000) } },
+		});
+		await report("a", "2026-12-08T15:00:00Z", historian);
+
+		const overview = await readPluginsOverview(db(), userId, AT);
+		const detail = await readPluginDetail(db(), userId, "historian", AT);
+
+		expect(
+			overview.plugins.find((p) => p.name === "historian")?.timing,
+		).toBeNull();
+		expect(detail?.timing).toBeNull();
+	});
+
+	it("gives each machine its recent runs and versions, most runs first", async () => {
+		const desktop = (await createMachineToken(db(), userId, "desktop")).id;
+		await report("a", "2026-12-08T15:00:00Z", historian, {
+			plugin_versions: { historian: ["0.13.10"] },
+			timing: { [KIND]: { ok: at(600, 3) } },
+		});
+		await report("b", "2026-12-01T15:00:00Z", historian, {
+			machine: desktop,
+			plugin_versions: { historian: ["0.12.0"] },
+			timing: { [KIND]: { ok: at(9000) } },
+		});
+		// Before the last four weeks: in the chart, not in the machines.
+		await report("c", "2026-10-01T15:00:00Z", historian, {
+			machine: desktop,
+			timing: { [KIND]: { ok: at(100, 40) } },
+		});
+
+		const detail = await readPluginDetail(db(), userId, "historian", AT);
+
+		expect(
+			detail?.timing?.machines.map((m) => [m.machine_name, m.runs, m.versions]),
+		).toEqual([
+			["laptop", 3, ["0.13.10"]],
+			["desktop", 1, ["0.12.0"]],
+		]);
+	});
+
+	it("lists the sessions with the longest single run, capped", async () => {
+		// s0 to s4, one run each of 1 to 5 seconds.
+		for (const i of [0, 1, 2, 3, 4]) {
+			await report(`s${i}`, `2026-12-0${i + 1}T15:00:00Z`, historian, {
+				timing: { [KIND]: { ok: at(1000 * (i + 1)) } },
+			});
+		}
+
+		const slowest = (await readPluginDetail(db(), userId, "historian", AT))
+			?.timing?.slowest;
+
+		expect(slowest?.map((s) => [s.session_id, s.max_ms])).toEqual([
+			["s4", 5000],
+			["s3", 4000],
+			["s2", 3000],
+			["s1", 2000],
+		]);
+		expect(slowest?.[0]).toMatchObject({
+			machine_name: "laptop",
+			projects: [{ key: "aaaaaaaaaaaa", basis: "remote" }],
+		});
 	});
 });

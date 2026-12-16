@@ -25,6 +25,7 @@ import {
 	MAX_PROJECT_FILTERS,
 	putSessionSummaries,
 } from "../db/session-summaries.js";
+import { clearSessionTiming, isValidTiming } from "../db/session-timing.js";
 import { clearSessionTools, isValidTools } from "../db/session-tools.js";
 import {
 	clearSessionUsage,
@@ -280,6 +281,7 @@ function isValidSummary(value: unknown): value is SessionSummaryInput {
 		isValidTitle(candidate.title) &&
 		isValidUsage(candidate.usage) &&
 		(candidate.tools === undefined || isValidTools(candidate.tools)) &&
+		(candidate.timing === undefined || isValidTiming(candidate.timing)) &&
 		(candidate.git === undefined ||
 			isValidGit(candidate.git, candidate.counts_by_project))
 	);
@@ -411,6 +413,23 @@ export async function handleDeleteSessionTools(
 	const { userId, machineId } = await requireMachineToken(request, env);
 	return Response.json({
 		cleared: await clearSessionTools(env.DB, userId, machineId),
+	});
+}
+
+/**
+ * DELETE /machine/session-timing
+ *
+ * Clears every plugin run time this machine sent (ONL-368), for `onlooker
+ * plugin-timing off`. Machine-authenticated, like the delete for tools: the
+ * token names the one machine, and another machine's rows stay.
+ */
+export async function handleDeleteSessionTiming(
+	request: Request,
+	env: WorkerEnv,
+): Promise<Response> {
+	const { userId, machineId } = await requireMachineToken(request, env);
+	return Response.json({
+		cleared: await clearSessionTiming(env.DB, userId, machineId),
 	});
 }
 

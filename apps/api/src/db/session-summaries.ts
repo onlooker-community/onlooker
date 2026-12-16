@@ -15,6 +15,7 @@ import {
 	type SessionGitInput,
 	type SessionGitView,
 } from "./session-git.js";
+import { type SessionTimingInput, timingStatements } from "./session-timing.js";
 import {
 	readSessionTools,
 	type SessionToolsInput,
@@ -101,6 +102,12 @@ export interface SessionSummaryInput {
 	 * Absent keeps what's stored, null clears it, an object replaces it.
 	 */
 	git?: SessionGitInput | null;
+	/**
+	 * How long the session's plugin runs took, as counts per run kind
+	 * (ONL-368), already validated by the route. Absent keeps what's stored,
+	 * null clears it, an object replaces it, as for `tools`.
+	 */
+	timing?: SessionTimingInput | null;
 }
 
 /** One repository's share of a session. Mirrors the CLI's own ProjectCount. */
@@ -259,6 +266,13 @@ export async function putSessionSummaries(
 				summary.git
 					? summary.counts_by_project?.[summary.git.project]?.basis
 					: undefined,
+			),
+			...timingStatements(
+				drizzle,
+				userId,
+				machineId,
+				summary.session_id,
+				summary.timing,
 			),
 		];
 	});

@@ -9,7 +9,12 @@
  * like a real account: each one is here because some view has a branch for it.
  */
 
+import { BUCKETS, bucketOf } from "@onlooker/plugin-health";
 import type { TLesson } from "@onlooker-community/lesson-contract";
+import type {
+	BucketedInput,
+	SessionTimingInput,
+} from "../../src/db/session-timing";
 import type { SessionToolsInput } from "../../src/db/session-tools";
 
 /** One passphrase for every seed account. Local only; printed by the runner. */
@@ -330,6 +335,8 @@ export interface SessionBody {
 	>;
 	/** Tool calls and marks (ONL-355). Absent when tool usage is off. */
 	tools?: SessionToolsInput;
+	/** Plugin run times (ONL-368). Absent when timing is off. */
+	timing?: SessionTimingInput;
 }
 
 /** The laptop session that carries tool usage, by index in `sessions`. */
@@ -507,6 +514,7 @@ const PROFILES: Record<
 	},
 	librarian: {
 		types: {
+			"librarian.scan.complete": 6,
 			"librarian.candidate.proposed": 2,
 			"librarian.lesson.promoted": 1,
 			"tool.file.read": 20,
@@ -517,6 +525,7 @@ const PROFILES: Record<
 	// historian's steady rate is the flat line.
 	librarianFailed: {
 		types: {
+			"librarian.scan.complete": 6,
 			"librarian.classifier.errored": 1,
 			"librarian.candidate.proposed": 1,
 			"tool.file.read": 14,
@@ -543,6 +552,11 @@ const PROFILES: Record<
 	tribunalRan: {
 		types: { "tribunal.gate.errored": 1, "tool.file.read": 6 },
 		plugins: ["tribunal"],
+	},
+	// ONL-368: never fails, only gets slower.
+	cartographer: {
+		types: { "cartographer.audit.complete": 2, "tool.file.read": 8 },
+		plugins: ["cartographer"],
 	},
 	// A CLI older than 2.12.0: prefixes only, no per-type counts.
 	oldCli: {
@@ -692,7 +706,90 @@ function trendRows(): SessionRow[] {
 			[[P.unnamed, "remote", 20]],
 		]);
 	}
+	// cartographer: two audits a session, every other day, for timing alone.
+	for (let day = 7; day <= 83; day += 2) {
+		rows.push([
+			"seed-laptop",
+			day,
+			8,
+			25,
+			"cartographer",
+			[[P.onlookerSsh, "remote", 40]],
+		]);
+	}
 	return rows;
+}
+
+/** Runs of one kind as the CLI folds them: counts per bucket, never a list. */
+function bucketed(durations: number[]): BucketedInput {
+	const buckets = new Array<number>(BUCKETS).fill(0);
+	for (const ms of durations) buckets[bucketOf(ms)] += 1;
+	return {
+		runs: durations.length,
+		sum_ms: durations.reduce((a, b) => a + b, 0),
+		min_ms: Math.min(...durations),
+		max_ms: Math.max(...durations),
+		buckets,
+	};
+}
+
+/**
+ * Plugin run times (ONL-368), on every machine so the per-machine table has
+ * rows to compare. One plugin per verdict the Plugins page draws:
+ * - librarian scans take longer in the last four weeks as well as failing
+ *   more (both), and most of its completions are skips,
+ * - cartographer audits take longer, with no failures (slower),
+ * - historian's retrievals hold steady (fine),
+ * - curator mostly reports 0, which is dropped, so too few runs are left to
+ *   judge (thin).
+ * Runs match the profile's completion counts; durations vary by session so
+ * the bands spread.
+ */
+function timingOf(
+	profile: keyof typeof PROFILES,
+	index: number,
+	days: number,
+): SessionTimingInput | undefined {
+	const recent = days < 28;
+	const jitter = (index * 37) % 100;
+	switch (profile) {
+		case "produced":
+			return {
+				"historian.retrieval.complete": {
+					ok: bucketed([600 + jitter * 5, 850 + jitter * 3, 1100 + jitter * 4]),
+				},
+			};
+		case "librarian":
+		case "librarianFailed": {
+			const base = recent ? 28_000 : 11_000;
+			return {
+				"librarian.scan.complete": {
+					ok: bucketed([
+						base + jitter * 60,
+						Math.round(base * 0.8) + jitter * 40,
+						Math.round(base * 1.1) + jitter * 20,
+						Math.round(base * 0.9) + jitter * 50,
+					]),
+					skipped: 2,
+				},
+			};
+		}
+		case "foundNothing":
+			return {
+				"curator.scan.complete":
+					index % 4 === 0 ? { ok: bucketed([250 + jitter]) } : { dropped: 1 },
+			};
+		case "cartographer": {
+			const base = recent ? 240_000 : 60_000;
+			return {
+				"cartographer.audit.complete": {
+					ok: bucketed([base + jitter * 300, base + 20_000 + jitter * 200]),
+				},
+			};
+		}
+		default:
+			return undefined;
+	}
 }
 
 function prefixesOf(types: Record<string, number>): Record<string, number> {
@@ -742,6 +839,8 @@ export function sessions(now: Date): SeedSession[] {
 			if (machine === "seed-laptop") body.title = TITLES[index % TITLES.length];
 			if (machine === "seed-laptop") body.usage = usageOf(index);
 			if (index === TOOLS_SESSION_INDEX) body.tools = toolsOf(started);
+			const timing = timingOf(profileName, index, days);
+			if (timing) body.timing = timing;
 			return { machine, body };
 		},
 	);

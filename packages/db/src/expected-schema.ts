@@ -751,6 +751,155 @@ export const EXPECTED_SCHEMA = {
 			},
 		],
 	},
+	session_plugin_timing: {
+		columns: [
+			{
+				name: "user_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "machine_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 2,
+			},
+			{
+				name: "session_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 4,
+			},
+			{
+				name: "kind",
+				type: "TEXT",
+				notnull: 1,
+				pk: 1,
+			},
+			{
+				name: "outcome",
+				type: "TEXT",
+				notnull: 1,
+				pk: 3,
+			},
+			{
+				name: "runs",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "sum_ms",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "min_ms",
+				type: "INTEGER",
+				notnull: 0,
+				pk: 0,
+			},
+			{
+				name: "max_ms",
+				type: "INTEGER",
+				notnull: 0,
+				pk: 0,
+			},
+			{
+				name: "b0",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b1",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b2",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b3",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b4",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b5",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b6",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b7",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b8",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b9",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b10",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b11",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b12",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b13",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+		],
+		indexes: [
+			{
+				name: "session_plugin_timing_session_idx",
+				unique: false,
+				columns: ["machine_id", "session_id"],
+			},
+		],
+	},
 	session_projects: {
 		columns: [
 			{

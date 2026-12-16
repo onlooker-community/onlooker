@@ -1,16 +1,44 @@
 import { AuthApiError } from "@onlooker/auth-react";
+import {
+	BAND_LABELS,
+	bandsOf,
+	PERIOD_WEEKS,
+	periodOf,
+	TIMED_PLUGINS,
+} from "@onlooker/plugin-health";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { WEBSITE_ORIGIN } from "../api/config";
 import { type LabelMap, labelIdentity, listLabels } from "../api/labelsApi";
-import { getPlugin, type PluginDetail } from "../api/pluginsApi";
+import {
+	getPlugin,
+	type PluginDetail,
+	type PluginTimingDetail,
+} from "../api/pluginsApi";
 import FailureRateChart from "../components/FailureRateChart";
 import { RepositoryName } from "../components/ProjectName";
 import { PALETTE } from "../components/palette";
-import { EmptyState, Lead, Loading, Panel } from "../components/ui";
+import RunTimeChart from "../components/RunTimeChart";
+import StatBand from "../components/StatBand";
+import { Caption, EmptyState, Lead, Loading, Panel } from "../components/ui";
 import { describeError } from "../lib/apiErrors";
 import { EMITTERS } from "../lib/installedPlugins";
-import { detailFinding, readerTimeZone, trendOf } from "../lib/pluginTrend";
+import {
+	detailLead,
+	durationOrDash,
+	formatDuration,
+	longRunsCaption,
+	machinesNote,
+	runExplainer,
+	type SpeedSummary,
+	speedSummary,
+} from "../lib/pluginSpeed";
+import {
+	percent,
+	readerTimeZone,
+	type Trend,
+	trendOf,
+} from "../lib/pluginTrend";
 import {
 	hasKnownVersions,
 	versionFinding,
@@ -132,6 +160,232 @@ export default function PluginDetailPage() {
 	);
 }
 
+const TH = { textAlign: "left" } as const;
+const NUM = { textAlign: "right", fontVariantNumeric: "tabular-nums" } as const;
+
+/** A count's bar, as a share of the largest; decoration beside the number. */
+function Bar({
+	value,
+	of,
+	filled,
+}: {
+	value: number;
+	of: number;
+	filled: boolean;
+}) {
+	return (
+		<span
+			aria-hidden="true"
+			style={{
+				display: "inline-block",
+				width: `${of === 0 ? 0 : (value / of) * 8}rem`,
+				height: "12px",
+				marginRight: "var(--space-2)",
+				verticalAlign: "middle",
+				background: filled ? PALETTE.accent : "transparent",
+				border: value > 0 ? `2px solid ${PALETTE.accent}` : "none",
+			}}
+		/>
+	);
+}
+
+/**
+ * How long this plugin's runs take (ONL-368): the numbers, the twelve weeks,
+ * the spread of run lengths, the machines, and the slowest sessions. Shown
+ * only when there are run times; the failure sections below never depend on
+ * them.
+ */
+function RunTimes({
+	name,
+	trend,
+	summary,
+	timing,
+	labels,
+}: {
+	name: string;
+	trend: Trend;
+	summary: SpeedSummary;
+	timing: PluginTimingDetail;
+	labels: LabelMap;
+}) {
+	const now = summary.current;
+	const before = summary.previous;
+	const bandsNow = bandsOf(now.bucketed.buckets);
+	const bandsBefore = bandsOf(before.bucketed.buckets);
+	const most = Math.max(1, ...bandsNow, ...bandsBefore);
+	const machineNote = machinesNote(timing.machines);
+	return (
+		<>
+			<Caption>{runExplainer(name, summary)}</Caption>
+			<StatBand
+				label="Run times in numbers"
+				stats={[
+					{
+						value: durationOrDash(now.period.median_ms),
+						label: "typical run",
+					},
+					{
+						value: durationOrDash(now.period.p95_ms),
+						label: "slowest typical",
+					},
+					{ value: String(now.bucketed.runs), label: "runs" },
+					{
+						value:
+							trend.current.rate === null ? "—" : percent(trend.current.rate),
+						label: "of sessions failed",
+						danger: (trend.current.rate ?? 0) > 0,
+					},
+				]}
+			/>
+
+			<Panel title="Twelve weeks" open>
+				<Caption>
+					The typical run, by week, with the slowest typical run marked on each
+					bar.
+				</Caption>
+				<RunTimeChart weeks={timing.weeks} />
+			</Panel>
+
+			<Panel title="How long runs take" open>
+				<Caption>{longRunsCaption(summary)}</Caption>
+				<table
+					data-testid="run-bands"
+					style={{ borderCollapse: "collapse", width: "100%" }}
+				>
+					<thead>
+						<tr style={muted}>
+							<th scope="col" style={TH}>
+								Length
+							</th>
+							<th scope="col" style={TH}>
+								The {PERIOD_WEEKS} weeks before
+							</th>
+							<th scope="col" style={TH}>
+								The last {PERIOD_WEEKS} weeks
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						{BAND_LABELS.map((band, i) => (
+							<tr key={band}>
+								<th scope="row" style={{ ...TH, fontWeight: 400 }}>
+									{band}
+								</th>
+								<td>
+									<Bar value={bandsBefore[i] ?? 0} of={most} filled={false} />
+									{bandsBefore[i] ?? 0}
+								</td>
+								<td>
+									<Bar value={bandsNow[i] ?? 0} of={most} filled />
+									{bandsNow[i] ?? 0}
+								</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</Panel>
+
+			{timing.machines.length > 0 ? (
+				<Panel title="Where it is slow" open>
+					<Caption>
+						Typical run by machine, over the last {PERIOD_WEEKS} weeks.
+						{machineNote ? ` ${machineNote}` : ""}
+					</Caption>
+					<table
+						data-testid="run-machines"
+						style={{ borderCollapse: "collapse", width: "100%" }}
+					>
+						<thead>
+							<tr style={muted}>
+								<th scope="col" style={TH}>
+									Machine
+								</th>
+								<th scope="col" style={TH}>
+									Version
+								</th>
+								<th scope="col" style={NUM}>
+									Runs
+								</th>
+								<th scope="col" style={NUM}>
+									Typical
+								</th>
+							</tr>
+						</thead>
+						<tbody>
+							{timing.machines.map((m) => {
+								const typical = periodOf(m).median_ms;
+								return (
+									<tr key={m.machine_id}>
+										<td>{m.machine_name}</td>
+										<td style={{ fontFamily: "var(--font-data)" }}>
+											{m.versions.length > 0
+												? m.versions.join(", ")
+												: "unknown"}
+										</td>
+										<td style={NUM}>{m.runs}</td>
+										<td style={NUM}>
+											{typical === null
+												? "Too few runs"
+												: formatDuration(typical)}
+										</td>
+									</tr>
+								);
+							})}
+						</tbody>
+					</table>
+				</Panel>
+			) : null}
+
+			{timing.slowest.length > 0 ? (
+				<Panel title="Slowest runs" open>
+					<Caption>
+						The longest single run in each of the{" "}
+						{timing.slowest.length === 1
+							? "slowest session"
+							: `${timing.slowest.length} slowest sessions`}{" "}
+						of the last {PERIOD_WEEKS} weeks.
+					</Caption>
+					<ul
+						data-testid="slowest-runs"
+						style={{ margin: 0, padding: 0, listStyle: "none" }}
+					>
+						{timing.slowest.map((s) => (
+							<li key={`${s.machine_id}:${s.session_id}`} style={ROW}>
+								<Link
+									to={sessionPath(s.machine_id, s.session_id)}
+									style={{
+										display: "inline-flex",
+										alignItems: "center",
+										minHeight: "44px",
+										color: PALETTE.accent,
+									}}
+								>
+									{when(s.started_at)}
+								</Link>
+								<span>{s.machine_name}</span>
+								{s.projects.map((p) => {
+									const machineId = p.basis === "root" ? s.machine_id : null;
+									return (
+										<RepositoryName
+											key={p.key}
+											project={{ key: p.key, machineId }}
+											name={labels.get(labelIdentity(p.key, machineId)) ?? null}
+											href={projectPath(p.key, machineId)}
+										/>
+									);
+								})}
+								<span style={{ marginLeft: "auto", ...NUM }}>
+									{formatDuration(s.max_ms)}
+								</span>
+							</li>
+						))}
+					</ul>
+				</Panel>
+			) : null}
+		</>
+	);
+}
+
 function Detail({
 	detail,
 	labels,
@@ -140,6 +394,8 @@ function Detail({
 	labels: LabelMap;
 }) {
 	const note = versionsNote(detail.machines);
+	const trend = trendOf(detail.weeks);
+	const summary = speedSummary(detail.timing?.weeks);
 	return (
 		<>
 			<h2
@@ -167,8 +423,32 @@ function Detail({
 			</h2>
 
 			<Lead testId="plugin-finding">
-				{detailFinding(trendOf(detail.weeks))}
+				{detailLead(detail.name, trend, summary)}
 			</Lead>
+
+			{summary && detail.timing ? (
+				<RunTimes
+					name={detail.name}
+					trend={trend}
+					summary={summary}
+					timing={detail.timing}
+					labels={labels}
+				/>
+			) : (
+				<p
+					data-testid="timing-off"
+					style={{ margin: "0 0 var(--space-6)", ...muted }}
+				>
+					{TIMED_PLUGINS.has(detail.name) ? (
+						<>
+							Run times need timing turned on. Use{" "}
+							<code>onlooker plugin-timing on</code>.
+						</>
+					) : (
+						`${detail.name} doesn't report how long its runs take, so there are no run times to show.`
+					)}
+				</p>
+			)}
 
 			<Panel title="Failure rate by week">
 				<FailureRateChart weeks={detail.weeks} />

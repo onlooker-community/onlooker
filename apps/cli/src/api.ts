@@ -228,6 +228,11 @@ export interface ApiClient {
 	 */
 	clearGitContext(): Promise<{ cleared: number }>;
 	/**
+	 * Clear every session's plugin run times this machine sent (ONL-368).
+	 * `cleared` is the number of sessions that had some.
+	 */
+	clearSessionTiming(): Promise<{ cleared: number }>;
+	/**
 	 * Report whether each branch this machine has sessions on reached the
 	 * default branch (ONL-360). At most MAX_BRANCH_STATUSES per call.
 	 */
@@ -401,6 +406,10 @@ export function createClient(
 			}),
 		clearGitContext: () =>
 			call<{ cleared: number }>("/machine/git-context", {
+				method: "DELETE",
+			}),
+		clearSessionTiming: () =>
+			call<{ cleared: number }>("/machine/session-timing", {
 				method: "DELETE",
 			}),
 		reportBranchStatus: (statuses) =>

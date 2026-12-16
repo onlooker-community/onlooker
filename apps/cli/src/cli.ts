@@ -5,6 +5,7 @@ import { doctor } from "./commands/doctor";
 import { gitContext } from "./commands/git-context";
 import { link } from "./commands/link";
 import { playbook } from "./commands/playbook";
+import { pluginTiming } from "./commands/plugin-timing";
 import { projectLabels } from "./commands/project-labels";
 import { sessionTitles } from "./commands/session-titles";
 import { startCheck } from "./commands/start-check";
@@ -44,6 +45,7 @@ const COMMANDS: Array<[name: string, does: string]> = [
 	["usage", "whether sync may send token counts for estimated spend"],
 	["tool-usage", "whether sync may send tool names and failures"],
 	["git-context", "whether sync may send branch names and commit counts"],
+	["plugin-timing", "whether sync may send how long plugin runs take"],
 	["trigger", "add, list, edit or retire when a lesson is shown"],
 ];
 
@@ -146,6 +148,8 @@ export async function run(
 			show("tool-usage", await toolUsageCommand(argv[3], { theme: out }));
 		} else if (command === "git-context") {
 			show("git-context", await gitContext(argv[3], { theme: out }));
+		} else if (command === "plugin-timing") {
+			show("plugin-timing", await pluginTiming(argv[3], { theme: out }));
 		} else if (command === "trigger") {
 			show("trigger", await trigger(argv.slice(3), { env, theme: out }));
 		} else if (

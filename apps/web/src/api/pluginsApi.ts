@@ -1,3 +1,4 @@
+import type { Bucketed } from "@onlooker/plugin-health";
 import { apiClient } from "./client";
 import type { InventoryScope } from "./machinesApi";
 
@@ -23,10 +24,48 @@ export interface PluginWindow {
 	weeks: number;
 }
 
+/**
+ * One week's successful runs of a plugin, every kind summed (ONL-368):
+ * counts, which lib/pluginSpeed.ts estimates from.
+ */
+export interface TimingWeek extends Bucketed {
+	week_start: string;
+}
+
 export interface PluginHealth {
 	name: string;
 	weeks: PluginWeek[];
 	installed_machines: number;
+	/**
+	 * Twelve weeks oldest first, or null when no session carried a timed run:
+	 * the plugin reports no durations, or timing is off. Never zeros. Absent
+	 * from an API older than ONL-368, which reads the same as null.
+	 */
+	timing?: TimingWeek[] | null;
+}
+
+/** One machine's runs in the last four weeks. */
+export interface MachineTiming extends Bucketed {
+	machine_id: string;
+	machine_name: string;
+	/** Newest first. */
+	versions: string[];
+}
+
+/** A session's longest single run. */
+export interface SlowRun {
+	machine_id: string;
+	session_id: string;
+	started_at: string;
+	machine_name: string;
+	projects: { key: string; basis: "remote" | "root" }[];
+	max_ms: number;
+}
+
+export interface PluginTimingDetail {
+	weeks: TimingWeek[];
+	machines: MachineTiming[];
+	slowest: SlowRun[];
 }
 
 export interface PluginsOverview {
@@ -73,6 +112,8 @@ export interface PluginDetail {
 	versions: VersionCount[];
 	machines: MachineVersions[];
 	reporting_machines: number;
+	/** Null or absent on the same terms as PluginHealth's `timing`. */
+	timing?: PluginTimingDetail | null;
 }
 
 const withTz = (path: string, tz: string) =>
