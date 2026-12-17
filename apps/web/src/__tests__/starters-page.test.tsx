@@ -14,7 +14,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { labelIdentity } from "../api/labelsApi";
 import type { SessionSummary } from "../api/sessionsApi";
-import SessionViewTabs from "../components/SessionViewTabs";
+import { SessionViewTabs } from "../components/ViewTabs";
 import SessionsStartersPage from "../pages/SessionsStartersPage";
 
 vi.mock("../auth", () => ({
