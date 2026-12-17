@@ -198,6 +198,12 @@ export const EVENT_TYPE_ROLES: Readonly<Record<EventType, EventRole>> = {
 	"onlooker.currency.checked": "lifecycle",
 	"onlooker.currency.stale": "output",
 	"onlooker.currency.skipped": "skipped",
+	// A plugin's own model call. Split by outcome so a failed call carries
+	// the failed role: one type with an outcome field could only be
+	// lifecycle, and the feed could never show a failure (as ONL-192).
+	"onlooker.llm.completed": "lifecycle",
+	"onlooker.llm.failed": "failed",
+	"onlooker.llm.skipped": "skipped",
 
 	// Not emitted: meridian lives outside the ecosystem repo.
 	"meridian.hint.generated": "output",

@@ -79,6 +79,9 @@ import {
 	ONLOOKER_CURRENCY_CHECKED,
 	ONLOOKER_CURRENCY_SKIPPED,
 	ONLOOKER_CURRENCY_STALE,
+	ONLOOKER_LLM_COMPLETED,
+	ONLOOKER_LLM_FAILED,
+	ONLOOKER_LLM_SKIPPED,
 	ONLOOKER_WATCH_UNMATCHED,
 	SCRIBE_DISTILL_ERRORED,
 	SCRIBE_DISTILL_SKIPPED,
@@ -3271,6 +3274,136 @@ describe("onlooker.currency.* events", () => {
 	});
 });
 
+// A plugin's nested claude -p call (ONL-375). The numbers are the ones the
+// installed CLI reported for one Haiku call with every isolation flag the
+// plugins pass.
+describe("onlooker.llm.* events", () => {
+	beforeEach(() => {
+		_resetSequence();
+	});
+
+	function call(event_type: EventType, payload: unknown) {
+		return createEvent({
+			runtime: "claude-code",
+			plugin: "compass",
+			machine_id: MACHINE_ID,
+			session_id: "session-llm-1",
+			event_type,
+			payload: payload as never,
+		});
+	}
+
+	const measured = {
+		purpose: "intent_eval",
+		model: "claude-haiku-4-5-20251001",
+		input: 3,
+		cache_write_5m: 0,
+		cache_write_1h: 3695,
+		cache_read: 15799,
+		output: 8,
+		turns: 1,
+		duration_ms: 1530,
+	};
+
+	const unknownTokens = {
+		input: null,
+		cache_write_5m: null,
+		cache_write_1h: null,
+		cache_read: null,
+		output: null,
+		turns: null,
+	};
+
+	it("validates a completed call with its tokens", () => {
+		const event = call(ONLOOKER_LLM_COMPLETED, { ...measured, outcome: "ok" });
+		expect(validate(event).valid).toBe(true);
+	});
+
+	it("validates a timed-out call whose tokens are unknown", () => {
+		const event = call(ONLOOKER_LLM_FAILED, {
+			...measured,
+			...unknownTokens,
+			outcome: "timed_out",
+		});
+		expect(validate(event).valid).toBe(true);
+	});
+
+	it("validates a failed call that reported zero tokens", () => {
+		const event = call(ONLOOKER_LLM_FAILED, {
+			...measured,
+			input: 0,
+			cache_write_1h: 0,
+			cache_read: 0,
+			output: 0,
+			outcome: "failed",
+		});
+		expect(validate(event).valid).toBe(true);
+	});
+
+	it("validates a skipped call with no tokens", () => {
+		const event = call(ONLOOKER_LLM_SKIPPED, {
+			...measured,
+			...unknownTokens,
+			model: "unknown",
+			duration_ms: 0,
+			outcome: "skipped",
+		});
+		expect(validate(event).valid).toBe(true);
+	});
+
+	it("rejects a failure reported under completed", () => {
+		const event = call(ONLOOKER_LLM_COMPLETED, {
+			...measured,
+			outcome: "failed",
+		});
+		expect(validate(event).valid).toBe(false);
+	});
+
+	it("rejects a skipped call that claims tokens", () => {
+		const event = call(ONLOOKER_LLM_SKIPPED, {
+			...measured,
+			outcome: "skipped",
+		});
+		expect(validate(event).valid).toBe(false);
+	});
+
+	it("rejects an extra property, so no prompt text can ride along", () => {
+		const event = call(ONLOOKER_LLM_COMPLETED, {
+			...measured,
+			outcome: "ok",
+			prompt: "Reply with exactly: {}",
+		});
+		expect(validate(event).valid).toBe(false);
+	});
+
+	it("rejects a model that is not a model id", () => {
+		const event = call(ONLOOKER_LLM_COMPLETED, {
+			...measured,
+			outcome: "ok",
+			model: "There's an issue with the selected model",
+		});
+		expect(validate(event).valid).toBe(false);
+	});
+
+	it("rejects an unregistered purpose", () => {
+		const event = call(ONLOOKER_LLM_COMPLETED, {
+			...measured,
+			outcome: "ok",
+			purpose: "vibes",
+		});
+		expect(validate(event).valid).toBe(false);
+	});
+
+	it("rejects a negative token count", () => {
+		const event = call(ONLOOKER_LLM_COMPLETED, {
+			...measured,
+			outcome: "ok",
+			output: -1,
+		});
+		expect(validate(event).valid).toBe(false);
+	});
+});
+
 // compass denies a write for two different kinds of reason, and only one of
 // them comes with numbers. Before this, a denial caused by an evaluator failure
 // had no valid event at all: confidence and stddev were required numbers, so
@@ -3889,8 +4022,8 @@ describe("ALL_EVENT_TYPES", () => {
 		expect(set.size).toBe(ALL_EVENT_TYPES.length);
 	});
 
-	it("has exactly 156 entries", () => {
-		expect(ALL_EVENT_TYPES.length).toBe(156);
+	it("has exactly 159 entries", () => {
+		expect(ALL_EVENT_TYPES.length).toBe(159);
 	});
 });
 

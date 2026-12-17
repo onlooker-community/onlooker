@@ -1823,6 +1823,59 @@ export interface OnlookerCurrencySkippedPayload {
 	answer_age_seconds?: number;
 }
 
+/**
+ * What a plugin's nested `claude -p` call was for. One flat list across
+ * plugins; the emitting plugin is the envelope's `plugin`.
+ */
+export type OnlookerLlmPurpose =
+	| "transcript_extract"
+	| "claim_extract"
+	| "contradiction_scan"
+	| "stale_ref_scan"
+	| "scope_collision_scan"
+	| "intent_eval"
+	| "brief_synthesis"
+	| "memory_classify"
+	| "lesson_transform"
+	| "lesson_judge"
+	| "intent_document"
+	| "stop_judge"
+	| "injection_eval"
+	| "judge_spread_measure"
+	| "pairwise_measure";
+
+/**
+ * One nested `claude -p` call. Counts and fixed values only: never the
+ * prompt, the response or an error message. A token count is null, not 0,
+ * when it is unknown (a call that timed out or was skipped), because 0
+ * would read as free.
+ */
+interface OnlookerLlmCallPayload {
+	purpose: OnlookerLlmPurpose;
+	/** A model id, `mixed` when a call used more than one, or `unknown`. */
+	model: string;
+	input: number | null;
+	cache_write_5m: number | null;
+	cache_write_1h: number | null;
+	cache_read: number | null;
+	output: number | null;
+	turns: number | null;
+	/** Wall time of the call, which is what the hook waited for. */
+	duration_ms: number;
+}
+
+export interface OnlookerLlmCompletedPayload extends OnlookerLlmCallPayload {
+	outcome: "ok";
+}
+
+export interface OnlookerLlmFailedPayload extends OnlookerLlmCallPayload {
+	outcome: "failed" | "timed_out";
+}
+
+export interface OnlookerLlmSkippedPayload extends OnlookerLlmCallPayload {
+	outcome: "skipped";
+}
+
 export interface PayloadMap {
 	"session.start": SessionStartPayload;
 	"session.end": SessionEndPayload;
@@ -1980,6 +2033,9 @@ export interface PayloadMap {
 	"onlooker.currency.checked": OnlookerCurrencyCheckedPayload;
 	"onlooker.currency.stale": OnlookerCurrencyStalePayload;
 	"onlooker.currency.skipped": OnlookerCurrencySkippedPayload;
+	"onlooker.llm.completed": OnlookerLlmCompletedPayload;
+	"onlooker.llm.failed": OnlookerLlmFailedPayload;
+	"onlooker.llm.skipped": OnlookerLlmSkippedPayload;
 }
 
 export type PayloadFor<T extends EventType> = T extends keyof PayloadMap
