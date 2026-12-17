@@ -1,9 +1,9 @@
 {
-	"commit": "6fa0fff72b85f5a460b9e8c0a7458ba1fb8e2490",
+	"commit": "5781c29f49b34b5aa8facf0a524d0b65e7820ec5",
 	"plugins": [
 		{
 			"name": "ecosystem",
-			"version": "0.92.0",
+			"version": "0.92.1",
 			"description": "Observability substrate for Claude Code. Provides the shared $ONLOOKER_DIR storage root (default $HOME/.onlooker), canonical schema-validated event emission, session and tool tracking hooks, and prompt rules. Other Onlooker plugins emit their events through it: without it they still run and keep their own files, but write nothing to the shared event log.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/README.md"
 		},
@@ -45,7 +45,7 @@
 		},
 		{
 			"name": "scribe",
-			"version": "0.11.12",
+			"version": "0.11.13",
 			"description": "Intent documentation from agent activity. Captures why changes were made — problem context, decisions, tradeoffs — and distills them into readable artifacts at session end.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/scribe/README.md"
 		},
