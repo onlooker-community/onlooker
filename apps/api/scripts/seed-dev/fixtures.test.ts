@@ -1,4 +1,8 @@
-import { gateTallies } from "@onlooker/plugin-health";
+import {
+	gateTallies,
+	isValidQuality,
+	type QualityCounts,
+} from "@onlooker/plugin-health";
 import { ZLesson } from "@onlooker-community/lesson-contract";
 import { roleOf } from "@onlooker-community/schema/event-roles";
 import { describe, expect, it } from "vitest";
@@ -420,6 +424,41 @@ describe("seed sessions", () => {
 			"historian",
 			"librarian",
 		]);
+	});
+
+	// ONL-374: quality counts the API would store, agreeing with the events
+	// the session logged, so both plugin pages chart something under pnpm dev.
+	it("gives tribunal and assayer sessions quality the API would store", () => {
+		const judged = all.filter((s) => s.body.quality !== undefined);
+		const plugins = new Set<string>();
+		const sumOf = (q: QualityCounts, prefix: string) =>
+			Object.entries(q)
+				.filter(([name]) => name.startsWith(prefix))
+				.reduce((n, [, v]) => n + (v ?? 0), 0);
+		for (const s of judged) {
+			const q = s.body.quality as QualityCounts;
+			expect(isValidQuality(q)).toBe(true);
+			const types = s.body.counts_by_type ?? {};
+			for (const name of Object.keys(q)) plugins.add(name.split(".")[0]);
+			expect(sumOf(q, "tribunal.run.")).toBe(
+				types["tribunal.session.complete"] ?? 0,
+			);
+			expect(sumOf(q, "tribunal.blocked.")).toBe(
+				types["tribunal.gate.blocked"] ?? 0,
+			);
+			expect(sumOf(q, "assayer.audit.")).toBe(
+				types["assayer.audit.complete"] ?? 0,
+			);
+		}
+		expect([...plugins].sort()).toEqual(["assayer", "tribunal"]);
+		// The threshold band is drawn only where a week's runs disagree.
+		expect(
+			judged.some(
+				(s) =>
+					s.body.quality?.["tribunal.threshold.min"] !==
+					s.body.quality?.["tribunal.threshold.max"],
+			),
+		).toBe(true);
 	});
 
 	it("gives every session a unique id", () => {

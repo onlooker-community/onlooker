@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { BUCKETS, bucketOf } from "@onlooker/plugin-health";
+import { BUCKETS, bucketOf, type QualityCounts } from "@onlooker/plugin-health";
 import { beforeEach, describe, expect, it } from "vitest";
 import { putMachineInventory } from "./machine-inventory.js";
 import {
@@ -45,11 +45,13 @@ function report(
 		user = userId,
 		plugin_versions,
 		timing,
+		quality,
 	}: {
 		machine?: string;
 		user?: string;
 		plugin_versions?: Record<string, string[]>;
 		timing?: SessionTimingInput | null;
+		quality?: QualityCounts | null;
 	} = {},
 ) {
 	return putSessionSummaries(db(), user, machine, [
@@ -66,6 +68,7 @@ function report(
 			compactions: 0,
 			plugin_versions,
 			timing,
+			quality,
 		},
 	]);
 }
@@ -681,5 +684,170 @@ describe("timing (ONL-368)", () => {
 			machine_name: "laptop",
 			projects: [{ key: "aaaaaaaaaaaa", basis: "remote" }],
 		});
+	});
+});
+
+describe("quality (ONL-374)", () => {
+	const tribunal = { "tribunal.session.complete": 1 };
+	const assayer = { "assayer.audit.complete": 1 };
+
+	it("is absent, not null, for a plugin the category doesn't cover", async () => {
+		await report("a", "2026-12-08T15:00:00Z", {
+			"historian.retrieval.surfaced": 1,
+		});
+
+		const detail = await readPluginDetail(db(), userId, "historian", AT);
+
+		expect(detail).not.toBeNull();
+		expect(detail).not.toHaveProperty("quality");
+	});
+
+	// Null is what the page reads as "quality needs turning on", so no rows
+	// in the window must never come back as twelve weeks of zeros.
+	it("is null for a covered plugin with no rows in the window", async () => {
+		await report("a", "2026-12-08T15:00:00Z", tribunal);
+		// Before the window's first Monday, 21 September.
+		await report("old", "2026-09-01T15:00:00Z", tribunal, {
+			quality: { "tribunal.run.accepted": 1 },
+		});
+
+		const detail = await readPluginDetail(db(), userId, "tribunal", AT);
+
+		expect(detail?.quality).toBeNull();
+	});
+
+	it("sums each metric by week, except the maxima and minima", async () => {
+		await report("a", "2026-12-08T15:00:00Z", tribunal, {
+			quality: {
+				"tribunal.run.accepted": 2,
+				"tribunal.score.b8": 2,
+				"tribunal.iterations.sum": 3,
+				"tribunal.iterations.max": 2,
+				"tribunal.threshold.min": 700,
+				"tribunal.threshold.max": 750,
+				"tribunal.blocked.low_score": 1,
+			},
+		});
+		await report("b", "2026-12-09T13:00:00Z", tribunal, {
+			quality: {
+				"tribunal.run.rejected": 1,
+				"tribunal.score.b5": 1,
+				"tribunal.iterations.sum": 4,
+				"tribunal.iterations.max": 4,
+				"tribunal.threshold.min": 750,
+				"tribunal.threshold.max": 800,
+			},
+		});
+
+		const weeks = (await readPluginDetail(db(), userId, "tribunal", AT))
+			?.quality?.weeks;
+
+		expect(weeks?.at(-1)).toEqual({
+			week_start: "2026-12-07",
+			sessions: 2,
+			counts: {
+				"tribunal.run.accepted": 2,
+				"tribunal.run.rejected": 1,
+				"tribunal.score.b5": 1,
+				"tribunal.score.b8": 2,
+				"tribunal.iterations.sum": 7,
+				// The longest run of either session, not 2 + 4.
+				"tribunal.iterations.max": 4,
+				// The lowest and highest line any run used.
+				"tribunal.threshold.min": 700,
+				"tribunal.threshold.max": 800,
+				"tribunal.blocked.low_score": 1,
+			},
+		});
+	});
+
+	it("counts only this plugin's metrics and the sessions that carried them", async () => {
+		await report("t", "2026-12-08T15:00:00Z", tribunal, {
+			quality: { "tribunal.run.accepted": 1 },
+		});
+		await report("x", "2026-12-08T16:00:00Z", assayer, {
+			quality: {
+				"assayer.audit.clean": 1,
+				"assayer.claims.total": 5,
+				"assayer.claims.corroborated": 3,
+			},
+		});
+		await report("y", "2026-12-08T17:00:00Z", assayer, {
+			quality: { "assayer.audit.nothing_to_verify": 1 },
+		});
+
+		const tribunalWeek = (
+			await readPluginDetail(db(), userId, "tribunal", AT)
+		)?.quality?.weeks.at(-1);
+		const assayerWeek = (
+			await readPluginDetail(db(), userId, "assayer", AT)
+		)?.quality?.weeks.at(-1);
+
+		expect(tribunalWeek).toEqual({
+			week_start: "2026-12-07",
+			sessions: 1,
+			counts: { "tribunal.run.accepted": 1 },
+		});
+		expect(assayerWeek).toEqual({
+			week_start: "2026-12-07",
+			sessions: 2,
+			counts: {
+				"assayer.audit.clean": 1,
+				"assayer.audit.nothing_to_verify": 1,
+				"assayer.claims.total": 5,
+				"assayer.claims.corroborated": 3,
+			},
+		});
+	});
+
+	it("gives every week oldest first, placed by the reader's week", async () => {
+		// 23:30 on Sunday 1 November in New York: the week of 26 October, not
+		// UTC's week of 2 November.
+		await report("late", "2026-11-02T04:30:00Z", tribunal, {
+			quality: { "tribunal.run.aborted": 1 },
+		});
+
+		const weeks = (await readPluginDetail(db(), userId, "tribunal", AT))
+			?.quality?.weeks;
+
+		expect(weeks?.map((w) => w.week_start)).toEqual([
+			"2026-09-21",
+			"2026-09-28",
+			"2026-10-05",
+			"2026-10-12",
+			"2026-10-19",
+			"2026-10-26",
+			"2026-11-02",
+			"2026-11-09",
+			"2026-11-16",
+			"2026-11-23",
+			"2026-11-30",
+			"2026-12-07",
+		]);
+		expect(weeks?.find((w) => w.week_start === "2026-10-26")).toEqual({
+			week_start: "2026-10-26",
+			sessions: 1,
+			counts: { "tribunal.run.aborted": 1 },
+		});
+		expect(weeks?.find((w) => w.week_start === "2026-11-02")).toEqual({
+			week_start: "2026-11-02",
+			sessions: 0,
+			counts: {},
+		});
+	});
+
+	it("never reads another user's rows", async () => {
+		const other = (await createUser(db(), "q@example.com", "hash", "Bo")).id;
+		const theirs = (await createMachineToken(db(), other, "theirs")).id;
+		await report("x", "2026-12-08T15:00:00Z", tribunal, {
+			machine: theirs,
+			user: other,
+			quality: { "tribunal.run.accepted": 9 },
+		});
+		await report("a", "2026-12-08T15:00:00Z", tribunal);
+
+		const detail = await readPluginDetail(db(), userId, "tribunal", AT);
+
+		expect(detail?.quality).toBeNull();
 	});
 });

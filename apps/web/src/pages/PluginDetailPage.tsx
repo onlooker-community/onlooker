@@ -4,6 +4,7 @@ import {
 	bandsOf,
 	PERIOD_WEEKS,
 	periodOf,
+	QUALITY_PLUGINS,
 	TIMED_PLUGINS,
 } from "@onlooker/plugin-health";
 import { useEffect, useState } from "react";
@@ -13,11 +14,17 @@ import { type LabelMap, labelIdentity, listLabels } from "../api/labelsApi";
 import {
 	getPlugin,
 	type PluginDetail,
+	type PluginQuality,
 	type PluginTimingDetail,
 } from "../api/pluginsApi";
 import FailureRateChart from "../components/FailureRateChart";
 import { RepositoryName } from "../components/ProjectName";
 import { PALETTE } from "../components/palette";
+import {
+	AssayerClaimChart,
+	TribunalOutcomeChart,
+	TribunalScoreChart,
+} from "../components/QualityCharts";
 import RunTimeChart from "../components/RunTimeChart";
 import StatBand from "../components/StatBand";
 import { Caption, EmptyState, Lead, Loading, Panel } from "../components/ui";
@@ -46,6 +53,17 @@ import {
 } from "../lib/pluginVersionRates";
 import { versionsNote } from "../lib/pluginVersions";
 import { projectPath } from "../lib/projectPath";
+import {
+	assayerCountsLine,
+	blockedLine,
+	droppedNote,
+	mergeQuality,
+	periodQuality,
+	qualityEmpty,
+	qualityLead,
+	scoreExplainer,
+	tribunalCountsLine,
+} from "../lib/quality";
 import { sessionPath } from "../lib/sessionPath";
 
 // One plugin's twelve weeks (ONL-327): which way it's heading, the sessions
@@ -386,6 +404,91 @@ function RunTimes({
 	);
 }
 
+const SUBHEAD = {
+	margin: "var(--space-5) 0 var(--space-2)",
+	fontSize: "var(--text-body-md)",
+	fontWeight: 700,
+} as const;
+
+/**
+ * How tribunal or assayer judged work (ONL-374), for the plugins in
+ * QUALITY_PLUGINS only. After run times and before the failure sections: run
+ * times say how long it took, this says what it decided, and the failure
+ * sections below never depend on either.
+ *
+ * Null quality is both "the switch is off" and "it's on and nothing was
+ * judged in twelve weeks"; the API can't tell those apart, so the copy names
+ * both, as timing's `timing-off` text names its switch.
+ */
+function HowItJudged({
+	name,
+	quality,
+}: {
+	name: string;
+	quality: PluginQuality | null;
+}) {
+	if (quality === null) {
+		return (
+			<Panel title="How it judged" open>
+				<p
+					data-testid="quality-off"
+					style={{ margin: "0 0 var(--space-6)", ...muted }}
+				>
+					How it judged needs quality turned on. Use{" "}
+					<code>onlooker quality on</code>. {qualityEmpty(name)}
+				</p>
+			</Panel>
+		);
+	}
+	const { counts } = periodQuality(quality.weeks);
+	// The whole twelve weeks, since every chart below shows them all.
+	const dropped = droppedNote(
+		name,
+		quality.weeks.reduce((all, week) => mergeQuality(all, week.counts), {}),
+	);
+	const blocked = name === "tribunal" ? blockedLine(counts) : null;
+	return (
+		<Panel title="How it judged" open>
+			<p
+				data-testid="quality-lead"
+				style={{ margin: "0 0 var(--space-4)", maxWidth: "44rem" }}
+			>
+				{qualityLead(name, quality.weeks)}
+			</p>
+			{name === "assayer" ? (
+				<>
+					<h3 style={SUBHEAD}>Claims by week</h3>
+					<Caption>
+						<span data-testid="quality-counts">
+							{assayerCountsLine(counts)}
+						</span>
+						{` in the last ${PERIOD_WEEKS} weeks. Not checked is the claims under assayer's confidence floor, skipped before any check.`}
+					</Caption>
+					<AssayerClaimChart weeks={quality.weeks} />
+				</>
+			) : (
+				<>
+					<h3 style={SUBHEAD}>Outcomes by week</h3>
+					<Caption>
+						<span data-testid="quality-counts">
+							{tribunalCountsLine(counts)}
+						</span>
+						{` in the last ${PERIOD_WEEKS} weeks.`}
+						{blocked ? ` ${blocked}` : ""}
+					</Caption>
+					<TribunalOutcomeChart weeks={quality.weeks} />
+					<h3 style={SUBHEAD}>Final score by week</h3>
+					<Caption>{scoreExplainer()}</Caption>
+					<TribunalScoreChart weeks={quality.weeks} />
+				</>
+			)}
+			{dropped ? (
+				<p style={{ margin: "var(--space-4) 0 0", ...muted }}>{dropped}</p>
+			) : null}
+		</Panel>
+	);
+}
+
 function Detail({
 	detail,
 	labels,
@@ -449,6 +552,10 @@ function Detail({
 					)}
 				</p>
 			)}
+
+			{QUALITY_PLUGINS.has(detail.name) ? (
+				<HowItJudged name={detail.name} quality={detail.quality ?? null} />
+			) : null}
 
 			<Panel title="Failure rate by week">
 				<FailureRateChart weeks={detail.weeks} />

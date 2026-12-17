@@ -146,6 +146,65 @@ describe("DELETE /auth/account when the account owns orgs", () => {
 		expect(await count()).toBe(0);
 	});
 
+	// session_quality (ONL-374) cascades the same two ways. Pinned on both
+	// paths: the anonymize path keeps the users row, so there only the
+	// explicit DELETE FROM session_summaries reaches it.
+	const reportQuality = async () => {
+		const machine = await createMachineToken(db(), ada.id, "laptop");
+		await putSessionSummaries(db(), ada.id, machine.id, [
+			{
+				session_id: "s1",
+				started_at: "2026-01-01T00:00:00.000Z",
+				ended_at: null,
+				event_count: 10,
+				counts_by_prefix: { tribunal: 10 },
+				counts_by_project: {},
+				plugins: ["tribunal"],
+				prompts: 1,
+				compactions: 0,
+				quality: { "tribunal.run.accepted": 1, "tribunal.score.b8": 1 },
+			},
+		]);
+	};
+	const qualityRows = async () =>
+		(
+			await db()
+				.prepare("SELECT COUNT(*) AS n FROM session_quality")
+				.first<{ n: number }>()
+		)?.n;
+
+	it("deletes the account's session_quality rows", async () => {
+		await reportQuality();
+		expect(await qualityRows()).toBe(2);
+
+		const response = await deleteAccount(ada.token);
+
+		expect(response.status).toBe(200);
+		expect(await getUserById(db(), ada.id)).toBeNull();
+		expect(await qualityRows()).toBe(0);
+	});
+
+	it("deletes the session_quality rows of an account it anonymizes", async () => {
+		const orgId = await createOrg(ada.token, "Acme");
+		await addMembership(db(), orgId, bob.id, "owner");
+		await createLessonsWithFeed(
+			db(),
+			ada.id,
+			[lesson({ visibility: "org" }) as TLesson],
+			orgId,
+		);
+		await reportQuality();
+		expect(await qualityRows()).toBe(2);
+
+		const response = await deleteAccount(ada.token);
+
+		expect(response.status).toBe(200);
+		// Anonymized, not deleted: the row stays, so the cascade from users
+		// never fires and this is the summaries' cascade alone.
+		expect(await getUserById(db(), ada.id)).not.toBeNull();
+		expect(await qualityRows()).toBe(0);
+	});
+
 	it("deletes the account once the sole-owned org is deleted", async () => {
 		const orgId = await createOrg(ada.token, "Solo");
 		expect((await deleteAccount(ada.token)).status).toBe(409);

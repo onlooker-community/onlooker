@@ -3,6 +3,12 @@ import { onlookerDir } from "./config";
 import { CliError } from "./errors";
 import { logParts, readLog } from "./log-segments";
 import { RUN_EVENTS, runOf, type TimingRecord } from "./plugin-timing";
+import {
+	QUALITY_EVENTS,
+	type QualityRecord,
+	qualityOf,
+	THRESHOLD_EVENT,
+} from "./quality";
 import type { EventEnvelope } from "./sessions";
 
 /**
@@ -478,6 +484,17 @@ export type OnPrompt = (sessionId: string, text: string) => void;
  */
 export type OnTiming = (sessionId: string, run: TimingRecord) => void;
 
+/**
+ * The fields of one tribunal or assayer event, for quality alone (ONL-374).
+ *
+ * The sixth payload read, under the same rule: nothing of it reaches
+ * `EventEnvelope`. It goes to a callback that only `sync` passes, and only
+ * after `onlooker quality on`, and only for quality.ts's `QUALITY_EVENTS` and
+ * the `THRESHOLD_EVENT` they join to. `qualityOf` reads an allowlist of
+ * fields per event, and the task id it keeps is used for that join alone.
+ */
+export type OnQuality = (sessionId: string, record: QualityRecord) => void;
+
 /** What one pass over `logs/onlooker-events.jsonl` found for session reporting. */
 export interface EventLogEnvelopes {
 	/**
@@ -523,8 +540,10 @@ async function* emptyEnvelopes(): AsyncGenerator<EventEnvelope> {}
  * `subordinateOf`), and `working_directory`, `git_branch`, `git_commit` and
  * `parent_session_id` when it passes `onGitStart` (see `GitStart`); on
  * `session.prompt`, `input_summary` when it passes `onPrompt` (see
- * `OnPrompt`); and on a run event, `duration_ms`, `outcome` and `skip_reason`
- * when it passes `onTiming` (see `OnTiming`). Only `event_type`, `session_id`, `timestamp`,
+ * `OnPrompt`); on a run event, `duration_ms`, `outcome` and `skip_reason`
+ * when it passes `onTiming` (see `OnTiming`); and on a tribunal or assayer
+ * event, the fields `qualityOf` allows when it passes `onQuality` (see
+ * `OnQuality`). Only `event_type`, `session_id`, `timestamp`,
  * `machine_id`, `plugin`, `plugin_version`, `project` and `project_basis` are
  * pulled off each parsed line - all envelope fields, which is what keeps the
  * payload-safety boundary this projection draws intact. The list is
@@ -551,6 +570,7 @@ async function* streamEnvelopes(
 		onPrompt?: OnPrompt;
 		onGitStart?: (start: GitStart) => void;
 		onTiming?: OnTiming;
+		onQuality?: OnQuality;
 	} = {},
 ): AsyncGenerator<EventEnvelope> {
 	try {
@@ -638,6 +658,19 @@ async function* streamEnvelopes(
 				}
 			}
 
+			// And for quality (ONL-374): with it off, or on any event that
+			// isn't tribunal's or assayer's, the payload isn't looked at.
+			// assayer.audit.complete can reach both this and timing's read
+			// above; each takes only its own fields.
+			if (
+				callbacks.onQuality &&
+				(QUALITY_EVENTS.has(record.event_type) ||
+					record.event_type === THRESHOLD_EVENT)
+			) {
+				const read = qualityOf(record.event_type, record.payload);
+				if (read) callbacks.onQuality(record.session_id, read);
+			}
+
 			yield {
 				event_type: record.event_type,
 				session_id: record.session_id,
@@ -689,6 +722,7 @@ export async function readEventEnvelopes(
 		onPrompt?: OnPrompt;
 		onGitStart?: (start: GitStart) => void;
 		onTiming?: OnTiming;
+		onQuality?: OnQuality;
 	} = {},
 ): Promise<EventLogEnvelopes> {
 	const path = join(onlookerDir(env), "logs", "onlooker-events.jsonl");
