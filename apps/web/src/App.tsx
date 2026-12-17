@@ -9,6 +9,7 @@ import { monitor } from "./monitoring";
 import AcceptInvitePage from "./pages/AcceptInvitePage";
 import ActivityPage from "./pages/ActivityPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
+import GatesPage from "./pages/GatesPage";
 import HomePage from "./pages/HomePage";
 import LessonDetail from "./pages/LessonDetail";
 import LessonsPage from "./pages/LessonsPage";
@@ -322,6 +323,14 @@ export default function App() {
 							element={
 								<Protected>
 									<PluginDetailPage />
+								</Protected>
+							}
+						/>
+						<Route
+							path="/gates"
+							element={
+								<Protected>
+									<GatesPage />
 								</Protected>
 							}
 						/>

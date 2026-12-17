@@ -1,37 +1,14 @@
 import type { PluginWeek } from "../api/pluginsApi";
 import { percent, weeklyRates } from "../lib/pluginTrend";
 import { PALETTE } from "./palette";
+import { BAR, GAP, HEIGHT, HIDDEN, weekLabel } from "./weekBars";
 
 // One plugin's failure rate, one bar per week (ONL-327). Bar height is the
 // share of sessions that failed. The session count sits under each bar, so a
 // 100% week built on one session reads as thin rather than alarming.
 
-const BAR = 32;
-const GAP = 8;
-const HEIGHT = 120;
 /** So a week that ran without failing still shows a bar, distinct from a gap. */
 const FLOOR = 2;
-
-// The same visually-hidden recipe SessionsPage uses.
-const HIDDEN = {
-	position: "absolute",
-	width: "1px",
-	height: "1px",
-	margin: "-1px",
-	padding: 0,
-	overflow: "hidden",
-	clip: "rect(0, 0, 0, 0)",
-	whiteSpace: "nowrap",
-	border: 0,
-} as const;
-
-function weekLabel(weekStart: string): string {
-	// A local date, not an instant: no "Z", so the reader's zone doesn't move it.
-	return new Date(`${weekStart}T00:00:00`).toLocaleDateString(undefined, {
-		month: "short",
-		day: "numeric",
-	});
-}
 
 export default function FailureRateChart({ weeks }: { weeks: PluginWeek[] }) {
 	const rates = weeklyRates(weeks);

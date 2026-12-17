@@ -553,6 +553,34 @@ const PROFILES: Record<
 		types: { "tribunal.gate.errored": 1, "tool.file.read": 6 },
 		plugins: ["tribunal"],
 	},
+	// ONL-371's Gates page: compass passing, holding (and once overridden), and
+	// unable to decide. compass rather than customs, which the inventory keeps
+	// silent for the Plugins page's silent line.
+	compassPassed: {
+		types: {
+			"compass.check.passed": 12,
+			"compass.check.skipped": 4,
+			"tool.file.read": 20,
+		},
+		plugins: ["compass"],
+	},
+	compassHeld: {
+		types: {
+			"compass.check.passed": 9,
+			"compass.check.failed": 2,
+			"compass.check.overridden": 1,
+			"tool.file.read": 18,
+		},
+		plugins: ["compass"],
+	},
+	compassErrored: {
+		types: {
+			"compass.check.passed": 5,
+			"compass.check.errored": 3,
+			"tool.file.read": 10,
+		},
+		plugins: ["compass"],
+	},
 	// ONL-368: never fails, only gets slower.
 	cartographer: {
 		types: { "cartographer.audit.complete": 2, "tool.file.read": 8 },
@@ -704,6 +732,24 @@ function trendRows(): SessionRow[] {
 			10,
 			"tribunalRan",
 			[[P.unnamed, "remote", 20]],
+		]);
+	}
+	// compass, for the Gates page (ONL-371): passes every fourth day, a hold
+	// one time in three, and errors in the last four weeks only, so the lead
+	// has a "couldn't decide" to put first.
+	for (let day = 9; day <= 81; day += 4) {
+		const n = (day - 9) / 4;
+		rows.push([
+			"seed-laptop",
+			day,
+			10,
+			15,
+			day < 28 && n % 2 === 1
+				? "compassErrored"
+				: n % 3 === 0
+					? "compassHeld"
+					: "compassPassed",
+			[[P.onlookerSsh, "remote", 30]],
 		]);
 	}
 	// cartographer: two audits a session, every other day, for timing alone.

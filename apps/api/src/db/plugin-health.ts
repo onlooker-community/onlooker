@@ -221,7 +221,12 @@ export const WINDOW_SQL = `SELECT machine_id, session_id, started_at,
 	WHERE user_id = ? AND started_at >= ?
 	ORDER BY started_at DESC`;
 
-interface WindowRow {
+/**
+ * The window's reads and row handling are shared with the Gates page
+ * (db/gates.ts), so both pages count the same twelve weeks and skip the same
+ * bad rows.
+ */
+export interface WindowRow {
 	machine_id: string;
 	session_id: string;
 	started_at: string;
@@ -232,7 +237,7 @@ interface WindowRow {
 	plugin_versions: string | null;
 }
 
-interface MachineRow {
+export interface MachineRow {
 	id: string;
 	name: string;
 	revoked_at: string | null;
@@ -250,7 +255,7 @@ interface StoredInventory {
 	plugins: { id: string; scopes: StoredScope[] }[];
 }
 
-interface Reporting {
+export interface Reporting {
 	id: string;
 	name: string;
 	inventory_at: string;
@@ -258,9 +263,11 @@ interface Reporting {
 }
 
 /** One session in the window, classified once for every plugin. */
-interface Placed {
+export interface Placed {
 	week: string;
 	row: WindowRow;
+	/** counts_by_type, parsed; empty for a CLI older than 2.12.0. */
+	byType: Record<string, number>;
 	tallies: Map<string, PluginTally>;
 	/**
 	 * Every name the session carried in any form: types, prefixes, and the
@@ -273,7 +280,7 @@ interface Placed {
 
 const byName = (a: string, b: string) => a.localeCompare(b);
 
-async function readWindow(
+export async function readWindow(
 	db: D1Database,
 	userId: string,
 	weeks: string[],
@@ -285,7 +292,7 @@ async function readWindow(
 	return results ?? [];
 }
 
-async function readMachines(
+export async function readMachines(
 	db: D1Database,
 	userId: string,
 ): Promise<MachineRow[]> {
@@ -304,7 +311,7 @@ async function readMachines(
  * doesn't parse is still a report, but not one this can read, so it's left
  * out rather than counted as "nothing installed".
  */
-function reporting(rows: MachineRow[]): Reporting[] {
+export function reporting(rows: MachineRow[]): Reporting[] {
 	return rows.flatMap((row) => {
 		if (row.revoked_at !== null || row.removed_at !== null) return [];
 		if (!row.inventory || !row.inventory_at) return [];
@@ -337,7 +344,11 @@ function reporting(rows: MachineRow[]): Reporting[] {
 	});
 }
 
-function place(rows: WindowRow[], weeks: string[], tz: string): Placed[] {
+export function place(
+	rows: WindowRow[],
+	weeks: string[],
+	tz: string,
+): Placed[] {
 	const inWindow = new Set(weeks);
 	return rows.flatMap((row) => {
 		// A row a machine's CLI wrote badly skips itself, the same understate-
@@ -364,7 +375,7 @@ function place(rows: WindowRow[], weeks: string[], tz: string): Placed[] {
 		const heard = new Set<string>([...Object.keys(prefixes), ...plugins]);
 		const tallies = pluginTallies(byType);
 		for (const name of tallies.keys()) heard.add(name);
-		return [{ week, row, tallies, heard }];
+		return [{ week, row, byType, tallies, heard }];
 	});
 }
 
@@ -373,7 +384,7 @@ function place(rows: WindowRow[], weeks: string[], tz: string): Placed[] {
  * object with a known basis is left out rather than thrown on: the session is
  * still worth listing without it.
  */
-function projectsOf(stored: string | null): FailedSession["projects"] {
+export function projectsOf(stored: string | null): FailedSession["projects"] {
 	try {
 		const parsed = JSON.parse(stored ?? "{}") as Record<string, unknown>;
 		return Object.entries(parsed).flatMap(([key, value]) => {

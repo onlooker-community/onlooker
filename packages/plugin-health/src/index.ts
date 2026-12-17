@@ -1,4 +1,15 @@
 export {
+	emptyGateTally,
+	GATE_OUTCOMES,
+	GATE_TYPE_OUTCOMES,
+	GATES,
+	type Gate,
+	type GateOutcome,
+	type GateTally,
+	gateOutcomeOf,
+	gateTallies,
+} from "./gates";
+export {
 	EMITTERS,
 	type InventoryLike,
 	installedOnlookerPlugins,
