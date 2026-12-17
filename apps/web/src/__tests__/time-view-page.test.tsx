@@ -13,7 +13,7 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "../api/sessionsApi";
-import SessionViewTabs from "../components/SessionViewTabs";
+import { SessionViewTabs } from "../components/ViewTabs";
 import SessionsTimePage from "../pages/SessionsTimePage";
 
 vi.mock("../auth", () => ({

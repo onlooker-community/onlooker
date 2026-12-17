@@ -3,8 +3,12 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { auth } from "./auth";
 import AppShell from "./components/AppShell";
 import ErrorBoundary from "./components/ErrorBoundary";
-import SessionViewTabs from "./components/SessionViewTabs";
 import { Button, Loading } from "./components/ui";
+import {
+	PluginViewTabs,
+	ProjectViewTabs,
+	SessionViewTabs,
+} from "./components/ViewTabs";
 import { monitor } from "./monitoring";
 import AcceptInvitePage from "./pages/AcceptInvitePage";
 import ActivityPage from "./pages/ActivityPage";
@@ -314,6 +318,7 @@ export default function App() {
 							path="/plugins"
 							element={
 								<Protected>
+									<PluginViewTabs />
 									<PluginsPage />
 								</Protected>
 							}
@@ -330,6 +335,7 @@ export default function App() {
 							path="/gates"
 							element={
 								<Protected>
+									<PluginViewTabs />
 									<GatesPage />
 								</Protected>
 							}
@@ -338,6 +344,7 @@ export default function App() {
 							path="/projects"
 							element={
 								<Protected>
+									<ProjectViewTabs />
 									<ProjectsPage />
 								</Protected>
 							}
@@ -354,6 +361,7 @@ export default function App() {
 							path="/spend"
 							element={
 								<Protected>
+									<ProjectViewTabs />
 									<SpendPage />
 								</Protected>
 							}

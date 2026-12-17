@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
@@ -38,13 +38,18 @@ describe("/machines", () => {
 		expect(await screen.findByLabelText(/machine name/i)).toBeDefined();
 		// The shell, not just the page: /machines is the first route to mount
 		// AppShell, so this is where a missing wrapper would show up.
-		expect(screen.getByRole("navigation", { name: /sections/i })).toBeDefined();
+		const bar = screen.getByRole("navigation", { name: /sections/i });
+		expect(
+			screen.getByRole("heading", { level: 1, name: "Machines" }),
+		).toBeDefined();
+		// Machines lives in the closed account menu since ONL-372, so nothing in
+		// the bar may claim to be the current page.
 		await waitFor(() =>
 			expect(
-				screen
-					.getByRole("link", { name: /machines/i })
-					.getAttribute("aria-current"),
-			).toBe("page"),
+				within(bar)
+					.getAllByRole("link")
+					.filter((link) => link.getAttribute("aria-current") === "page"),
+			).toEqual([]),
 		);
 	});
 });
