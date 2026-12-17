@@ -1,3 +1,8 @@
+import {
+	gateTallies,
+	isValidQuality,
+	type QualityCounts,
+} from "@onlooker/plugin-health";
 import { ZLesson } from "@onlooker-community/lesson-contract";
 import { roleOf } from "@onlooker-community/schema/event-roles";
 import { describe, expect, it } from "vitest";
@@ -421,9 +426,62 @@ describe("seed sessions", () => {
 		]);
 	});
 
+	// ONL-374: quality counts the API would store, agreeing with the events
+	// the session logged, so both plugin pages chart something under pnpm dev.
+	it("gives tribunal and assayer sessions quality the API would store", () => {
+		const judged = all.filter((s) => s.body.quality !== undefined);
+		const plugins = new Set<string>();
+		const sumOf = (q: QualityCounts, prefix: string) =>
+			Object.entries(q)
+				.filter(([name]) => name.startsWith(prefix))
+				.reduce((n, [, v]) => n + (v ?? 0), 0);
+		for (const s of judged) {
+			const q = s.body.quality as QualityCounts;
+			expect(isValidQuality(q)).toBe(true);
+			const types = s.body.counts_by_type ?? {};
+			for (const name of Object.keys(q)) plugins.add(name.split(".")[0]);
+			expect(sumOf(q, "tribunal.run.")).toBe(
+				types["tribunal.session.complete"] ?? 0,
+			);
+			expect(sumOf(q, "tribunal.blocked.")).toBe(
+				types["tribunal.gate.blocked"] ?? 0,
+			);
+			expect(sumOf(q, "assayer.audit.")).toBe(
+				types["assayer.audit.complete"] ?? 0,
+			);
+		}
+		expect([...plugins].sort()).toEqual(["assayer", "tribunal"]);
+		// The threshold band is drawn only where a week's runs disagree.
+		expect(
+			judged.some(
+				(s) =>
+					s.body.quality?.["tribunal.threshold.min"] !==
+					s.body.quality?.["tribunal.threshold.max"],
+			),
+		).toBe(true);
+	});
+
 	it("gives every session a unique id", () => {
 		const ids = all.map((s) => s.body.session_id);
 		expect(new Set(ids).size).toBe(ids.length);
+	});
+
+	// ONL-371: the Gates page's last four weeks need a hold, a pass and an
+	// error, so its lead puts "couldn't decide" first and recent holds has rows.
+	it("gives the Gates page holds, passes and errors in the last four weeks", () => {
+		const recent = { blocked: 0, passed: 0, errored: 0 };
+		for (const s of all) {
+			const age = (NOW.getTime() - Date.parse(s.body.started_at)) / 86_400_000;
+			if (age >= 28) continue;
+			for (const tally of gateTallies(s.body.counts_by_type ?? {}).values()) {
+				recent.blocked += tally.blocked;
+				recent.passed += tally.passed;
+				recent.errored += tally.errored;
+			}
+		}
+		expect(recent.blocked).toBeGreaterThan(0);
+		expect(recent.passed).toBeGreaterThan(0);
+		expect(recent.errored).toBeGreaterThan(0);
 	});
 });
 

@@ -8,8 +8,9 @@ import { isTimeZone } from "../utils/weeks.js";
 /**
  * Required, and never defaulted to UTC: UTC weeks would quietly disagree with
  * every other page in the app, which splits days in the reader's own zone.
+ * Shared with /api/gates.
  */
-function readTimeZone(request: Request): string {
+export function readTimeZone(request: Request): string {
 	const tz = new URL(request.url).searchParams.get("tz") ?? "";
 	if (!isTimeZone(tz)) {
 		throw new ApiError(

@@ -102,15 +102,60 @@ describe("AppShell", () => {
 	// Without this the nav is seven identical links and nothing says which of
 	// them you are looking at - to a screen reader, nothing says it at all.
 	it("marks the surface the user is on", () => {
-		renderShell("/machines");
+		renderShell("/sessions");
 		expect(
 			screen
-				.getByRole("link", { name: /machines/i })
+				.getByRole("link", { name: /sessions/i })
 				.getAttribute("aria-current"),
 		).toBe("page");
 		expect(
 			screen
 				.getByRole("link", { name: /lessons/i })
+				.getAttribute("aria-current"),
+		).toBeNull();
+	});
+
+	// ONL-372. Nine product links became six: Gates and Spend are tabs on
+	// Plugins and Projects, and Machines is in the account menu.
+	it("puts six product links in the bar, in order", () => {
+		renderShell();
+		const bar = screen.getByRole("navigation", { name: "Sections" });
+		const labels = within(bar)
+			.getAllByRole("link")
+			.filter((link) => link.getAttribute("href") !== "/")
+			.map((link) => link.textContent);
+		expect(labels).toEqual([
+			"Home",
+			"Lessons",
+			"Activity",
+			"Sessions",
+			"Plugins",
+			"Projects",
+		]);
+	});
+
+	// NavLink would mark nothing here: /gates is not under /plugins.
+	it("marks the group's link on a page reached by its tabs", () => {
+		renderShell("/gates");
+		expect(
+			screen
+				.getByRole("link", { name: /plugins/i })
+				.getAttribute("aria-current"),
+		).toBe("page");
+		expect(screen.queryByRole("link", { name: /gates/i })).toBeNull();
+		expect(screen.queryByRole("link", { name: /spend/i })).toBeNull();
+	});
+
+	it("marks a section's own children, as NavLink did", () => {
+		renderShell("/plugins/compass");
+		expect(
+			screen
+				.getByRole("link", { name: /plugins/i })
+				.getAttribute("aria-current"),
+		).toBe("page");
+		expect(
+			screen
+				.getByRole("link", { name: /projects/i })
 				.getAttribute("aria-current"),
 		).toBeNull();
 	});
@@ -129,8 +174,8 @@ describe("AppShell", () => {
 	// link sitting above a divider read as two rules. Weight is still a cue
 	// that is not hue alone.
 	it("shows the current section in bold, with no underline", () => {
-		renderShell("/machines");
-		const current = screen.getByRole("link", { name: /machines/i });
+		renderShell("/sessions");
+		const current = screen.getByRole("link", { name: /sessions/i });
 		const other = screen.getByRole("link", { name: /lessons/i });
 		expect(current.style.fontWeight).toBe("700");
 		expect(other.style.fontWeight).toBe("400");
@@ -186,8 +231,8 @@ describe("AppShell", () => {
 		renderShell();
 		openAccountMenu();
 		const icons = document.querySelectorAll("img.pixel-icon");
-		// The wordmark plus eleven nav links; Spend is the eleventh (ONL-343).
-		expect(icons.length).toBe(12);
+		// The wordmark, six bar links and four in the account menu (ONL-372).
+		expect(icons.length).toBe(11);
 		// Array.from, not a bare for-of: the project's `lib` has no DOM.Iterable,
 		// so NodeListOf<Element> is not directly iterable under this tsconfig.
 		for (const img of Array.from(icons)) {
@@ -199,7 +244,7 @@ describe("AppShell", () => {
 		const wordmark = screen.getByRole("link", { name: /onlooker/i });
 		const sizes = Array.from(icons).map((img) => img.getAttribute("width"));
 		expect(wordmark.querySelector("img")?.getAttribute("width")).toBe("32");
-		expect(sizes.filter((w) => w === "16").length).toBe(11);
+		expect(sizes.filter((w) => w === "16").length).toBe(10);
 	});
 });
 
@@ -221,7 +266,7 @@ describe("the account menu", () => {
 		expect(screen.queryByRole("button", { name: /sign out/i })).toBeNull();
 	});
 
-	it("opens to Orgs, Settings, Profile and Sign out", () => {
+	it("opens to Machines, Orgs, Settings, Profile and Sign out", () => {
 		renderShell();
 		openAccountMenu();
 
@@ -232,6 +277,7 @@ describe("the account menu", () => {
 		const menu = accountMenu() as HTMLElement;
 		expect(menu).not.toBeNull();
 		for (const [label, to] of [
+			["Machines", "/machines"],
 			["Orgs", "/orgs"],
 			["Settings", "/settings"],
 			["Profile", "/profile"],
@@ -317,10 +363,13 @@ describe("the header's menu toggle", () => {
 		// Every section, not just the product ones: the collapsed layout is
 		// the ONLY way to reach Settings and Profile at that width.
 		for (const label of [
+			"Home",
 			"Lessons",
-			"Machines",
 			"Activity",
 			"Sessions",
+			"Plugins",
+			"Projects",
+			"Machines",
 			"Orgs",
 			"Settings",
 			"Profile",
@@ -330,6 +379,14 @@ describe("the header's menu toggle", () => {
 					name: new RegExp(label, "i"),
 				}),
 			).toBeTruthy();
+		}
+		// Reached through Plugins' and Projects' tabs, as in the bar (ONL-372).
+		for (const label of ["Gates", "Spend"]) {
+			expect(
+				within(menu as HTMLElement).queryByRole("link", {
+					name: new RegExp(label, "i"),
+				}),
+			).toBeNull();
 		}
 	});
 

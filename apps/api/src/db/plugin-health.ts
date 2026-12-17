@@ -6,12 +6,16 @@ import {
 	EMITTERS,
 	emptyBucketed,
 	installedOnlookerPlugins,
+	isQualityMetric,
 	merge,
 	ONLOOKER_MARKETPLACE,
 	PERIOD_WEEKS,
 	PLUGIN_VERSION_PATTERN,
 	type PluginTally,
 	pluginTallies,
+	QUALITY_PLUGINS,
+	type QualityCounts,
+	type QualityMetric,
 } from "@onlooker/plugin-health";
 import { readFrom, weekOf, windowWeeks } from "../utils/weeks.js";
 
@@ -177,7 +181,49 @@ export interface PluginDetail {
 	reporting_machines: number;
 	/** Null on the same terms as PluginHealth's `timing`. */
 	timing: PluginTimingDetail | null;
+	/**
+	 * How the plugin judged work (ONL-374), only for a plugin in
+	 * QUALITY_PLUGINS: absent for every other, so the page can tell "this
+	 * plugin isn't covered" from "quality is off". Null when no session in the
+	 * window carried a row of it, which the page reads as needing `onlooker
+	 * quality on`. Never weeks of zeros in its place.
+	 */
+	quality?: PluginQuality | null;
 }
+
+/**
+ * One week's quality counts for one plugin (ONL-374). Counts only, like
+ * TimingWeek: the web reads medians and rates from them with
+ * @onlooker/plugin-health, so a wording or rule change needs no API deploy.
+ */
+export interface QualityWeek {
+	week_start: string;
+	/** Sessions in the week with at least one of this plugin's rows. */
+	sessions: number;
+	/**
+	 * Each metric over those sessions: summed, except the three in
+	 * QUALITY_EXTREMES. Zero counts are left out, so a week with no sessions
+	 * is `{}`.
+	 */
+	counts: QualityCounts;
+}
+
+export interface PluginQuality {
+	/** The window's twelve weeks, oldest first, every one present. */
+	weeks: QualityWeek[];
+}
+
+/**
+ * The metrics a week takes the extreme of rather than the sum. A week's
+ * longest run is the longest of its sessions', not their total, and its
+ * threshold band runs from the lowest line any run used to the highest.
+ * Every other metric is a count, and counts add.
+ */
+export const QUALITY_EXTREMES: Partial<Record<QualityMetric, "max" | "min">> = {
+	"tribunal.iterations.max": "max",
+	"tribunal.threshold.min": "min",
+	"tribunal.threshold.max": "max",
+};
 
 /** How many of the slowest sessions the detail read lists. */
 export const SLOWEST_RUNS = 4;
@@ -200,6 +246,29 @@ export const TIMING_SQL = `SELECT t.machine_id, t.session_id,
 	  AND t.user_id = ? AND t.outcome = 'ok'
 	GROUP BY t.machine_id, t.session_id, plugin`;
 
+/**
+ * Each session's quality rows for one plugin (ONL-374), its metrics being the
+ * ones named `${plugin}.…`. Driven from session_summaries for the reason
+ * TIMING_SQL is, so the rows are reached by session_quality_session_idx and
+ * scoped by user twice over. Weeks are placed in the reader's zone by place(),
+ * as the failure and timing weeks are, so this returns rows, not sums.
+ * Exported for the query-plan test.
+ */
+export const QUALITY_SQL = `SELECT q.machine_id, q.session_id, q.metric, q.value
+	FROM session_summaries s
+	JOIN session_quality q
+	  ON q.machine_id = s.machine_id AND q.session_id = s.session_id
+	WHERE s.user_id = ? AND s.started_at >= ?
+	  AND q.user_id = ?
+	  AND substr(q.metric, 1, instr(q.metric, '.') - 1) = ?`;
+
+interface QualityRow {
+	machine_id: string;
+	session_id: string;
+	metric: string;
+	value: number;
+}
+
 interface TimingRow {
 	machine_id: string;
 	session_id: string;
@@ -221,7 +290,12 @@ export const WINDOW_SQL = `SELECT machine_id, session_id, started_at,
 	WHERE user_id = ? AND started_at >= ?
 	ORDER BY started_at DESC`;
 
-interface WindowRow {
+/**
+ * The window's reads and row handling are shared with the Gates page
+ * (db/gates.ts), so both pages count the same twelve weeks and skip the same
+ * bad rows.
+ */
+export interface WindowRow {
 	machine_id: string;
 	session_id: string;
 	started_at: string;
@@ -232,7 +306,7 @@ interface WindowRow {
 	plugin_versions: string | null;
 }
 
-interface MachineRow {
+export interface MachineRow {
 	id: string;
 	name: string;
 	revoked_at: string | null;
@@ -250,7 +324,7 @@ interface StoredInventory {
 	plugins: { id: string; scopes: StoredScope[] }[];
 }
 
-interface Reporting {
+export interface Reporting {
 	id: string;
 	name: string;
 	inventory_at: string;
@@ -258,9 +332,11 @@ interface Reporting {
 }
 
 /** One session in the window, classified once for every plugin. */
-interface Placed {
+export interface Placed {
 	week: string;
 	row: WindowRow;
+	/** counts_by_type, parsed; empty for a CLI older than 2.12.0. */
+	byType: Record<string, number>;
 	tallies: Map<string, PluginTally>;
 	/**
 	 * Every name the session carried in any form: types, prefixes, and the
@@ -273,7 +349,7 @@ interface Placed {
 
 const byName = (a: string, b: string) => a.localeCompare(b);
 
-async function readWindow(
+export async function readWindow(
 	db: D1Database,
 	userId: string,
 	weeks: string[],
@@ -285,7 +361,7 @@ async function readWindow(
 	return results ?? [];
 }
 
-async function readMachines(
+export async function readMachines(
 	db: D1Database,
 	userId: string,
 ): Promise<MachineRow[]> {
@@ -304,7 +380,7 @@ async function readMachines(
  * doesn't parse is still a report, but not one this can read, so it's left
  * out rather than counted as "nothing installed".
  */
-function reporting(rows: MachineRow[]): Reporting[] {
+export function reporting(rows: MachineRow[]): Reporting[] {
 	return rows.flatMap((row) => {
 		if (row.revoked_at !== null || row.removed_at !== null) return [];
 		if (!row.inventory || !row.inventory_at) return [];
@@ -337,7 +413,11 @@ function reporting(rows: MachineRow[]): Reporting[] {
 	});
 }
 
-function place(rows: WindowRow[], weeks: string[], tz: string): Placed[] {
+export function place(
+	rows: WindowRow[],
+	weeks: string[],
+	tz: string,
+): Placed[] {
 	const inWindow = new Set(weeks);
 	return rows.flatMap((row) => {
 		// A row a machine's CLI wrote badly skips itself, the same understate-
@@ -364,7 +444,7 @@ function place(rows: WindowRow[], weeks: string[], tz: string): Placed[] {
 		const heard = new Set<string>([...Object.keys(prefixes), ...plugins]);
 		const tallies = pluginTallies(byType);
 		for (const name of tallies.keys()) heard.add(name);
-		return [{ week, row, tallies, heard }];
+		return [{ week, row, byType, tallies, heard }];
 	});
 }
 
@@ -373,7 +453,7 @@ function place(rows: WindowRow[], weeks: string[], tz: string): Placed[] {
  * object with a known basis is left out rather than thrown on: the session is
  * still worth listing without it.
  */
-function projectsOf(stored: string | null): FailedSession["projects"] {
+export function projectsOf(stored: string | null): FailedSession["projects"] {
 	try {
 		const parsed = JSON.parse(stored ?? "{}") as Record<string, unknown>;
 		return Object.entries(parsed).flatMap(([key, value]) => {
@@ -602,6 +682,73 @@ function timingDetail(
 	};
 }
 
+async function readQuality(
+	db: D1Database,
+	userId: string,
+	name: string,
+	weeks: string[],
+): Promise<QualityRow[]> {
+	const { results } = await db
+		.prepare(QUALITY_SQL)
+		.bind(userId, readFrom(weeks[0]), userId, name)
+		.all<QualityRow>();
+	return results ?? [];
+}
+
+/**
+ * One plugin's quality by week, or null when no placed session carried a
+ * row of it. A row whose session isn't placed (outside the window, or a
+ * summary that didn't parse) is left out, by the rule timedByPlugin applies.
+ * A row that isn't a known metric with a positive integer count is left out
+ * too: upload checked it, and it is checked again because a stored row is
+ * whatever the table holds, and one bad row must not cost the page.
+ */
+function qualityWeeks(
+	rows: QualityRow[],
+	placed: Placed[],
+	weeks: string[],
+): PluginQuality | null {
+	const bySession = new Map(
+		placed.map((p) => [sessionKey(p.row.machine_id, p.row.session_id), p]),
+	);
+	const byWeek = new Map(
+		weeks.map((week_start) => [
+			week_start,
+			{ sessions: new Set<string>(), counts: {} as QualityCounts },
+		]),
+	);
+	let any = false;
+	for (const row of rows) {
+		const key = sessionKey(row.machine_id, row.session_id);
+		const week = byWeek.get(bySession.get(key)?.week ?? "");
+		if (!week || !isQualityMetric(row.metric)) continue;
+		if (!Number.isSafeInteger(row.value) || row.value < 1) continue;
+		any = true;
+		week.sessions.add(key);
+		const was = week.counts[row.metric];
+		const rule = QUALITY_EXTREMES[row.metric];
+		week.counts[row.metric] =
+			was === undefined
+				? row.value
+				: rule === "max"
+					? Math.max(was, row.value)
+					: rule === "min"
+						? Math.min(was, row.value)
+						: was + row.value;
+	}
+	if (!any) return null;
+	return {
+		weeks: weeks.map((week_start) => {
+			const week = byWeek.get(week_start);
+			return {
+				week_start,
+				sessions: week?.sessions.size ?? 0,
+				counts: week?.counts ?? {},
+			};
+		}),
+	};
+}
+
 /** The home panel's rule (lib/pluginRollup.ts): only types the schema can't place. */
 function isUnclassified(t: PluginTally): boolean {
 	return (
@@ -687,10 +834,14 @@ export async function readPluginDetail(
 	at: { tz: string; now: Date },
 ): Promise<PluginDetail | null> {
 	const weeks = windowWeeks(at.now, at.tz);
-	const [rows, machineRows, timingRows] = await Promise.all([
+	// Quality is read only for the plugins it covers (ONL-374): any other
+	// name has no rows to find, and its detail carries no `quality` at all.
+	const covered = QUALITY_PLUGINS.has(name);
+	const [rows, machineRows, timingRows, qualityRows] = await Promise.all([
 		readWindow(db, userId, weeks),
 		readMachines(db, userId),
 		readTiming(db, userId, weeks),
+		covered ? readQuality(db, userId, name, weeks) : [],
 	]);
 	const placed = place(rows, weeks, at.tz);
 	const live = reporting(machineRows);
@@ -745,5 +896,6 @@ export async function readPluginDetail(
 			weeks,
 			names,
 		),
+		...(covered ? { quality: qualityWeeks(qualityRows, placed, weeks) } : {}),
 	};
 }

@@ -9,7 +9,7 @@
  * like a real account: each one is here because some view has a branch for it.
  */
 
-import { BUCKETS, bucketOf } from "@onlooker/plugin-health";
+import { BUCKETS, bucketOf, type QualityCounts } from "@onlooker/plugin-health";
 import type { TLesson } from "@onlooker-community/lesson-contract";
 import type {
 	BucketedInput,
@@ -337,6 +337,8 @@ export interface SessionBody {
 	tools?: SessionToolsInput;
 	/** Plugin run times (ONL-368). Absent when timing is off. */
 	timing?: SessionTimingInput;
+	/** How tribunal and assayer judged work (ONL-374). Absent when off. */
+	quality?: QualityCounts;
 }
 
 /** The laptop session that carries tool usage, by index in `sessions`. */
@@ -553,6 +555,58 @@ const PROFILES: Record<
 		types: { "tribunal.gate.errored": 1, "tool.file.read": 6 },
 		plugins: ["tribunal"],
 	},
+	// ONL-374's quality sections: tribunal judging two runs a session, once
+	// sending one back, and assayer auditing two final messages. qualityOf
+	// below gives each the counts these events would fold to.
+	tribunalJudged: {
+		types: {
+			"tribunal.session.start": 2,
+			"tribunal.session.complete": 2,
+			"tool.file.read": 8,
+		},
+		plugins: ["tribunal"],
+	},
+	tribunalSentBack: {
+		types: {
+			"tribunal.session.start": 2,
+			"tribunal.session.complete": 2,
+			"tribunal.gate.blocked": 1,
+			"tool.file.read": 8,
+		},
+		plugins: ["tribunal"],
+	},
+	assayerAudited: {
+		types: { "assayer.audit.complete": 2, "tool.file.read": 5 },
+		plugins: ["assayer"],
+	},
+	// ONL-371's Gates page: compass passing, holding (and once overridden), and
+	// unable to decide. compass rather than customs, which the inventory keeps
+	// silent for the Plugins page's silent line.
+	compassPassed: {
+		types: {
+			"compass.check.passed": 12,
+			"compass.check.skipped": 4,
+			"tool.file.read": 20,
+		},
+		plugins: ["compass"],
+	},
+	compassHeld: {
+		types: {
+			"compass.check.passed": 9,
+			"compass.check.failed": 2,
+			"compass.check.overridden": 1,
+			"tool.file.read": 18,
+		},
+		plugins: ["compass"],
+	},
+	compassErrored: {
+		types: {
+			"compass.check.passed": 5,
+			"compass.check.errored": 3,
+			"tool.file.read": 10,
+		},
+		plugins: ["compass"],
+	},
 	// ONL-368: never fails, only gets slower.
 	cartographer: {
 		types: { "cartographer.audit.complete": 2, "tool.file.read": 8 },
@@ -706,6 +760,61 @@ function trendRows(): SessionRow[] {
 			[[P.unnamed, "remote", 20]],
 		]);
 	}
+	// compass, for the Gates page (ONL-371): passes every fourth day, a hold
+	// one time in three, and errors in the last four weeks only, so the lead
+	// has a "couldn't decide" to put first.
+	for (let day = 9; day <= 81; day += 4) {
+		const n = (day - 9) / 4;
+		rows.push([
+			"seed-laptop",
+			day,
+			10,
+			15,
+			day < 28 && n % 2 === 1
+				? "compassErrored"
+				: n % 3 === 0
+					? "compassHeld"
+					: "compassPassed",
+			[[P.onlookerSsh, "remote", 30]],
+		]);
+	}
+	// tribunal and assayer, for ONL-374's quality sections. tribunal has to
+	// stay thin in the period before the recent one (roughly days 28-62), so
+	// the Plugins page keeps its "too few to say" case: three judged sessions
+	// recently, none in that period, and one every third day before it. Two
+	// of the three recent ones send a run back, so the outcome chart and score
+	// dots move in the last four weeks.
+	for (const day of [9, 16, 23]) {
+		rows.push([
+			"seed-laptop",
+			day,
+			11,
+			25,
+			day === 16 ? "tribunalJudged" : "tribunalSentBack",
+			[[P.onlookerSsh, "remote", 40]],
+		]);
+	}
+	for (let day = 64; day <= 82; day += 3) {
+		rows.push([
+			"seed-laptop",
+			day,
+			11,
+			25,
+			"tribunalJudged",
+			[[P.onlookerSsh, "remote", 40]],
+		]);
+	}
+	// assayer: two audits a session, every third day.
+	for (let day = 8; day <= 83; day += 3) {
+		rows.push([
+			"seed-laptop",
+			day,
+			13,
+			20,
+			"assayerAudited",
+			[[P.onlookerSsh, "remote", 30]],
+		]);
+	}
 	// cartographer: two audits a session, every other day, for timing alone.
 	for (let day = 7; day <= 83; day += 2) {
 		rows.push([
@@ -792,6 +901,61 @@ function timingOf(
 	}
 }
 
+/**
+ * The quality counts (ONL-374) each judging profile's events fold to. Every
+ * fifth tribunal session ran one rubric at the default 0.75 and one at 0.8,
+ * so a week's threshold band shows; assayer contradicts a claim in one
+ * session in four.
+ */
+function qualityOf(
+	profile: keyof typeof PROFILES,
+	index: number,
+): QualityCounts | undefined {
+	const banded = index % 5 === 0;
+	switch (profile) {
+		case "tribunalJudged":
+			return {
+				"tribunal.run.accepted": 2,
+				...(index % 2 === 0
+					? { "tribunal.score.b8": 2 }
+					: { "tribunal.score.b8": 1, "tribunal.score.b9": 1 }),
+				"tribunal.iterations.sum": 2,
+				"tribunal.iterations.max": 1,
+				"tribunal.threshold.min": 750,
+				"tribunal.threshold.max": banded ? 800 : 750,
+			};
+		case "tribunalSentBack":
+			return {
+				"tribunal.run.accepted": 1,
+				"tribunal.run.rejected": 1,
+				"tribunal.score.b5": 1,
+				"tribunal.score.b8": 1,
+				"tribunal.iterations.sum": 2,
+				"tribunal.iterations.max": 1,
+				"tribunal.threshold.min": 750,
+				"tribunal.threshold.max": banded ? 800 : 750,
+				"tribunal.blocked.low_score": 1,
+			};
+		case "assayerAudited": {
+			const contradicted = index % 4 === 0 ? 1 : 0;
+			return {
+				...(contradicted
+					? {
+							"assayer.audit.contradictions_found": 1,
+							"assayer.audit.clean": 1,
+							"assayer.claims.contradicted": 1,
+						}
+					: { "assayer.audit.clean": 2 }),
+				"assayer.claims.total": 9,
+				"assayer.claims.corroborated": 6 - contradicted,
+				"assayer.claims.unverified": 2,
+			};
+		}
+		default:
+			return undefined;
+	}
+}
+
 function prefixesOf(types: Record<string, number>): Record<string, number> {
 	const prefixes: Record<string, number> = {};
 	for (const [type, count] of Object.entries(types)) {
@@ -841,6 +1005,8 @@ export function sessions(now: Date): SeedSession[] {
 			if (index === TOOLS_SESSION_INDEX) body.tools = toolsOf(started);
 			const timing = timingOf(profileName, index, days);
 			if (timing) body.timing = timing;
+			const quality = qualityOf(profileName, index);
+			if (quality) body.quality = quality;
 			return { machine, body };
 		},
 	);

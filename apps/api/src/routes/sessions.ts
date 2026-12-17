@@ -14,6 +14,7 @@ import {
 	MAX_BRANCH_STATUSES,
 	putBranchStatuses,
 } from "../db/session-git.js";
+import { clearSessionQuality, isValidQuality } from "../db/session-quality.js";
 import type {
 	ProjectFilter,
 	SessionSummaryInput,
@@ -282,6 +283,9 @@ function isValidSummary(value: unknown): value is SessionSummaryInput {
 		isValidUsage(candidate.usage) &&
 		(candidate.tools === undefined || isValidTools(candidate.tools)) &&
 		(candidate.timing === undefined || isValidTiming(candidate.timing)) &&
+		// Refused whole, like timing (ONL-374): the CLI already dropped what
+		// it couldn't check, so a bad count here is not the CLI's.
+		(candidate.quality === undefined || isValidQuality(candidate.quality)) &&
 		(candidate.git === undefined ||
 			isValidGit(candidate.git, candidate.counts_by_project))
 	);
@@ -430,6 +434,23 @@ export async function handleDeleteSessionTiming(
 	const { userId, machineId } = await requireMachineToken(request, env);
 	return Response.json({
 		cleared: await clearSessionTiming(env.DB, userId, machineId),
+	});
+}
+
+/**
+ * DELETE /machine/session-quality
+ *
+ * Clears every quality count this machine sent (ONL-374), for `onlooker
+ * quality off`. Machine-authenticated, like the delete for timing: the token
+ * names the one machine, and another machine's rows stay.
+ */
+export async function handleDeleteSessionQuality(
+	request: Request,
+	env: WorkerEnv,
+): Promise<Response> {
+	const { userId, machineId } = await requireMachineToken(request, env);
+	return Response.json({
+		cleared: await clearSessionQuality(env.DB, userId, machineId),
 	});
 }
 

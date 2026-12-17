@@ -1,6 +1,8 @@
 import { AuthApiError, decodeJwtPayload } from "@onlooker/auth-react";
+import { emptyGateTally, GATES } from "@onlooker/plugin-health";
 import type { User } from "../auth";
 import type { UserProfile } from "../types/api";
+import type { GatesOverview } from "./gatesApi";
 import type { ProjectLabel } from "./labelsApi";
 import type { OrgRole } from "./orgsApi";
 import {
@@ -1126,7 +1128,10 @@ export async function mockDataApi(
 	// from sessions, and this mock holds none (see /api/sessions below), so
 	// the list is permanently empty and every name is unknown - what apps/api
 	// answers a fresh account. The tz check runs first on both, as the
-	// route's does.
+	// route's does. So the detail's `timing` (ONL-368) and `quality`
+	// (ONL-374) are never sent here: tribunal and assayer are unknown names
+	// too, as they are in apps/api before any session mentions them, and
+	// answering them with `quality: null` would invent a plugin the API 404s.
 	if (
 		/^\/api\/plugins(?:\/[^/]+)?$/.test(poolPath) &&
 		(options.method ?? "GET") === "GET"
@@ -1156,6 +1161,47 @@ export async function mockDataApi(
 			unclassified: [],
 			silent: [],
 		});
+	}
+
+	// GET /api/gates (ONL-371). Computed from sessions like /api/plugins, and
+	// this mock holds none, so it answers what apps/api gives a fresh account:
+	// every gate, twelve weeks of zeros each, and no holds. Eighty-four days
+	// ending today hold exactly the window's twelve Mondays.
+	if (poolPath === "/api/gates" && (options.method ?? "GET") === "GET") {
+		requireAuth(options);
+		const query = new URLSearchParams(path.split("?")[1] ?? "");
+		const tz = query.get("tz") ?? "";
+		let valid = tz !== "";
+		try {
+			if (valid) new Intl.DateTimeFormat("en-US", { timeZone: tz });
+		} catch {
+			valid = false;
+		}
+		if (!valid) {
+			throw new AuthApiError(
+				400,
+				"invalid_timezone",
+				"Send the reader's IANA timezone as tz, e.g. America/New_York",
+			);
+		}
+		const weeks = mockPeriod(84, tz).filter(
+			(day) => new Date(`${day}T00:00:00Z`).getUTCDay() === 1,
+		);
+		const response: GatesOverview = {
+			window: { start: weeks[0], weeks: weeks.length },
+			gates: GATES.map((name) => ({
+				name,
+				weeks: weeks.map((week_start) => ({
+					week_start,
+					sessions: 0,
+					...emptyGateTally(),
+				})),
+				installed_machines: 0,
+			})),
+			reporting_machines: 0,
+			recent_holds: [],
+		};
+		return json(response);
 	}
 
 	// GET /api/sessions/:machine_id/:session_id. The store below holds no

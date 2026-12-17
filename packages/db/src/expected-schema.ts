@@ -952,6 +952,47 @@ export const EXPECTED_SCHEMA = {
 			},
 		],
 	},
+	session_quality: {
+		columns: [
+			{
+				name: "user_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "machine_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 1,
+			},
+			{
+				name: "session_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 3,
+			},
+			{
+				name: "metric",
+				type: "TEXT",
+				notnull: 1,
+				pk: 2,
+			},
+			{
+				name: "value",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+		],
+		indexes: [
+			{
+				name: "session_quality_session_idx",
+				unique: false,
+				columns: ["machine_id", "session_id"],
+			},
+		],
+	},
 	session_summaries: {
 		columns: [
 			{

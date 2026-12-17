@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { sectionFor } from "../components/sections";
+import {
+	headerSectionFor,
+	SECTIONS,
+	sectionFor,
+	TAB_GROUPS,
+} from "../components/sections";
 
 // Pure path logic, no render: this is the rule AppShell uses to pick the h1
 // and titles.ts uses to pick the document title, so it is worth pinning on
@@ -25,5 +30,32 @@ describe("sectionFor", () => {
 
 	it("returns undefined for a path in no section", () => {
 		expect(sectionFor("/login")).toBeUndefined();
+	});
+});
+
+// ONL-372. Gates and Spend left the header for tabs on Plugins and Projects,
+// so the header link that is current on them is their group's, not their own.
+describe("headerSectionFor", () => {
+	it("lights up the group for a page reached by its tabs", () => {
+		expect(headerSectionFor("/gates")?.label).toBe("Plugins");
+		expect(headerSectionFor("/spend")?.label).toBe("Projects");
+	});
+
+	it("keeps a section's own children under it", () => {
+		expect(headerSectionFor("/plugins/compass")?.label).toBe("Plugins");
+		expect(headerSectionFor("/sessions/time")?.label).toBe("Sessions");
+	});
+
+	it("returns undefined for a path in no section", () => {
+		expect(headerSectionFor("/login")).toBeUndefined();
+	});
+
+	// A typo here would take a page out of the header with nothing to reach it.
+	it("groups only paths that are sections", () => {
+		const paths = SECTIONS.map((s) => s.to as string);
+		for (const [to, members] of Object.entries(TAB_GROUPS)) {
+			expect(members[0]).toBe(to);
+			for (const member of members) expect(paths).toContain(member);
+		}
 	});
 });

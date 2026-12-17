@@ -879,6 +879,54 @@ export const session_plugin_timing = sqliteTable(
 );
 
 /**
+ * How tribunal and assayer judged a session's work (ONL-374), as one count
+ * per metric: outcomes, score buckets in tenths, iteration totals, the gate
+ * threshold in thousandths, block reasons and assayer's claim counts. Sent
+ * only after `onlooker quality on`. Replaced whole on each report and
+ * cascades from the summary, like session_plugin_timing.
+ *
+ * One generic table keyed by metric rather than one typed table per plugin:
+ * `metric` is a name from QUALITY_METRICS in @onlooker/plugin-health, which
+ * the API checks as an exact allowlist on the only write path, so typed
+ * columns would be a fourth copy of that list, and a new plugin would need a
+ * migration instead of a vocabulary entry. The cost is that the database
+ * can't check one row against another (the score buckets fit within the
+ * completions); the API's isValidQuality does that on write. Every value is a
+ * positive integer, and no row carries text a person or a model wrote.
+ */
+export const session_quality = sqliteTable(
+	"session_quality",
+	{
+		user_id: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		machine_id: text("machine_id").notNull(),
+		session_id: text("session_id").notNull(),
+		metric: text("metric").notNull(),
+		value: integer("value").notNull(),
+	},
+	(table) => ({
+		// Name order, for the reason session_projects gives.
+		pk: primaryKey({
+			columns: [table.machine_id, table.metric, table.session_id],
+		}),
+		sessionFk: foreignKey({
+			columns: [table.machine_id, table.session_id],
+			foreignColumns: [
+				session_summaries.machine_id,
+				session_summaries.session_id,
+			],
+		}).onDelete("cascade"),
+		// The report's DELETE and the plugin page's read by session, as for
+		// session_plugin_timing.
+		sessionIdx: index("session_quality_session_idx").on(
+			table.machine_id,
+			table.session_id,
+		),
+	}),
+);
+
+/**
  * The branch a session ended on and its commit counts (ONL-360), worked out
  * on the machine from the repository's reflog and sent only after `onlooker
  * git-context on`. One row per session at most, cascading from the summary

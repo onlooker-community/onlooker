@@ -1,4 +1,4 @@
-import type { Bucketed } from "@onlooker/plugin-health";
+import type { Bucketed, QualityCounts } from "@onlooker/plugin-health";
 import { apiClient } from "./client";
 import type { InventoryScope } from "./machinesApi";
 
@@ -68,6 +68,24 @@ export interface PluginTimingDetail {
 	slowest: SlowRun[];
 }
 
+/**
+ * One week of how tribunal or assayer judged work (ONL-374): the quality
+ * metrics its sessions sent, summed, and how many sessions sent any. Three
+ * metrics aren't sums: tribunal.iterations.max and tribunal.threshold.max are
+ * the week's largest, and tribunal.threshold.min its smallest. An empty week
+ * is sessions 0 and counts {}.
+ */
+export interface QualityWeek {
+	week_start: string;
+	sessions: number;
+	counts: QualityCounts;
+}
+
+/** Twelve weeks oldest first, every week present. lib/quality.ts words it. */
+export interface PluginQuality {
+	weeks: QualityWeek[];
+}
+
 export interface PluginsOverview {
 	window: PluginWindow;
 	plugins: PluginHealth[];
@@ -114,6 +132,14 @@ export interface PluginDetail {
 	reporting_machines: number;
 	/** Null or absent on the same terms as PluginHealth's `timing`. */
 	timing?: PluginTimingDetail | null;
+	/**
+	 * Only for the plugins in QUALITY_PLUGINS, and absent for every other.
+	 * Null when no session sent quality data in the twelve weeks: the switch
+	 * is off, or it's on and nothing was judged. The API can't tell those
+	 * apart, so the page's copy names both. Absent from an API older than
+	 * ONL-374, which reads the same as null.
+	 */
+	quality?: PluginQuality | null;
 }
 
 const withTz = (path: string, tz: string) =>

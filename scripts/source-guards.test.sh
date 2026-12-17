@@ -811,6 +811,73 @@ for name in MAX_TIMING_KINDS MAX_TIMING_COUNT; do
 done
 
 echo
+echo "source-guards: the CLI sends only the quality metrics the API stores"
+
+# ONL-374. The CLI names each quality count from its own QUALITY_METRICS; the
+# API refuses any name outside @onlooker/plugin-health's copy, which refuses
+# the whole chunk. A name added on one side alone would either never ship or
+# break every sync, so the two lists stay the same text, in the same order.
+cli_quality="${ROOT}/apps/cli/src/quality.ts"
+shared_quality="${ROOT}/packages/plugin-health/src/quality.ts"
+# One metric per line, as each file writes them.
+metric_list() {
+	sed -n '/^export const QUALITY_METRICS = \[/,/^\] as const;/p' "$1" |
+		sed -nE 's/^[[:space:]]*"([a-z_.0-9]+)",$/\1/p' | tr '\n' ' '
+}
+cli="$(metric_list "${cli_quality}")"
+shared="$(metric_list "${shared_quality}")"
+if [[ -z "${cli}" || -z "${shared}" ]]; then
+	fail "both QUALITY_METRICS are still one string per line" \
+		"CLI '${cli:-none}', shared '${shared:-none}'"
+elif [[ "${cli}" == "${shared}" ]]; then
+	pass "the CLI and plugin-health hold the same $(wc -w <<<"${cli}" | tr -d ' ') quality metrics"
+else
+	fail "the CLI and plugin-health hold the same quality metrics" \
+		"CLI ${cli}, shared ${shared}"
+fi
+cli="$(tool_int MAX_QUALITY_COUNT "${cli_quality}")"
+shared="$(tool_int MAX_QUALITY_COUNT "${shared_quality}")"
+if [[ -z "${cli}" || -z "${shared}" ]]; then
+	fail "both MAX_QUALITY_COUNTs are still plain integer constants" \
+		"CLI '${cli:-none}', shared '${shared:-none}'"
+elif (( cli == shared )); then
+	pass "the CLI and plugin-health hold MAX_QUALITY_COUNT at the same $(( cli ))"
+else
+	fail "the CLI and plugin-health hold MAX_QUALITY_COUNT at the same number" \
+		"CLI $(( cli )), shared $(( shared ))"
+fi
+# The pages offer the quality section to exactly the plugins whose events the
+# CLI reads.
+event_plugins="$(sed -n '/^export const QUALITY_EVENTS/,/^\]);/p' "${cli_quality}" |
+	sed -nE 's/^[[:space:]]*"([a-z0-9_-]+)\.[^"]*",$/\1/p' | sort -u | tr '\n' ' ')"
+quality_plugins="$(sed -n '/^export const QUALITY_PLUGINS/,/^\]);/p' "${shared_quality}" |
+	sed -nE 's/^[[:space:]]*"([a-z0-9_-]+)",$/\1/p' | sort -u | tr '\n' ' ')"
+if [[ -z "${event_plugins}" || -z "${quality_plugins}" ]]; then
+	fail "QUALITY_EVENTS and QUALITY_PLUGINS are still one string per line" \
+		"CLI '${event_plugins:-none}', shared '${quality_plugins:-none}'"
+elif [[ "${event_plugins}" == "${quality_plugins}" ]]; then
+	pass "QUALITY_PLUGINS is exactly the plugins QUALITY_EVENTS reads"
+else
+	fail "QUALITY_PLUGINS is exactly the plugins QUALITY_EVENTS reads" \
+		"CLI ${event_plugins}, shared ${quality_plugins}"
+fi
+# The category carries numbers and fixed names only. qualityOf is the one
+# place a payload is opened, so every field it reads must be one of these:
+# task_id for the threshold join alone, and never failed_criterion, claim
+# text or anything else free.
+allowed_fields="claim_count contradicted corroborated final_score iterations_used outcome reason score_threshold task_id unverified verdict"
+read_fields="$(sed -n '/^export function qualityOf(/,/^}/p' "${cli_quality}" |
+	grep -oE '\bp\.[a-z_]+' | sed 's/^p\.//' | sort -u | tr '\n' ' ' | sed 's/ $//')"
+if [[ -z "${read_fields}" ]]; then
+	fail "qualityOf still reads its payload as p.<field>" "found none"
+elif [[ "${read_fields}" == "${allowed_fields}" ]]; then
+	pass "qualityOf reads only the eleven fields the quality category allows"
+else
+	fail "qualityOf reads only the fields the quality category allows" \
+		"reads '${read_fields}', allowed '${allowed_fields}'"
+fi
+
+echo
 echo "source-guards: the CLI and API agree on what a session's git context looks like"
 
 # ONL-360. The CLI sends a branch only when it matches BRANCH_PATTERN, and the

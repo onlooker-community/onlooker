@@ -69,3 +69,43 @@ export const VERDICT_PLATE = {
 
 /** The run-time chart's slowest-typical mark, ink on the bar's ground. */
 export const RUN_TIME_MARK = "var(--ink-hi)";
+
+/**
+ * How tribunal and assayer judged work (ONL-374), one fill per kind of
+ * result. Kept out of PALETTE for the reason HEAT is. Every use puts the
+ * words beside the color, in a legend and a hidden table.
+ *
+ * - good (accepted, corroborated): --heat-high, the Gates page's "passed",
+ *   so a good result is the same teal on both pages. 6.3:1 off the night
+ *   ground and 3.7:1 off the day one.
+ * - bad (rejected, contradicted): --mark, not --red. --red is a text accent
+ *   tuned to read as ink, and at night it sits 1.24:1 from --heat-high in
+ *   lightness, so the pair would be told apart by hue alone. --mark is 1.77:1
+ *   from --heat-high in both themes and 3.5:1 or more off either ground.
+ * - look at this, not a failure (ran out of iterations, unverified): the gold
+ *   plate, as the Gates page's "held". 3.4:1 or more from --mark and 1.9:1
+ *   or more from --heat-high in both themes. Like "held", it sits close to the
+ *   day ground (1.07:1), so a bar that is all gold leans on its baseline.
+ * - neutral (aborted): --edge, constant across themes, 3:1 or more off
+ *   either ground. Aborted is neither tribunal's verdict nor a failure.
+ * - other: --ink-dim, the muted ink. Rare by design; the words carry it.
+ */
+export const QUALITY_FILL = {
+	good: "var(--heat-high)",
+	bad: "var(--mark)",
+	notice: "var(--plate-gold)",
+	neutral: "var(--edge)",
+	other: "var(--ink-dim)",
+} as const;
+
+/**
+ * The score chart's marks (ONL-374). The middle half is --edge, neutral,
+ * because a score is not an outcome and shouldn't borrow good or bad. The
+ * median dot is the run-time chart's ink. The threshold is --gold, a text
+ * accent, since a line is ink on the ground: 12:1 at night and 7.5:1 by day.
+ */
+export const SCORE_MARK = {
+	spread: "var(--edge)",
+	median: RUN_TIME_MARK,
+	threshold: "var(--gold)",
+} as const;

@@ -29,6 +29,12 @@ export const SECTIONS = [
 	// packages/brand's UNPLATED_ICONS, so assets.test.ts already holds it to
 	// the coverage floor on every moving ground (ONL-327).
 	{ to: "/plugins", label: "Plugins", icon: "Plug" },
+	// Locked: a gate is what keeps a call shut. It is already in packages/brand's
+	// UNPLATED_ICONS for Settings' password panel, so assets.test.ts holds it to
+	// the coverage floor on every moving ground. After Plugins, whose counts
+	// this page splits (ONL-371). Its own route rather than /plugins/gates,
+	// which /plugins/:name would claim.
+	{ to: "/gates", label: "Gates", icon: "Locked" },
 	// Document, not Briefcase: Briefcase measures 5% on the night panel against
 	// the 25% floor in packages/brand/assets.test.ts, and Document clears it
 	// (48% at worst). The By repository panel uses Document too (ONL-234).
@@ -67,10 +73,53 @@ export const SECTIONS = [
  * the signed-in person's name: which orgs you belong to is about who you are.
  */
 export const ACCOUNT_SECTION_PATHS: readonly string[] = [
+	// ONL-372: registering and revoking machine tokens is setup, like
+	// Settings, not somewhere you go every day, and the bar had nine links.
+	"/machines",
 	"/orgs",
 	"/settings",
 	"/profile",
 ];
+
+/**
+ * Sections the header reaches through another section's tabs (ONL-372).
+ *
+ * Keyed by the section the header shows; the first member is that section.
+ * A layout grouping like ACCOUNT_SECTION_PATHS, kept out of SECTIONS for the
+ * reason that one gives: Gates and Spend keep their own h1 and title, and
+ * only the header stops listing them. ViewTabs draws the tabs themselves.
+ */
+export const TAB_GROUPS = {
+	"/plugins": ["/plugins", "/gates"],
+	"/projects": ["/projects", "/spend"],
+} as const satisfies Record<string, readonly string[]>;
+
+/** Sections that appear only as a tab, never as a header link. */
+const TAB_ONLY: ReadonlySet<string> = new Set(
+	Object.values(TAB_GROUPS).flatMap((members) => members.slice(1)),
+);
+
+/** Whether the header shows this section as a link of its own. */
+export function inHeader(to: string): boolean {
+	return !TAB_ONLY.has(to);
+}
+
+/**
+ * The header link a path marks as current: its section, or, for a section
+ * reached through tabs, the group's. NavLink only matches its own path, so it
+ * can't know that /gates belongs to Plugins.
+ */
+export function headerSectionFor(
+	pathname: string,
+): (typeof SECTIONS)[number] | undefined {
+	const section = sectionFor(pathname);
+	if (!section || inHeader(section.to)) return section;
+	const [group] =
+		Object.entries(TAB_GROUPS).find(([, members]) =>
+			(members as readonly string[]).includes(section.to),
+		) ?? [];
+	return SECTIONS.find((candidate) => candidate.to === group);
+}
 
 /**
  * Which section a path belongs to, or undefined for a path outside the shell.

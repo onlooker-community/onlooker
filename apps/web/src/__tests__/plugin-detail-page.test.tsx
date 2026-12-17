@@ -437,3 +437,178 @@ describe("PluginDetailPage run times", () => {
 		expect(band).not.toHaveTextContent("0s");
 	});
 });
+
+/** Twelve weeks of quality counts, oldest first, with these in the given weeks. */
+function quality(byWeek: Record<number, Record<string, number>>) {
+	return {
+		weeks: Array.from({ length: 12 }, (_, i) => ({
+			week_start: `2026-09-${String(14 + i).padStart(2, "0")}`,
+			sessions: byWeek[i] ? 1 : 0,
+			counts: byWeek[i] ?? {},
+		})),
+	};
+}
+
+const TRIBUNAL_QUALITY = quality({
+	10: {
+		"tribunal.run.accepted": 9,
+		"tribunal.run.rejected": 2,
+		"tribunal.run.exhausted_iterations": 1,
+		"tribunal.score.b6": 3,
+		"tribunal.score.b8": 9,
+		"tribunal.threshold.min": 750,
+		"tribunal.threshold.max": 750,
+		"tribunal.blocked.low_score": 2,
+	},
+});
+
+const ASSAYER_QUALITY = quality({
+	11: {
+		"assayer.audit.clean": 4,
+		"assayer.audit.contradictions_found": 1,
+		"assayer.claims.total": 14,
+		"assayer.claims.corroborated": 9,
+		"assayer.claims.contradicted": 1,
+		"assayer.claims.unverified": 3,
+	},
+});
+
+const headings = () =>
+	screen.getAllByRole("heading").map((h) => h.textContent ?? "");
+
+describe("PluginDetailPage how it judged (ONL-374)", () => {
+	it("shows nothing about judging for a plugin outside the category", async () => {
+		mocks.getPlugin.mockResolvedValue(detail());
+		renderAt();
+		await screen.findByTestId("plugin-finding");
+		expect(
+			screen.queryByRole("heading", { name: "How it judged" }),
+		).not.toBeInTheDocument();
+		expect(screen.queryByTestId("quality-off")).not.toBeInTheDocument();
+	});
+
+	// null is both "switch off" and "on, nothing judged"; the copy says both.
+	it("says quality needs turning on, or that nothing was judged, when it's null", async () => {
+		mocks.getPlugin.mockResolvedValue(
+			detail({ name: "tribunal", quality: null }),
+		);
+		renderAt("/plugins/tribunal");
+
+		expect(
+			await screen.findByRole("heading", { name: "How it judged" }),
+		).toBeInTheDocument();
+		expect(screen.getByTestId("quality-off")).toHaveTextContent(
+			"How it judged needs quality turned on. Use onlooker quality on. If it's on, tribunal hasn't judged a run in the last 12 weeks.",
+		);
+		expect(
+			screen.queryByRole("table", { name: "tribunal's runs by week" }),
+		).not.toBeInTheDocument();
+	});
+
+	// An API older than ONL-374 sends no field, which reads as null.
+	it("treats an absent field on a quality plugin as null", async () => {
+		mocks.getPlugin.mockResolvedValue(detail({ name: "assayer" }));
+		renderAt("/plugins/assayer");
+		expect(await screen.findByTestId("quality-off")).toHaveTextContent(
+			"If it's on, assayer hasn't finished an audit in the last 12 weeks.",
+		);
+	});
+
+	it("charts tribunal's outcomes and scores, with its lead and counts", async () => {
+		mocks.getPlugin.mockResolvedValue(
+			detail({ name: "tribunal", quality: TRIBUNAL_QUALITY }),
+		);
+		renderAt("/plugins/tribunal");
+
+		expect(await screen.findByTestId("quality-lead")).toHaveTextContent(
+			"tribunal accepted 9 of 12 runs in the last 4 weeks. Their median final score was about 0.85, against a threshold of 0.75.",
+		);
+		expect(screen.getByTestId("quality-counts")).toHaveTextContent(
+			"Accepted 9 of 12 runs · 2 rejected · 1 ran out of iterations",
+		);
+		expect(
+			screen.getByText(
+				/in the last 4 weeks\. Sent back 2 stops: 2 for a low score\.$/,
+			),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("table", { name: "tribunal's runs by week" }),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("table", { name: /tribunal's final score by week/ }),
+		).toBeInTheDocument();
+		expect(screen.queryByTestId("quality-off")).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("table", { name: "assayer's claims by week" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("charts assayer's claims, and not tribunal's charts", async () => {
+		mocks.getPlugin.mockResolvedValue(
+			detail({ name: "assayer", quality: ASSAYER_QUALITY }),
+		);
+		renderAt("/plugins/assayer");
+
+		expect(await screen.findByTestId("quality-lead")).toHaveTextContent(
+			"assayer corroborated 9 of 14 claims in the last 4 weeks. 1 was contradicted, 3 stayed unverified and 1 wasn't checked.",
+		);
+		expect(screen.getByTestId("quality-counts")).toHaveTextContent(
+			"9 of 14 claims corroborated · 1 contradicted · 3 unverified · 1 not checked",
+		);
+		expect(
+			screen.getByRole("table", { name: "assayer's claims by week" }),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("table", { name: /tribunal's/ }),
+		).not.toBeInTheDocument();
+	});
+
+	it("sits after the run times and before the failure sections", async () => {
+		mocks.getPlugin.mockResolvedValue(
+			detail({
+				name: "assayer",
+				weeks: steady,
+				timing: timing(3100, 6400),
+				quality: ASSAYER_QUALITY,
+			}),
+		);
+		renderAt("/plugins/assayer");
+		await screen.findByTestId("quality-lead");
+
+		const titles = headings();
+		const judged = titles.indexOf("How it judged");
+		expect(judged).toBeGreaterThan(titles.indexOf("Slowest runs"));
+		expect(judged).toBeLessThan(titles.indexOf("Failure rate by week"));
+	});
+
+	it("sits before the failure sections when quality is off too", async () => {
+		mocks.getPlugin.mockResolvedValue(
+			detail({ name: "tribunal", quality: null }),
+		);
+		renderAt("/plugins/tribunal");
+		await screen.findByTestId("quality-off");
+
+		const titles = headings();
+		expect(titles.indexOf("How it judged")).toBeGreaterThan(-1);
+		expect(titles.indexOf("How it judged")).toBeLessThan(
+			titles.indexOf("Failure rate by week"),
+		);
+	});
+
+	it("says what the CLI dropped, only when it dropped something", async () => {
+		mocks.getPlugin.mockResolvedValue(
+			detail({
+				name: "tribunal",
+				quality: quality({
+					11: { "tribunal.run.accepted": 1, "tribunal.dropped": 2 },
+				}),
+			}),
+		);
+		renderAt("/plugins/tribunal");
+		expect(
+			await screen.findByText(
+				"2 values from tribunal failed a check on the machine and weren't counted.",
+			),
+		).toBeInTheDocument();
+	});
+});

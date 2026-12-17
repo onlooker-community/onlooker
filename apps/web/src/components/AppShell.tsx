@@ -1,12 +1,18 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { auth } from "../auth";
 import { useReveal } from "../reveal";
 import "./app-shell.css";
 import { Icon } from "./Icon";
 import { PALETTE } from "./palette";
 import SessionExpiryBanner from "./SessionExpiryBanner";
-import { ACCOUNT_SECTION_PATHS, SECTIONS, sectionFor } from "./sections";
+import {
+	ACCOUNT_SECTION_PATHS,
+	headerSectionFor,
+	inHeader,
+	SECTIONS,
+	sectionFor,
+} from "./sections";
 
 // Re-exported because shell-headings.test.tsx drives its cases off
 // `SECTIONS` imported from here. The list itself lives in ./sections so the
@@ -19,8 +25,9 @@ export { SECTIONS };
 const ACCOUNT_SECTIONS = SECTIONS.filter((s) =>
 	ACCOUNT_SECTION_PATHS.includes(s.to),
 );
+// Less the sections reached through another's tabs (ONL-372).
 const PRODUCT_SECTIONS = SECTIONS.filter(
-	(s) => !ACCOUNT_SECTION_PATHS.includes(s.to),
+	(s) => !ACCOUNT_SECTION_PATHS.includes(s.to) && inHeader(s.to),
 );
 
 /**
@@ -54,6 +61,36 @@ const sectionLink = ({ isActive }: { isActive: boolean }) => ({
 	textDecoration: "none",
 	whiteSpace: "nowrap" as const,
 });
+
+/**
+ * A section's link, in the bar and both menus.
+ *
+ * A Link with aria-current rather than a NavLink (ONL-372): NavLink only
+ * matches its own path, and /gates has to mark Plugins. `current` comes from
+ * headerSectionFor, which keeps NavLink's prefix rule, so /plugins/compass
+ * still marks Plugins.
+ */
+function SectionLink({
+	section,
+	current,
+}: {
+	section: (typeof SECTIONS)[number];
+	current: boolean;
+}) {
+	return (
+		<Link
+			to={section.to}
+			className="app-nav-link"
+			aria-current={current ? "page" : undefined}
+			style={sectionLink({ isActive: current })}
+		>
+			{/* Decorative: the visible label right beside it carries the
+			    meaning, same as StatusBadge's icon. */}
+			<Icon name={section.icon} />
+			{section.label}
+		</Link>
+	);
+}
 
 /**
  * Sign out, in both layouts.
@@ -172,6 +209,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
 	// today is a nav destination; one deliberately absent from the nav would be
 	// a larger question than this. See the design's Section 2.
 	const section = sectionFor(location.pathname);
+	const currentLink = headerSectionFor(location.pathname)?.to;
 
 	const handleLogout = async () => {
 		// Explicitly, and before the logout lands. The provider deliberately
@@ -237,17 +275,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
 						<div className="app-nav-group">
 							{PRODUCT_SECTIONS.map((section) => (
-								<NavLink
+								<SectionLink
 									key={section.to}
-									to={section.to}
-									className="app-nav-link"
-									style={sectionLink}
-								>
-									{/* Decorative: the visible label right beside it carries
-									    the meaning, same as StatusBadge's icon. */}
-									<Icon name={section.icon} />
-									{section.label}
-								</NavLink>
+									section={section}
+									current={section.to === currentLink}
+								/>
 							))}
 						</div>
 
@@ -282,15 +314,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
 							{accountOpen ? (
 								<div id="app-account-menu" className="app-account-menu">
 									{ACCOUNT_SECTIONS.map((section) => (
-										<NavLink
+										<SectionLink
 											key={section.to}
-											to={section.to}
-											className="app-nav-link"
-											style={sectionLink}
-										>
-											<Icon name={section.icon} />
-											{section.label}
-										</NavLink>
+											section={section}
+											current={section.to === currentLink}
+										/>
 									))}
 									<hr className="app-menu-rule" />
 									<button
@@ -338,15 +366,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
 						<nav id="app-menu" className="app-menu" aria-label="All sections">
 							<div style={{ display: "grid", gap: "var(--space-1)" }}>
 								{PRODUCT_SECTIONS.map((section) => (
-									<NavLink
+									<SectionLink
 										key={section.to}
-										to={section.to}
-										className="app-nav-link"
-										style={sectionLink}
-									>
-										<Icon name={section.icon} />
-										{section.label}
-									</NavLink>
+										section={section}
+										current={section.to === currentLink}
+									/>
 								))}
 							</div>
 
@@ -366,15 +390,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
 									</span>
 								) : null}
 								{ACCOUNT_SECTIONS.map((section) => (
-									<NavLink
+									<SectionLink
 										key={section.to}
-										to={section.to}
-										className="app-nav-link"
-										style={sectionLink}
-									>
-										<Icon name={section.icon} />
-										{section.label}
-									</NavLink>
+										section={section}
+										current={section.to === currentLink}
+									/>
 								))}
 							</div>
 

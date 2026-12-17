@@ -23,6 +23,7 @@ import { pipelineClause, surveyPipeline } from "../pipeline";
 import { foldTiming, type TimingRecord } from "../plugin-timing";
 import { type PullOutcome, pull } from "../pull";
 import { lessonDigest, writePushed } from "../pushed";
+import { foldQuality, type QualityRecord } from "../quality";
 import { reportProjectLabels } from "../report-labels";
 import { summarizeSessions } from "../sessions";
 import { deriveTitle } from "../title";
@@ -35,6 +36,7 @@ import { pullTriggers } from "../triggers";
 import { muted, ok, PLAIN, type Theme, warn } from "../ui";
 import { clearGitContextWith } from "./git-context";
 import { clearPluginTimingWith } from "./plugin-timing";
+import { clearQualityWith } from "./quality";
 import { clearWith } from "./session-titles";
 import { clearToolUsageWith } from "./tool-usage";
 import { clearUsageWith } from "./usage";
@@ -146,8 +148,13 @@ async function reportSessions(
 	withTools = false,
 	git?: GitCollector,
 	withTiming = false,
+	withQuality = false,
 ): Promise<{ note: string | null; reported: Set<string> }> {
 	const reported = new Set<string>();
+	// ONL-374. The same gate as timing: undefined unless quality is on, and
+	// then `onQuality` is never passed, so no tribunal or assayer payload is
+	// read. Each record holds only qualityOf's allowlisted fields.
+	const judged = withQuality ? new Map<string, QualityRecord[]>() : undefined;
 	// ONL-368. Undefined unless timing is on, and then `onTiming` is never
 	// passed, so no run event's payload is read. Each record is a kind, a
 	// duration and a skip flag, folded per session after the summaries.
@@ -176,6 +183,13 @@ async function reportSessions(
 				const list = runs.get(id) ?? [];
 				list.push(run);
 				runs.set(id, list);
+			},
+		}),
+		...(judged && {
+			onQuality: (id: string, record: QualityRecord) => {
+				const list = judged.get(id) ?? [];
+				list.push(record);
+				judged.set(id, list);
 			},
 		}),
 	});
@@ -212,6 +226,15 @@ async function reportSessions(
 		summaries = summaries.map((summary) => ({
 			...summary,
 			timing: foldTiming(runs.get(summary.session_id) ?? []),
+		}));
+	}
+
+	// ONL-374, the same way: every reported session gets its counts, or null
+	// when it had no quality event, which clears what an earlier sync stored.
+	if (judged) {
+		summaries = summaries.map((summary) => ({
+			...summary,
+			quality: foldQuality(judged.get(summary.session_id) ?? []),
 		}));
 	}
 
@@ -465,6 +488,13 @@ export async function sync({
 			: null;
 	const withTiming =
 		config.pluginTiming === true && timingClearNote?.cleared !== false;
+	// And for quality (ONL-374), on its own pending flag.
+	const qualityClearNote =
+		config.qualityPending === "clear"
+			? await clearQualityWith(client, env)
+			: null;
+	const withQuality =
+		config.quality === true && qualityClearNote?.cleared !== false;
 	const { note: sessionsNote, reported } = await reportSessions(
 		client,
 		env,
@@ -475,6 +505,7 @@ export async function sync({
 		withTools,
 		withGit ? new GitCollector() : undefined,
 		withTiming,
+		withQuality,
 	);
 	// Uploads only after the sessions landed, and only for the keys they
 	// carried: the server names a key only if this machine has reported it,
@@ -522,6 +553,9 @@ export async function sync({
 			toolsClearNote?.cleared === false ? notice(toolsClearNote.note) : null,
 			gitClearNote?.cleared === false ? notice(gitClearNote.note) : null,
 			timingClearNote?.cleared === false ? notice(timingClearNote.note) : null,
+			qualityClearNote?.cleared === false
+				? notice(qualityClearNote.note)
+				: null,
 		]
 			.filter((line): line is string => line !== null)
 			.join("\n");

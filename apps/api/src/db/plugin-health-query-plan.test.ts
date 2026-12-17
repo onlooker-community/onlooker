@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { TIMING_SQL, WINDOW_SQL } from "./plugin-health.js";
+import { QUALITY_SQL, TIMING_SQL, WINDOW_SQL } from "./plugin-health.js";
 
 /**
  * How the plugin pages find their twelve weeks of sessions.
@@ -34,5 +34,23 @@ describe("the plugin timing read", () => {
 		expect(plan).toContain("session_summaries_user_started_idx");
 		expect(plan).toContain("session_plugin_timing_session_idx");
 		expect(plan).not.toMatch(/SCAN t\b|SCAN session_plugin_timing\b/);
+	});
+});
+
+// The quality read (ONL-374) has the same shape: every session in the
+// window, joined to its quality rows. Driven the same way, it reaches them by
+// session_quality_session_idx, never a scan of every user's quality.
+describe("the plugin quality read", () => {
+	it("finds the window by its index and each session's rows by theirs", async () => {
+		const { results } = await env.DB.prepare(
+			`EXPLAIN QUERY PLAN ${QUALITY_SQL}`,
+		)
+			.bind("u1", "2026-09-20T10:00:00.000Z", "u1", "tribunal")
+			.all<{ detail: string }>();
+		const plan = (results ?? []).map((row) => row.detail).join("\n");
+
+		expect(plan).toContain("session_summaries_user_started_idx");
+		expect(plan).toContain("session_quality_session_idx");
+		expect(plan).not.toMatch(/SCAN q\b|SCAN session_quality\b/);
 	});
 });

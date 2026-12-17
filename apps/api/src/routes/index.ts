@@ -30,6 +30,7 @@ export {
 } from "./auth";
 
 export { handleGetUserProfile } from "./data";
+export { handleGetGates } from "./gates";
 export {
 	handlePushLessons,
 	handleReadLessons,
@@ -90,6 +91,7 @@ export {
 export { handleGetProjects, handleGetProjectTimeline } from "./projects";
 export {
 	handleDeleteGitContext,
+	handleDeleteSessionQuality,
 	handleDeleteSessionTiming,
 	handleDeleteSessionTitles,
 	handleDeleteSessionTools,

@@ -1,5 +1,6 @@
 import type { SessionGit } from "./git-context";
 import type { SessionTiming } from "./plugin-timing";
+import type { SessionQuality } from "./quality";
 import type { SessionTools } from "./tool-usage";
 import type { SessionUsage } from "./usage";
 
@@ -177,6 +178,16 @@ export interface SessionSummary {
 	 * stored timing as it is, null clears it, and an object replaces it.
 	 */
 	timing?: SessionTiming | null;
+	/**
+	 * How tribunal and assayer judged the session's work, as counts by fixed
+	 * name (ONL-374), present only when `onlooker quality on` is set.
+	 *
+	 * Never produced by this fold: the quality events' fields reach `sync`
+	 * through `readEventEnvelopes`'s `onQuality`, and quality.ts folds them
+	 * for the summaries this returns. On the wire, absent leaves the stored
+	 * counts as they are, null clears them, and an object replaces them.
+	 */
+	quality?: SessionQuality | null;
 }
 
 /**

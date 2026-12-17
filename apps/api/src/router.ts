@@ -24,12 +24,14 @@ import {
 	handleDeleteGitContext,
 	handleDeleteMachineProjectLabels,
 	handleDeleteOrg,
+	handleDeleteSessionQuality,
 	handleDeleteSessionTiming,
 	handleDeleteSessionTitles,
 	handleDeleteSessionTools,
 	handleDeleteSessionUsage,
 	handleDeletionPreview,
 	handleForgotPassword,
+	handleGetGates,
 	handleGetInventory,
 	handleGetLesson,
 	handleGetPlugin,
@@ -376,6 +378,13 @@ export const ROUTES: Route[] = [
 	},
 	{
 		method: "DELETE",
+		path: "/machine/session-quality",
+		auth: "machine",
+		cors: "app",
+		handler: handleDeleteSessionQuality,
+	},
+	{
+		method: "DELETE",
 		path: "/machine/git-context",
 		auth: "machine",
 		cors: "app",
@@ -529,6 +538,17 @@ export const ROUTES: Route[] = [
 		auth: "session",
 		cors: "app",
 		handler: handleGetPlugin,
+	},
+
+	// =========================================================================
+	// Gates (what each gate decided - ONL-371)
+	// =========================================================================
+	{
+		method: "GET",
+		path: "/api/gates",
+		auth: "session",
+		cors: "app",
+		handler: handleGetGates,
 	},
 
 	// =========================================================================
