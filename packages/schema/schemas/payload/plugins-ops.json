@@ -982,6 +982,159 @@
 				},
 				"answer_age_seconds": { "type": "integer", "minimum": 0 }
 			}
+		},
+		"onlooker.llm.completed": {
+			"type": "object",
+			"additionalProperties": false,
+			"description": "A plugin's nested claude -p call that returned a result. Counts and fixed values only, never the prompt or response. The three onlooker.llm.* types share this shape and differ in outcome; each is written out because every key in $defs is an event type.",
+			"required": [
+				"purpose",
+				"outcome",
+				"model",
+				"input",
+				"cache_write_5m",
+				"cache_write_1h",
+				"cache_read",
+				"output",
+				"turns",
+				"duration_ms"
+			],
+			"properties": {
+				"purpose": {
+					"type": "string",
+					"enum": [
+						"transcript_extract",
+						"claim_extract",
+						"contradiction_scan",
+						"stale_ref_scan",
+						"scope_collision_scan",
+						"intent_eval",
+						"brief_synthesis",
+						"memory_classify",
+						"lesson_transform",
+						"lesson_judge",
+						"intent_document",
+						"stop_judge",
+						"injection_eval",
+						"judge_spread_measure",
+						"pairwise_measure"
+					]
+				},
+				"outcome": { "const": "ok" },
+				"model": {
+					"type": "string",
+					"pattern": "^(claude-[a-z0-9.-]+|mixed|unknown)$"
+				},
+				"input": { "type": ["integer", "null"], "minimum": 0 },
+				"cache_write_5m": { "type": ["integer", "null"], "minimum": 0 },
+				"cache_write_1h": { "type": ["integer", "null"], "minimum": 0 },
+				"cache_read": { "type": ["integer", "null"], "minimum": 0 },
+				"output": { "type": ["integer", "null"], "minimum": 0 },
+				"turns": { "type": ["integer", "null"], "minimum": 0 },
+				"duration_ms": { "type": "integer", "minimum": 0 }
+			}
+		},
+		"onlooker.llm.failed": {
+			"type": "object",
+			"additionalProperties": false,
+			"description": "A plugin's nested claude -p call that failed or timed out. Token counts are null when unknown: a call killed by its timeout prints no usage.",
+			"required": [
+				"purpose",
+				"outcome",
+				"model",
+				"input",
+				"cache_write_5m",
+				"cache_write_1h",
+				"cache_read",
+				"output",
+				"turns",
+				"duration_ms"
+			],
+			"properties": {
+				"purpose": {
+					"type": "string",
+					"enum": [
+						"transcript_extract",
+						"claim_extract",
+						"contradiction_scan",
+						"stale_ref_scan",
+						"scope_collision_scan",
+						"intent_eval",
+						"brief_synthesis",
+						"memory_classify",
+						"lesson_transform",
+						"lesson_judge",
+						"intent_document",
+						"stop_judge",
+						"injection_eval",
+						"judge_spread_measure",
+						"pairwise_measure"
+					]
+				},
+				"outcome": { "type": "string", "enum": ["failed", "timed_out"] },
+				"model": {
+					"type": "string",
+					"pattern": "^(claude-[a-z0-9.-]+|mixed|unknown)$"
+				},
+				"input": { "type": ["integer", "null"], "minimum": 0 },
+				"cache_write_5m": { "type": ["integer", "null"], "minimum": 0 },
+				"cache_write_1h": { "type": ["integer", "null"], "minimum": 0 },
+				"cache_read": { "type": ["integer", "null"], "minimum": 0 },
+				"output": { "type": ["integer", "null"], "minimum": 0 },
+				"turns": { "type": ["integer", "null"], "minimum": 0 },
+				"duration_ms": { "type": "integer", "minimum": 0 }
+			}
+		},
+		"onlooker.llm.skipped": {
+			"type": "object",
+			"additionalProperties": false,
+			"description": "A plugin's nested claude -p call that never started, because no claude binary was found. Every token count is null.",
+			"required": [
+				"purpose",
+				"outcome",
+				"model",
+				"input",
+				"cache_write_5m",
+				"cache_write_1h",
+				"cache_read",
+				"output",
+				"turns",
+				"duration_ms"
+			],
+			"properties": {
+				"purpose": {
+					"type": "string",
+					"enum": [
+						"transcript_extract",
+						"claim_extract",
+						"contradiction_scan",
+						"stale_ref_scan",
+						"scope_collision_scan",
+						"intent_eval",
+						"brief_synthesis",
+						"memory_classify",
+						"lesson_transform",
+						"lesson_judge",
+						"intent_document",
+						"stop_judge",
+						"injection_eval",
+						"judge_spread_measure",
+						"pairwise_measure"
+					]
+				},
+				"outcome": { "const": "skipped" },
+				"model": {
+					"type": "string",
+					"pattern": "^(claude-[a-z0-9.-]+|mixed|unknown)$"
+				},
+				"input": { "type": "null" },
+				"cache_write_5m": { "type": "null" },
+				"cache_write_1h": { "type": "null" },
+				"cache_read": { "type": "null" },
+				"output": { "type": "null" },
+				"turns": { "type": "null" },
+				"duration_ms": { "type": "integer", "minimum": 0 }
+			}
 		}
 	}
 }

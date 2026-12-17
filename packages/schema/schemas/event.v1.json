@@ -235,7 +235,10 @@
 				"onlooker.watch.unmatched",
 				"onlooker.currency.checked",
 				"onlooker.currency.stale",
-				"onlooker.currency.skipped"
+				"onlooker.currency.skipped",
+				"onlooker.llm.completed",
+				"onlooker.llm.failed",
+				"onlooker.llm.skipped"
 			]
 		},
 		"payload": {

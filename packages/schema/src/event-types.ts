@@ -115,6 +115,9 @@ export const ONLOOKER_WATCH_UNMATCHED = "onlooker.watch.unmatched" as const;
 export const ONLOOKER_CURRENCY_CHECKED = "onlooker.currency.checked" as const;
 export const ONLOOKER_CURRENCY_STALE = "onlooker.currency.stale" as const;
 export const ONLOOKER_CURRENCY_SKIPPED = "onlooker.currency.skipped" as const;
+export const ONLOOKER_LLM_COMPLETED = "onlooker.llm.completed" as const;
+export const ONLOOKER_LLM_FAILED = "onlooker.llm.failed" as const;
+export const ONLOOKER_LLM_SKIPPED = "onlooker.llm.skipped" as const;
 
 export const MERIDIAN_HINT_GENERATED = "meridian.hint.generated" as const;
 export const MERIDIAN_HINT_DELIVERED = "meridian.hint.delivered" as const;
@@ -306,6 +309,9 @@ export const ALL_EVENT_TYPES = [
 	ONLOOKER_CURRENCY_CHECKED,
 	ONLOOKER_CURRENCY_STALE,
 	ONLOOKER_CURRENCY_SKIPPED,
+	ONLOOKER_LLM_COMPLETED,
+	ONLOOKER_LLM_FAILED,
+	ONLOOKER_LLM_SKIPPED,
 	MERIDIAN_HINT_GENERATED,
 	MERIDIAN_HINT_DELIVERED,
 	MERIDIAN_OUTCOME_RECORDED,
