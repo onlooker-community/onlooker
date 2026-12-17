@@ -90,6 +90,18 @@ export interface CliConfig {
 	 * sync retries the clearing first, and sends none until it succeeds.
 	 */
 	pluginTimingPending?: "clear";
+	/**
+	 * Whether `sync` may read how tribunal and assayer judged work from the
+	 * event log and send it as counts (ONL-374). Absent until `onlooker
+	 * quality on|off`; absent and false both mean no tribunal or assayer
+	 * payload is read.
+	 */
+	quality?: boolean;
+	/**
+	 * Set when `off` could not clear the quality counts already sent. Every
+	 * later sync retries the clearing first, and sends none until it succeeds.
+	 */
+	qualityPending?: "clear";
 }
 
 const DEFAULT_API = "https://api.onlooker.dev";
@@ -182,6 +194,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): CliConfig {
 				: undefined,
 		pluginTimingPending:
 			stored.pluginTimingPending === "clear" ? "clear" : undefined,
+		quality: typeof stored.quality === "boolean" ? stored.quality : undefined,
+		qualityPending: stored.qualityPending === "clear" ? "clear" : undefined,
 	};
 }
 

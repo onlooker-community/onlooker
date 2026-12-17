@@ -24,6 +24,7 @@ import {
 	handleDeleteGitContext,
 	handleDeleteMachineProjectLabels,
 	handleDeleteOrg,
+	handleDeleteSessionQuality,
 	handleDeleteSessionTiming,
 	handleDeleteSessionTitles,
 	handleDeleteSessionTools,
@@ -374,6 +375,13 @@ export const ROUTES: Route[] = [
 		auth: "machine",
 		cors: "app",
 		handler: handleDeleteSessionTiming,
+	},
+	{
+		method: "DELETE",
+		path: "/machine/session-quality",
+		auth: "machine",
+		cors: "app",
+		handler: handleDeleteSessionQuality,
 	},
 	{
 		method: "DELETE",

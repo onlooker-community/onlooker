@@ -233,6 +233,11 @@ export interface ApiClient {
 	 */
 	clearSessionTiming(): Promise<{ cleared: number }>;
 	/**
+	 * Clear every session's quality counts this machine sent (ONL-374).
+	 * `cleared` is the number of sessions that had some.
+	 */
+	clearSessionQuality(): Promise<{ cleared: number }>;
+	/**
 	 * Report whether each branch this machine has sessions on reached the
 	 * default branch (ONL-360). At most MAX_BRANCH_STATUSES per call.
 	 */
@@ -410,6 +415,10 @@ export function createClient(
 			}),
 		clearSessionTiming: () =>
 			call<{ cleared: number }>("/machine/session-timing", {
+				method: "DELETE",
+			}),
+		clearSessionQuality: () =>
+			call<{ cleared: number }>("/machine/session-quality", {
 				method: "DELETE",
 			}),
 		reportBranchStatus: (statuses) =>

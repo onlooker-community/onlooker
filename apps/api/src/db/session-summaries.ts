@@ -1,5 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { session_projects, session_summaries } from "@onlooker/db";
+import type { QualityCounts } from "@onlooker/plugin-health";
 import { and, eq, sql } from "drizzle-orm";
 import type { Cost, SessionUsage } from "../pricing.js";
 import { client } from "./client.js";
@@ -15,6 +16,7 @@ import {
 	type SessionGitInput,
 	type SessionGitView,
 } from "./session-git.js";
+import { qualityStatements } from "./session-quality.js";
 import { type SessionTimingInput, timingStatements } from "./session-timing.js";
 import {
 	readSessionTools,
@@ -108,6 +110,12 @@ export interface SessionSummaryInput {
 	 * null clears it, an object replaces it, as for `tools`.
 	 */
 	timing?: SessionTimingInput | null;
+	/**
+	 * How tribunal and assayer judged the session's work, as one count per
+	 * metric (ONL-374), already validated by the route. Absent keeps what's
+	 * stored, null clears it, an object replaces it, as for `timing`.
+	 */
+	quality?: QualityCounts | null;
 }
 
 /** One repository's share of a session. Mirrors the CLI's own ProjectCount. */
@@ -273,6 +281,13 @@ export async function putSessionSummaries(
 				machineId,
 				summary.session_id,
 				summary.timing,
+			),
+			...qualityStatements(
+				drizzle,
+				userId,
+				machineId,
+				summary.session_id,
+				summary.quality,
 			),
 		];
 	});

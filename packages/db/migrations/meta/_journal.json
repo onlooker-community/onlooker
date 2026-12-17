@@ -225,6 +225,13 @@
       "when": 1797392376186,
       "tag": "0031_curious_energizer",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797525452741,
+      "tag": "0032_special_moonstone",
+      "breakpoints": true
     }
   ]
 }

@@ -1128,7 +1128,10 @@ export async function mockDataApi(
 	// from sessions, and this mock holds none (see /api/sessions below), so
 	// the list is permanently empty and every name is unknown - what apps/api
 	// answers a fresh account. The tz check runs first on both, as the
-	// route's does.
+	// route's does. So the detail's `timing` (ONL-368) and `quality`
+	// (ONL-374) are never sent here: tribunal and assayer are unknown names
+	// too, as they are in apps/api before any session mentions them, and
+	// answering them with `quality: null` would invent a plugin the API 404s.
 	if (
 		/^\/api\/plugins(?:\/[^/]+)?$/.test(poolPath) &&
 		(options.method ?? "GET") === "GET"
