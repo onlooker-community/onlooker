@@ -29,6 +29,12 @@ export const SECTIONS = [
 	// packages/brand's UNPLATED_ICONS, so assets.test.ts already holds it to
 	// the coverage floor on every moving ground (ONL-327).
 	{ to: "/plugins", label: "Plugins", icon: "Plug" },
+	// Locked: a gate is what keeps a call shut. It is already in packages/brand's
+	// UNPLATED_ICONS for Settings' password panel, so assets.test.ts holds it to
+	// the coverage floor on every moving ground. After Plugins, whose counts
+	// this page splits (ONL-371). Its own route rather than /plugins/gates,
+	// which /plugins/:name would claim.
+	{ to: "/gates", label: "Gates", icon: "Locked" },
 	// Document, not Briefcase: Briefcase measures 5% on the night panel against
 	// the 25% floor in packages/brand/assets.test.ts, and Document clears it
 	// (48% at worst). The By repository panel uses Document too (ONL-234).

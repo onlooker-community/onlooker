@@ -207,6 +207,12 @@ export function anonymousCases(fixture: ContractFixture): ContractCase[] {
 			status: 401,
 		},
 		{
+			name: "gates, no token",
+			path: "/api/gates?tz=America%2FNew_York",
+			init: { method: "GET" },
+			status: 401,
+		},
+		{
 			name: "project timeline, no token",
 			path: "/api/projects/aaaaaaaaaaaa/timeline?days=30&tz=UTC",
 			init: { method: "GET" },
@@ -810,6 +816,29 @@ export function authenticatedCases(): ContractCase[] {
 		{
 			name: "plugins, no timezone",
 			path: "/api/plugins",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_timezone" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			name: "gates, valid token",
+			path: "/api/gates?tz=America%2FNew_York",
+			init: { method: "GET" },
+			status: 200,
+			// Arrays even for a fresh account: the page draws a panel per gate
+			// and reads the holds' length, and a missing key throws. That there
+			// are always five gates is the route test's to pin.
+			body: {
+				window: expectObject,
+				gates: expectArray,
+				recent_holds: expectArray,
+			},
+			forbidden: NO_SECRETS,
+		},
+		{
+			name: "gates, no timezone",
+			path: "/api/gates",
 			init: { method: "GET" },
 			status: 400,
 			body: { error: { code: "invalid_timezone" } },

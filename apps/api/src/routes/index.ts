@@ -30,6 +30,7 @@ export {
 } from "./auth";
 
 export { handleGetUserProfile } from "./data";
+export { handleGetGates } from "./gates";
 export {
 	handlePushLessons,
 	handleReadLessons,

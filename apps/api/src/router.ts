@@ -30,6 +30,7 @@ import {
 	handleDeleteSessionUsage,
 	handleDeletionPreview,
 	handleForgotPassword,
+	handleGetGates,
 	handleGetInventory,
 	handleGetLesson,
 	handleGetPlugin,
@@ -529,6 +530,17 @@ export const ROUTES: Route[] = [
 		auth: "session",
 		cors: "app",
 		handler: handleGetPlugin,
+	},
+
+	// =========================================================================
+	// Gates (what each gate decided - ONL-371)
+	// =========================================================================
+	{
+		method: "GET",
+		path: "/api/gates",
+		auth: "session",
+		cors: "app",
+		handler: handleGetGates,
 	},
 
 	// =========================================================================
