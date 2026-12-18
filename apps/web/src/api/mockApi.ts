@@ -1563,6 +1563,23 @@ export async function mockDataApi(
 			by_model: [],
 			top_sessions: [],
 			unpriced_models: [],
+			// ONL-376: plugins' own model calls, as empty as the rest.
+			overhead: {
+				sessions_with_overhead: 0,
+				usd: 0,
+				tokens: {
+					input: 0,
+					cache_write_5m: 0,
+					cache_write_1h: 0,
+					cache_read: 0,
+					output: 0,
+				},
+				calls: { ok: 0, failed: 0, timed_out: 0, skipped: 0, unmeasured: 0 },
+				paired: { sessions: 0, session_usd: 0, overhead_usd: 0 },
+				by_plugin: [],
+				by_purpose: [],
+				unpriced_models: [],
+			},
 		});
 	}
 

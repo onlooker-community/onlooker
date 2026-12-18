@@ -7,7 +7,6 @@ export const SKILL_INVOKED = "skill.invoked" as const;
 
 export const TASK_START = "task.start" as const;
 export const TASK_COMPLETE = "task.complete" as const;
-export const TASK_FAIL = "task.fail" as const;
 
 export const TOOL_FILE_READ = "tool.file.read" as const;
 export const TOOL_FILE_WRITE = "tool.file.write" as const;
@@ -16,10 +15,6 @@ export const TOOL_SHELL_EXEC = "tool.shell.exec" as const;
 export const TOOL_WEB_FETCH = "tool.web.fetch" as const;
 export const TOOL_AGENT_SPAWN = "tool.agent.spawn" as const;
 export const TOOL_AGENT_COMPLETE = "tool.agent.complete" as const;
-
-export const SENTINEL_BLOCKED = "sentinel.blocked" as const;
-export const SENTINEL_ALLOWED = "sentinel.allowed" as const;
-export const SENTINEL_REVIEWED = "sentinel.reviewed" as const;
 
 export const TRIBUNAL_SESSION_START = "tribunal.session.start" as const;
 export const TRIBUNAL_SESSION_COMPLETE = "tribunal.session.complete" as const;
@@ -54,21 +49,6 @@ export const CUSTOMS_DESTRUCTIVE_PASSED = "customs.destructive.passed" as const;
 
 export const CUE_LESSON_SHOWN = "cue.lesson.shown" as const;
 
-export const ORACLE_CALIBRATION_REQUESTED =
-	"oracle.calibration.requested" as const;
-export const ORACLE_CALIBRATION_COMPLETE =
-	"oracle.calibration.complete" as const;
-
-export const ARCHIVIST_EXTRACT_COMPLETE = "archivist.extract.complete" as const;
-export const ARCHIVIST_COMPACT_STARTED = "archivist.compact.started" as const;
-export const ARCHIVIST_COMPACT_COMPLETE = "archivist.compact.complete" as const;
-export const ARCHIVIST_INJECT_STARTED = "archivist.inject.started" as const;
-export const ARCHIVIST_INJECT_COMPLETE = "archivist.inject.complete" as const;
-
-export const RELAY_HANDOFF_CAPTURED = "relay.handoff.captured" as const;
-export const RELAY_HANDOFF_INJECTED = "relay.handoff.injected" as const;
-
-export const SCRIBE_CAPTURE_COMPLETE = "scribe.capture.complete" as const;
 export const SCRIBE_DISTILL_COMPLETE = "scribe.distill.complete" as const;
 export const SCRIBE_DISTILL_SKIPPED = "scribe.distill.skipped" as const;
 export const SCRIBE_DISTILL_ERRORED = "scribe.distill.errored" as const;
@@ -109,7 +89,6 @@ export const CARTOGRAPHER_ISSUE_RESOLVED =
 
 export const COUNSEL_BRIEF_GENERATED = "counsel.brief.generated" as const;
 
-export const ONLOOKER_SESSION_SUMMARY = "onlooker.session.summary" as const;
 export const ONLOOKER_ARTIFACT_READY = "onlooker.artifact.ready" as const;
 export const ONLOOKER_WATCH_UNMATCHED = "onlooker.watch.unmatched" as const;
 export const ONLOOKER_CURRENCY_CHECKED = "onlooker.currency.checked" as const;
@@ -118,13 +97,6 @@ export const ONLOOKER_CURRENCY_SKIPPED = "onlooker.currency.skipped" as const;
 export const ONLOOKER_LLM_COMPLETED = "onlooker.llm.completed" as const;
 export const ONLOOKER_LLM_FAILED = "onlooker.llm.failed" as const;
 export const ONLOOKER_LLM_SKIPPED = "onlooker.llm.skipped" as const;
-
-export const MERIDIAN_HINT_GENERATED = "meridian.hint.generated" as const;
-export const MERIDIAN_HINT_DELIVERED = "meridian.hint.delivered" as const;
-export const MERIDIAN_OUTCOME_RECORDED = "meridian.outcome.recorded" as const;
-export const MERIDIAN_RELIANCE_MEASURED = "meridian.reliance.measured" as const;
-export const MERIDIAN_LESSON_CURATED = "meridian.lesson.curated" as const;
-export const MERIDIAN_PLAYBOOK_UPDATED = "meridian.playbook.updated" as const;
 
 export const MEMORY_RECALLED = "memory.recalled" as const;
 
@@ -226,7 +198,6 @@ export const ALL_EVENT_TYPES = [
 	SKILL_INVOKED,
 	TASK_START,
 	TASK_COMPLETE,
-	TASK_FAIL,
 	TOOL_FILE_READ,
 	TOOL_FILE_WRITE,
 	TOOL_FILE_EDIT,
@@ -234,9 +205,6 @@ export const ALL_EVENT_TYPES = [
 	TOOL_WEB_FETCH,
 	TOOL_AGENT_SPAWN,
 	TOOL_AGENT_COMPLETE,
-	SENTINEL_BLOCKED,
-	SENTINEL_ALLOWED,
-	SENTINEL_REVIEWED,
 	TRIBUNAL_SESSION_START,
 	TRIBUNAL_SESSION_COMPLETE,
 	TRIBUNAL_SESSION_RESOLVED,
@@ -265,16 +233,6 @@ export const ALL_EVENT_TYPES = [
 	CUSTOMS_DESTRUCTIVE_FLAGGED,
 	CUSTOMS_DESTRUCTIVE_PASSED,
 	CUE_LESSON_SHOWN,
-	ORACLE_CALIBRATION_REQUESTED,
-	ORACLE_CALIBRATION_COMPLETE,
-	ARCHIVIST_EXTRACT_COMPLETE,
-	ARCHIVIST_COMPACT_STARTED,
-	ARCHIVIST_COMPACT_COMPLETE,
-	ARCHIVIST_INJECT_STARTED,
-	ARCHIVIST_INJECT_COMPLETE,
-	RELAY_HANDOFF_CAPTURED,
-	RELAY_HANDOFF_INJECTED,
-	SCRIBE_CAPTURE_COMPLETE,
 	SCRIBE_DISTILL_COMPLETE,
 	SCRIBE_DISTILL_SKIPPED,
 	SCRIBE_DISTILL_ERRORED,
@@ -303,7 +261,6 @@ export const ALL_EVENT_TYPES = [
 	CARTOGRAPHER_ISSUE_FOUND,
 	CARTOGRAPHER_ISSUE_RESOLVED,
 	COUNSEL_BRIEF_GENERATED,
-	ONLOOKER_SESSION_SUMMARY,
 	ONLOOKER_ARTIFACT_READY,
 	ONLOOKER_WATCH_UNMATCHED,
 	ONLOOKER_CURRENCY_CHECKED,
@@ -312,12 +269,6 @@ export const ALL_EVENT_TYPES = [
 	ONLOOKER_LLM_COMPLETED,
 	ONLOOKER_LLM_FAILED,
 	ONLOOKER_LLM_SKIPPED,
-	MERIDIAN_HINT_GENERATED,
-	MERIDIAN_HINT_DELIVERED,
-	MERIDIAN_OUTCOME_RECORDED,
-	MERIDIAN_RELIANCE_MEASURED,
-	MERIDIAN_LESSON_CURATED,
-	MERIDIAN_PLAYBOOK_UPDATED,
 	MEMORY_RECALLED,
 	LIBRARIAN_SCAN_STARTED,
 	LIBRARIAN_SCAN_COMPLETE,

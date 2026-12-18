@@ -878,6 +878,80 @@ else
 fi
 
 echo
+echo "source-guards: the CLI sends only the plugin overhead the API stores"
+
+# ONL-376. The CLI names a call's plugin and purpose from its own lists and
+# counts anything else as (other); the API refuses any name outside
+# @onlooker/plugin-health's copies, which refuses the whole chunk. So the
+# lists stay the same text, in the same order, as for quality above. The
+# plugin-health copy of the purposes is held to the schema's enum by
+# overhead.test.ts there.
+cli_overhead="${ROOT}/apps/cli/src/overhead.ts"
+shared_overhead="${ROOT}/packages/plugin-health/src/overhead.ts"
+# One name per line, as each file writes them.
+name_list() {
+	sed -n "/^export const $1 = \\[/,/^\\] as const;/p" "$2" |
+		sed -nE 's/^[[:space:]]*"([a-z_0-9-]+)",$/\1/p' | tr '\n' ' '
+}
+for name in OVERHEAD_PLUGINS OVERHEAD_PURPOSES; do
+	cli="$(name_list "${name}" "${cli_overhead}")"
+	shared="$(name_list "${name}" "${shared_overhead}")"
+	if [[ -z "${cli}" || -z "${shared}" ]]; then
+		fail "both ${name}s are still one string per line" \
+			"CLI '${cli:-none}', shared '${shared:-none}'"
+	elif [[ "${cli}" == "${shared}" ]]; then
+		pass "the CLI and plugin-health hold the same $(wc -w <<<"${cli}" | tr -d ' ') ${name}"
+	else
+		fail "the CLI and plugin-health hold the same ${name}" \
+			"CLI ${cli}, shared ${shared}"
+	fi
+done
+for name in MAX_OVERHEAD_ROWS MAX_OVERHEAD_CALLS; do
+	cli="$(tool_int "${name}" "${cli_overhead}")"
+	shared="$(tool_int "${name}" "${shared_overhead}")"
+	if [[ -z "${cli}" || -z "${shared}" ]]; then
+		fail "both ${name}s are still plain integer constants" \
+			"CLI '${cli:-none}', shared '${shared:-none}'"
+	elif (( cli == shared )); then
+		pass "the CLI and plugin-health hold ${name} at the same $(( cli ))"
+	else
+		fail "the CLI and plugin-health hold ${name} at the same number" \
+			"CLI $(( cli )), shared $(( shared ))"
+	fi
+done
+llm_events="$(sed -n '/^export const LLM_EVENTS/,/^\]);/p' "${cli_overhead}" |
+	sed -nE 's/^[[:space:]]*"([a-z._]+)",$/\1/p' | sort | tr '\n' ' ')"
+if [[ "${llm_events}" == "onlooker.llm.completed onlooker.llm.failed onlooker.llm.skipped " ]]; then
+	pass "LLM_EVENTS is exactly the three onlooker.llm.* types"
+else
+	fail "LLM_EVENTS is exactly the three onlooker.llm.* types" \
+		"found '${llm_events:-none}'"
+fi
+# Numbers and fixed names only. overheadOf opens the payload as p.<field>
+# and tokensOf reads the five token counts by usage.ts's USAGE_CATEGORIES,
+# so those are the only reads; and duration_ms, which the payload carries,
+# is named nowhere outside a comment.
+allowed_fields="model outcome purpose turns"
+read_fields="$(sed -n '/^export function overheadOf(/,/^}/p' "${cli_overhead}" |
+	grep -oE '\bp\.[a-z_]+' | sed 's/^p\.//' | sort -u | tr '\n' ' ' | sed 's/ $//')"
+token_reads="$(sed -n '/^function tokensOf(/,/^}/p' "${cli_overhead}" |
+	grep -cE 'for \(const category of USAGE_CATEGORIES\)')"
+durations="$(grep -vE '^[[:space:]]*(\*|//|/\*)' "${cli_overhead}" | grep -c 'duration' || true)"
+if [[ -z "${read_fields}" ]]; then
+	fail "overheadOf still reads its payload as p.<field>" "found none"
+elif [[ "${read_fields}" != "${allowed_fields}" ]]; then
+	fail "overheadOf reads only the fields the overhead category allows" \
+		"reads '${read_fields}', allowed '${allowed_fields}'"
+elif [[ "${token_reads}" != "1" ]]; then
+	fail "tokensOf reads the token counts by USAGE_CATEGORIES alone" \
+		"found ${token_reads} such loops"
+elif [[ "${durations}" != "0" ]]; then
+	fail "overhead.ts reads no duration" "${durations} non-comment lines name one"
+else
+	pass "overheadOf reads only purpose, outcome, model, turns and the five token counts"
+fi
+
+echo
 echo "source-guards: the CLI and API agree on what a session's git context looks like"
 
 # ONL-360. The CLI sends a branch only when it matches BRANCH_PATTERN, and the

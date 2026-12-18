@@ -360,3 +360,143 @@ describe("SpendPage", () => {
 		expect(await screen.findByText("Could not load your spend")).toBeTruthy();
 	});
 });
+
+// ONL-376. Plugins' own model calls, in their own panel and never in the
+// session estimate, across the four ways the two switches can be set.
+describe("SpendPage with plugin overhead", () => {
+	const call = (plugin: string, purpose: string, usd: number) => ({
+		plugin,
+		purpose,
+		calls: 10,
+		tokens: 200_000,
+		usd,
+		unpriced_tokens: 0,
+	});
+
+	function overhead(over: Partial<NonNullable<Spend["overhead"]>> = {}) {
+		return {
+			sessions_with_overhead: 3,
+			usd: 2.5,
+			tokens: counts({ cache_read: 500_000 }),
+			calls: { ok: 28, failed: 1, timed_out: 1, skipped: 0, unmeasured: 1 },
+			paired: { sessions: 3, session_usd: 7.5, overhead_usd: 2.5 },
+			by_plugin: [
+				{ ...call("tribunal", "stop_judge", 2), purpose: undefined },
+				{ ...call("compass", "intent_eval", 0.5), purpose: undefined },
+			],
+			by_purpose: [
+				call("tribunal", "stop_judge", 2),
+				call("compass", "intent_eval", 0.5),
+			],
+			unpriced_models: [],
+			...over,
+		};
+	}
+
+	it("with both on, shows overhead as a share and leaves the estimate alone", async () => {
+		mocks.getSpend.mockResolvedValue(spend({ overhead: overhead() }));
+		renderPage();
+		const lead = await screen.findByTestId("spend-overhead-lead");
+		expect(lead.textContent).toBe(
+			"Plugins’ own model calls added about $2.50, or 25% of the $10.00 that the 3 sessions with both counts cost in all.",
+		);
+		expect(screen.getByTestId("spend-headline").textContent).toContain(
+			"You spent about $48.20",
+		);
+		const table = screen.getByRole("table", {
+			name: "Plugins’ own model calls by plugin and purpose",
+		});
+		const rows = within(table).getAllByRole("row");
+		expect(rows.map((row) => row.textContent)).toEqual([
+			expect.stringContaining("Plugin, then what for"),
+			expect.stringMatching(/^tribunal10200K\$2\.0080%$/),
+			expect.stringMatching(
+				/^Judging work before a session stops10200K\$2\.00$/,
+			),
+			expect.stringMatching(/^compass10200K\$0\.5020%$/),
+			expect.stringMatching(/^Checking a write against intent10200K\$0\.50$/),
+		]);
+		expect(screen.queryByTestId("spend-overhead-off")).toBeNull();
+	});
+
+	// Seen in the browser against the seed: librarian's jury, all `mixed`,
+	// read $0.00 on its plugin row.
+	it("says no list price, never $0.00, for a plugin with none priced", async () => {
+		const unpriced = {
+			...call("librarian", "lesson_judge", 0),
+			unpriced_tokens: 200_000,
+		};
+		mocks.getSpend.mockResolvedValue(
+			spend({
+				overhead: overhead({
+					by_plugin: [{ ...unpriced, purpose: undefined }],
+					by_purpose: [unpriced],
+				}),
+			}),
+		);
+		renderPage();
+		const table = await screen.findByRole("table", {
+			name: "Plugins’ own model calls by plugin and purpose",
+		});
+		const rows = within(table).getAllByRole("row").slice(1);
+		for (const row of rows) {
+			expect(row.textContent).toContain("No list price");
+			expect(row.textContent).not.toContain("$0.00");
+		}
+	});
+
+	it("says failed and unmeasured calls count, and what runs low", async () => {
+		mocks.getSpend.mockResolvedValue(spend({ overhead: overhead() }));
+		renderPage();
+		const notes = await screen.findAllByTestId("spend-overhead-note");
+		expect(notes.map((n) => n.textContent)).toEqual([
+			"2 calls failed or timed out. A failed call still used tokens, and they are counted.",
+			"1 call reported no token counts, most of them timed out, so this total runs low.",
+		]);
+	});
+
+	it("with usage on and overhead off, names the switch and draws no panel", async () => {
+		renderPage();
+		expect(
+			(await screen.findByTestId("spend-overhead-off")).textContent,
+		).toContain("onlooker overhead on");
+		expect(screen.queryByTestId("spend-overhead-lead")).toBeNull();
+	});
+
+	it("with usage off and overhead on, shows the panel with no share", async () => {
+		mocks.getSpend.mockResolvedValue(
+			spend({
+				sessions_with_usage: 0,
+				usd: 0,
+				by_repository: [],
+				by_model: [],
+				overhead: overhead({
+					paired: { sessions: 0, session_usd: 0, overhead_usd: 0 },
+				}),
+			}),
+		);
+		renderPage();
+		expect(await screen.findByTestId("spend-off")).toBeTruthy();
+		expect((await screen.findByTestId("spend-overhead-lead")).textContent).toBe(
+			"Plugins’ own model calls cost about $2.50 across 3 sessions.",
+		);
+		expect(screen.queryByTestId("spend-overhead-off")).toBeNull();
+	});
+
+	it("with both off, asks for both switches", async () => {
+		mocks.getSpend.mockResolvedValue(
+			spend({
+				sessions_with_usage: 0,
+				usd: 0,
+				by_repository: [],
+				by_model: [],
+			}),
+		);
+		renderPage();
+		expect(await screen.findByTestId("spend-off")).toBeTruthy();
+		expect(screen.getByTestId("spend-overhead-off").textContent).toContain(
+			"onlooker overhead on",
+		);
+		expect(screen.queryByTestId("spend-overhead-lead")).toBeNull();
+	});
+});

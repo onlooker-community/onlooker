@@ -3,6 +3,7 @@ import { session_projects } from "@onlooker/db";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { client } from "./client.js";
+import { overheadColumn } from "./session-overhead.js";
 import { projectFilterClause, titleContains } from "./session-summaries.js";
 import { usageColumn } from "./session-usage.js";
 
@@ -36,6 +37,28 @@ describe("the session_usage lookup by session", () => {
 		const plan = (results ?? []).map((row) => row.detail).join("\n");
 
 		expect(plan).toContain("session_usage_session_idx");
+		expect(plan).toContain("session_summaries_user_started_idx");
+	});
+});
+
+/**
+ * A session's overhead is folded into the Spend read the same way
+ * (ONL-376), beside its usage.
+ */
+describe("the session_overhead lookup by session", () => {
+	it("uses session_overhead_session_idx for the Spend read", async () => {
+		const { results } = await env.DB.prepare(
+			`EXPLAIN QUERY PLAN
+			 SELECT session_id, ${usageColumn("s")} AS usage,
+			        ${overheadColumn("s")} AS overhead
+			   FROM session_summaries s
+			  WHERE s.user_id = ? AND s.started_at >= ?`,
+		)
+			.bind("u1", "2026-01-01")
+			.all<{ detail: string }>();
+		const plan = (results ?? []).map((row) => row.detail).join("\n");
+
+		expect(plan).toContain("session_overhead_session_idx");
 		expect(plan).toContain("session_summaries_user_started_idx");
 	});
 });

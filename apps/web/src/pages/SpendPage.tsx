@@ -7,6 +7,7 @@ import {
 	getSpend,
 	SPEND_PERIODS,
 	type Spend,
+	type SpendOverheadGroup,
 	type SpendPeriod,
 	type SpendRepository,
 } from "../api/spendApi";
@@ -23,6 +24,12 @@ import {
 } from "../components/ui";
 import { useRead } from "../hooks/useRead";
 import { formatUsd } from "../lib/money";
+import {
+	overheadNotes,
+	overheadShare,
+	pluginName,
+	purposeName,
+} from "../lib/overhead";
 import { readerTimeZone } from "../lib/pluginTrend";
 import { projectPath, sessionFilterValue } from "../lib/projectPath";
 import { sessionPath } from "../lib/sessionPath";
@@ -221,7 +228,12 @@ export default function SpendPage() {
 							: `None of the ${plural(value.sessions_in_period, "session")} in the ${PERIOD_LABELS[days].toLowerCase()}${narrowed ? " on these filters" : ""} has them.`}{" "}
 						Only counts leave your machine, never prompts or replies.
 					</p>
+					{hasOverhead(value) ? null : <OverheadOff />}
 				</Panel>
+				{/* Overhead can be on while usage is off: it shows on its own. */}
+				<div style={{ marginTop: "var(--space-6)" }}>
+					<PluginOverhead spend={value} />
+				</div>
 			</div>
 		);
 	}
@@ -250,6 +262,7 @@ export default function SpendPage() {
 					labels={labelMap}
 					machines={machines.kind === "ready" ? machines.value : []}
 				/>
+				<PluginOverhead spend={value} />
 				<div
 					style={{
 						display: "grid",
@@ -684,6 +697,186 @@ function ByModel({ spend }: { spend: Spend }) {
 	);
 }
 
+/**
+ * A plugin's or purpose's estimate, or "No list price" when none of its tokens
+ * has one: $0.00 would read as free.
+ */
+function overheadCost(group: SpendOverheadGroup): string {
+	return group.tokens > 0 && group.unpriced_tokens === group.tokens
+		? "No list price"
+		: formatUsd(group.usd);
+}
+
+/** Whether any session in the period has plugin overhead on record. */
+function hasOverhead(spend: Spend): boolean {
+	return (spend.overhead?.sessions_with_overhead ?? 0) > 0;
+}
+
+/** The line that names the overhead switch, where the page has none. */
+function OverheadOff() {
+	return (
+		<p
+			data-testid="spend-overhead-off"
+			style={{ margin: "var(--space-3) 0 0", color: PALETTE.muted }}
+		>
+			To see what plugins spend on their own model calls, also run{" "}
+			<code>onlooker overhead on</code>.
+		</p>
+	);
+}
+
+/**
+ * Plugins' own model calls (ONL-376), as their own estimate. Each is a nested
+ * claude -p a plugin made with hooks off, so no session's transcript holds it
+ * and no figure above counts it; this panel never adds one to the other.
+ */
+function PluginOverhead({ spend }: { spend: Spend }) {
+	const overhead = spend.overhead;
+	if (!overhead || overhead.sessions_with_overhead === 0) return null;
+	const share = overheadShare(overhead);
+	const notes = overheadNotes(overhead);
+	return (
+		<Panel title="Plugins’ own model calls" icon="Cash" open>
+			<p
+				data-testid="spend-overhead-lead"
+				style={{ margin: 0, fontSize: "1.05rem", lineHeight: 1.6 }}
+			>
+				{share === null ? (
+					<>
+						Plugins’ own model calls cost about{" "}
+						<strong>{formatUsd(overhead.usd)}</strong> across{" "}
+						{plural(overhead.sessions_with_overhead, "session")}.
+					</>
+				) : (
+					<>
+						Plugins’ own model calls added about{" "}
+						<strong>{formatUsd(overhead.usd)}</strong>, or{" "}
+						<strong>{formatShare(share)}</strong> of the{" "}
+						{formatUsd(
+							overhead.paired.session_usd + overhead.paired.overhead_usd,
+						)}{" "}
+						that the {plural(overhead.paired.sessions, "session")} with both
+						counts cost in all.
+					</>
+				)}
+			</p>
+			<Caption>
+				A separate estimate from the sessions’ above, which never includes it.
+				These are the <code>claude -p</code> calls plugins make for themselves,
+				which no session’s transcript holds. Same list prices, same caveat.
+			</Caption>
+			<div style={{ overflowX: "auto" }}>
+				<table
+					aria-label="Plugins’ own model calls by plugin and purpose"
+					style={{ width: "100%", borderCollapse: "collapse" }}
+				>
+					<thead>
+						<tr>
+							<th scope="col" style={HEADER}>
+								Plugin, then what for
+							</th>
+							<th scope="col" style={{ ...HEADER, ...NUMERIC }}>
+								Calls
+							</th>
+							<th scope="col" style={{ ...HEADER, ...NUMERIC }}>
+								Tokens
+							</th>
+							<th scope="col" style={{ ...HEADER, ...NUMERIC }}>
+								Estimated cost
+							</th>
+							<th scope="col" style={HEADER}>
+								Share
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						{overhead.by_plugin.flatMap((plugin) => {
+							const of = (usd: number) =>
+								overhead.usd > 0 ? usd / overhead.usd : 0;
+							const purposes = overhead.by_purpose.filter(
+								(row) => row.plugin === plugin.plugin,
+							);
+							return [
+								<tr key={plugin.plugin}>
+									<th
+										scope="row"
+										style={{
+											...CELL,
+											textAlign: "left",
+											fontWeight: "bold",
+											minWidth: "12rem",
+										}}
+									>
+										{pluginName(plugin.plugin)}
+									</th>
+									<td style={{ ...CELL, ...NUMERIC }}>
+										{plugin.calls.toLocaleString()}
+									</td>
+									<td style={{ ...CELL, ...NUMERIC }}>
+										{formatTokens(plugin.tokens)}
+									</td>
+									<td style={{ ...CELL, ...NUMERIC }}>
+										{overheadCost(plugin)}
+									</td>
+									<td style={{ ...CELL, minWidth: "9rem" }}>
+										<div
+											style={{
+												display: "flex",
+												alignItems: "center",
+												gap: "var(--space-2)",
+											}}
+										>
+											<ShareBar share={of(plugin.usd)} />
+											<span style={NUMERIC}>{formatShare(of(plugin.usd))}</span>
+										</div>
+									</td>
+								</tr>,
+								...purposes.map((row) => (
+									<tr key={`${row.plugin}:${row.purpose}`}>
+										<td
+											style={{
+												...CELL,
+												borderTop: "none",
+												paddingLeft: "var(--space-6)",
+												color: PALETTE.muted,
+											}}
+										>
+											{purposeName(row.purpose)}
+										</td>
+										<td style={{ ...CELL, ...NUMERIC, borderTop: "none" }}>
+											{row.calls.toLocaleString()}
+										</td>
+										<td style={{ ...CELL, ...NUMERIC, borderTop: "none" }}>
+											{formatTokens(row.tokens)}
+										</td>
+										<td style={{ ...CELL, ...NUMERIC, borderTop: "none" }}>
+											{overheadCost(row)}
+										</td>
+										<td style={{ ...CELL, borderTop: "none" }} />
+									</tr>
+								)),
+							];
+						})}
+					</tbody>
+				</table>
+			</div>
+			{notes.map((note) => (
+				<p
+					key={note}
+					data-testid="spend-overhead-note"
+					style={{
+						margin: "var(--space-3) 0 0",
+						color: PALETTE.muted,
+						lineHeight: 1.5,
+					}}
+				>
+					{note}
+				</p>
+			))}
+		</Panel>
+	);
+}
+
 function WhatIsCounted({ spend }: { spend: Spend }) {
 	const rows: [string, number][] = [
 		["Input", spend.tokens.input],
@@ -720,6 +913,7 @@ function WhatIsCounted({ spend }: { spend: Spend }) {
 				Only counts leave your machine, never prompts or replies. Prices are
 				applied here, so a price change corrects the past too.
 			</p>
+			{hasOverhead(spend) ? null : <OverheadOff />}
 		</Panel>
 	);
 }

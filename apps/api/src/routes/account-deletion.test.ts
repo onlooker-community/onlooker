@@ -205,6 +205,78 @@ describe("DELETE /auth/account when the account owns orgs", () => {
 		expect(await qualityRows()).toBe(0);
 	});
 
+	// session_overhead (ONL-376) cascades the same two ways, pinned on both
+	// paths for the reason session_quality's are.
+	const reportOverhead = async () => {
+		const machine = await createMachineToken(db(), ada.id, "laptop");
+		const row = {
+			ok: 1,
+			failed: 0,
+			timed_out: 0,
+			skipped: 0,
+			unmeasured: 0,
+			input: 3,
+			cache_write_5m: 0,
+			cache_write_1h: 9596,
+			cache_read: 15799,
+			output: 727,
+		};
+		await putSessionSummaries(db(), ada.id, machine.id, [
+			{
+				session_id: "s1",
+				started_at: "2026-01-01T00:00:00.000Z",
+				ended_at: null,
+				event_count: 10,
+				counts_by_prefix: { onlooker: 10 },
+				counts_by_project: {},
+				plugins: ["cartographer", "compass"],
+				prompts: 1,
+				compactions: 0,
+				overhead: {
+					cartographer: { scope_collision_scan: { "claude-haiku-4-5": row } },
+					compass: { intent_eval: { "claude-haiku-4-5": row } },
+				},
+			},
+		]);
+	};
+	const overheadRows = async () =>
+		(
+			await db()
+				.prepare("SELECT COUNT(*) AS n FROM session_overhead")
+				.first<{ n: number }>()
+		)?.n;
+
+	it("deletes the account's session_overhead rows", async () => {
+		await reportOverhead();
+		expect(await overheadRows()).toBe(2);
+
+		const response = await deleteAccount(ada.token);
+
+		expect(response.status).toBe(200);
+		expect(await getUserById(db(), ada.id)).toBeNull();
+		expect(await overheadRows()).toBe(0);
+	});
+
+	it("deletes the session_overhead rows of an account it anonymizes", async () => {
+		const orgId = await createOrg(ada.token, "Acme");
+		await addMembership(db(), orgId, bob.id, "owner");
+		await createLessonsWithFeed(
+			db(),
+			ada.id,
+			[lesson({ visibility: "org" }) as TLesson],
+			orgId,
+		);
+		await reportOverhead();
+		expect(await overheadRows()).toBe(2);
+
+		const response = await deleteAccount(ada.token);
+
+		expect(response.status).toBe(200);
+		// Anonymized, not deleted: only the summaries' cascade reaches it.
+		expect(await getUserById(db(), ada.id)).not.toBeNull();
+		expect(await overheadRows()).toBe(0);
+	});
+
 	it("deletes the account once the sole-owned org is deleted", async () => {
 		const orgId = await createOrg(ada.token, "Solo");
 		expect((await deleteAccount(ada.token)).status).toBe(409);

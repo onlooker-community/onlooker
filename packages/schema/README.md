@@ -71,22 +71,17 @@ interface OnlookerEvent<T extends EventType = EventType> {
 | Namespace      | Events                                                                                                                  |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `session`      | `start`, `end`, `compact`, `prompt`                                                                                     |
-| `task`         | `start`, `complete`, `fail`                                                                                             |
+| `task`         | `start`, `complete`                                                                                                     |
 | `tool`         | `file.read`, `file.write`, `file.edit`, `shell.exec`, `web.fetch`, `agent.spawn`, `agent.complete`                      |
-| `sentinel`     | `blocked`, `allowed`, `reviewed`                                                                                        |
 | `tribunal`     | `session.start`, `session.complete`, `iteration.start`, `actor.start`, `actor.complete`, `judge.start`, `verdict`, `meta.start`, `meta.complete`, `jury.empaneled`, `consensus.reached`, `dissent.recorded`, `gate.passed`, `gate.blocked` |
 | `warden`       | `threat.detected`, `threat.cleared`, `gate.blocked`                                                                     |
-| `oracle`       | `calibration.requested`, `calibration.complete`                                                                         |
-| `archivist`    | `extract.complete`, `inject.complete`                                                                                   |
-| `relay`        | `handoff.captured`, `handoff.injected`                                                                                  |
-| `scribe`       | `capture.complete`, `distill.complete`                                                                                  |
+| `scribe`       | `distill.complete`, `distill.skipped`, `distill.errored`                                                                |
 | `prompt_rule`  | `matched`, `applied`                                                                                                    |
 | `cartographer` | `audit.complete`, `issue.found`                                                                                         |
 | `governor`     | `budget.warning`, `budget.exceeded`, `session.complete`                                                                 |
 | `echo`         | `suite.started`, `suite.complete`, `regression.detected`                                                                |
 | `counsel`      | `brief.generated`                                                                                                       |
-| `onlooker`     | `session.summary`                                                                                                       |
-| `meridian`     | `hint.generated`, `hint.delivered`, `outcome.recorded`, `reliance.measured`, `lesson.curated`, `playbook.updated`       |
+| `onlooker`     | `artifact.ready`, `watch.unmatched`, `currency.checked`, `currency.stale`, `currency.skipped`, `llm.completed`, `llm.failed`, `llm.skipped` |
 
 ## API surface
 
@@ -98,7 +93,7 @@ interface OnlookerEvent<T extends EventType = EventType> {
 - `isEventOfType(event, type)` — type guard that narrows `payload` to the matching interface.
 - `isEventType(value)` — runtime check that a string is a known event type.
 - `ALL_EVENT_TYPES` — `readonly EventType[]` of every known type.
-- One typed string constant per event (e.g. `SENTINEL_BLOCKED`, `MERIDIAN_HINT_GENERATED`).
+- One typed string constant per event (e.g. `WARDEN_GATE_BLOCKED`, `TRIBUNAL_VERDICT`).
 - `_resetSequence()` — resets the module-level sequence counter. Tests only.
 
 ### Types

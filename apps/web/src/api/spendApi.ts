@@ -85,6 +85,44 @@ export interface Spend {
 	by_model: SpendModel[];
 	top_sessions: SpendSession[];
 	unpriced_models: string[];
+	/**
+	 * Plugins' own model calls (ONL-376), apart from everything above: no
+	 * figure above includes them. Optional so a response from an API older
+	 * than that reads as none on record.
+	 */
+	overhead?: SpendOverhead;
+}
+
+/** One plugin's, or one plugin purpose's, model calls. */
+export interface SpendOverheadGroup {
+	plugin: string;
+	purpose?: string;
+	calls: number;
+	tokens: number;
+	/** The priced tokens' estimate; unpriced_tokens are not in it. */
+	usd: number;
+	unpriced_tokens: number;
+}
+
+/** Mirrors SpendOverhead in apps/api/src/db/session-overhead.ts. */
+export interface SpendOverhead {
+	sessions_with_overhead: number;
+	/** Priced calls only. */
+	usd: number;
+	tokens: UsageCounts;
+	calls: {
+		ok: number;
+		failed: number;
+		timed_out: number;
+		skipped: number;
+		/** Ran and reported no token counts, so the total runs low. */
+		unmeasured: number;
+	};
+	/** Sessions with both usage and overhead on record: the share's basis. */
+	paired: { sessions: number; session_usd: number; overhead_usd: number };
+	by_plugin: SpendOverheadGroup[];
+	by_purpose: (SpendOverheadGroup & { purpose: string })[];
+	unpriced_models: string[];
 }
 
 export interface SpendOptions {

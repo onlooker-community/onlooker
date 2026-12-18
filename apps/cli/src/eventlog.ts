@@ -2,6 +2,7 @@ import { join, sep } from "node:path";
 import { onlookerDir } from "./config";
 import { CliError } from "./errors";
 import { logParts, readLog } from "./log-segments";
+import { LLM_EVENTS, type OverheadRecord, overheadOf } from "./overhead";
 import { RUN_EVENTS, runOf, type TimingRecord } from "./plugin-timing";
 import {
 	QUALITY_EVENTS,
@@ -495,6 +496,17 @@ export type OnTiming = (sessionId: string, run: TimingRecord) => void;
  */
 export type OnQuality = (sessionId: string, record: QualityRecord) => void;
 
+/**
+ * One plugin model call, for overhead alone (ONL-376).
+ *
+ * The seventh payload read, under the same rule: nothing of it reaches
+ * `EventEnvelope`. It goes to a callback that only `sync` passes, and only
+ * after `onlooker overhead on`, and only for overhead.ts's `LLM_EVENTS`.
+ * `overheadOf` reads the purpose, outcome, model, token counts and turns,
+ * and checks each against a fixed list or a range.
+ */
+export type OnOverhead = (sessionId: string, record: OverheadRecord) => void;
+
 /** What one pass over `logs/onlooker-events.jsonl` found for session reporting. */
 export interface EventLogEnvelopes {
 	/**
@@ -543,7 +555,8 @@ async function* emptyEnvelopes(): AsyncGenerator<EventEnvelope> {}
  * `OnPrompt`); on a run event, `duration_ms`, `outcome` and `skip_reason`
  * when it passes `onTiming` (see `OnTiming`); and on a tribunal or assayer
  * event, the fields `qualityOf` allows when it passes `onQuality` (see
- * `OnQuality`). Only `event_type`, `session_id`, `timestamp`,
+ * `OnQuality`); and on an onlooker.llm.* event, the fields `overheadOf`
+ * allows when it passes `onOverhead` (see `OnOverhead`). Only `event_type`, `session_id`, `timestamp`,
  * `machine_id`, `plugin`, `plugin_version`, `project` and `project_basis` are
  * pulled off each parsed line - all envelope fields, which is what keeps the
  * payload-safety boundary this projection draws intact. The list is
@@ -571,6 +584,7 @@ async function* streamEnvelopes(
 		onGitStart?: (start: GitStart) => void;
 		onTiming?: OnTiming;
 		onQuality?: OnQuality;
+		onOverhead?: OnOverhead;
 	} = {},
 ): AsyncGenerator<EventEnvelope> {
 	try {
@@ -671,6 +685,17 @@ async function* streamEnvelopes(
 				if (read) callbacks.onQuality(record.session_id, read);
 			}
 
+			// And for overhead (ONL-376): with it off, or on any event that
+			// isn't a plugin's model call, the payload isn't looked at.
+			if (callbacks.onOverhead && LLM_EVENTS.has(record.event_type)) {
+				const call = overheadOf(
+					record.event_type,
+					typeof record.plugin === "string" ? record.plugin : undefined,
+					record.payload,
+				);
+				if (call) callbacks.onOverhead(record.session_id, call);
+			}
+
 			yield {
 				event_type: record.event_type,
 				session_id: record.session_id,
@@ -723,6 +748,7 @@ export async function readEventEnvelopes(
 		onGitStart?: (start: GitStart) => void;
 		onTiming?: OnTiming;
 		onQuality?: OnQuality;
+		onOverhead?: OnOverhead;
 	} = {},
 ): Promise<EventLogEnvelopes> {
 	const path = join(onlookerDir(env), "logs", "onlooker-events.jsonl");

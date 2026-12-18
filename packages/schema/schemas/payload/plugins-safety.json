@@ -2,42 +2,8 @@
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "https://schema.onlooker.dev/schemas/payload/plugins-safety.json",
 	"title": "Safety plugin payloads",
-	"description": "Payload schemas for sentinel.*, tribunal.*, warden.*, and compass.* events.",
+	"description": "Payload schemas for tribunal.*, warden.*, and compass.* events.",
 	"$defs": {
-		"sentinel.blocked": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": ["command", "risk_level", "matched_pattern"],
-			"properties": {
-				"command": { "type": "string" },
-				"risk_level": {
-					"type": "string",
-					"enum": ["critical", "high", "medium"]
-				},
-				"matched_pattern": { "type": "string" },
-				"reason": { "type": "string" }
-			}
-		},
-		"sentinel.allowed": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": ["command", "risk_level"],
-			"properties": {
-				"command": { "type": "string" },
-				"risk_level": { "type": "string", "enum": ["low", "none"] },
-				"review_required": { "type": "boolean" }
-			}
-		},
-		"sentinel.reviewed": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": ["command", "decision"],
-			"properties": {
-				"command": { "type": "string" },
-				"decision": { "type": "string", "enum": ["approved", "rejected"] },
-				"review_duration_ms": { "type": "integer", "minimum": 0 }
-			}
-		},
 		"tribunal.session.start": {
 			"type": "object",
 			"additionalProperties": false,

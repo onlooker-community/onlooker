@@ -59,13 +59,6 @@ export interface TaskCompletePayload {
 	output_summary?: string;
 }
 
-export interface TaskFailPayload {
-	success: false;
-	duration_ms?: number;
-	failure_reason?: string;
-	attempts?: number;
-}
-
 export interface ToolFileReadPayload {
 	path: string;
 	read_mode: "full" | "partial";
@@ -119,25 +112,6 @@ export interface ToolAgentCompletePayload {
 	duration_ms?: number;
 	cost_usd?: number;
 	output_summary?: string;
-}
-
-export interface SentinelBlockedPayload {
-	command: string;
-	risk_level: "critical" | "high" | "medium";
-	matched_pattern: string;
-	reason?: string;
-}
-
-export interface SentinelAllowedPayload {
-	command: string;
-	risk_level: "low" | "none";
-	review_required?: boolean;
-}
-
-export interface SentinelReviewedPayload {
-	command: string;
-	decision: "approved" | "rejected";
-	review_duration_ms?: number;
 }
 
 export type TribunalJudgeType =
@@ -559,72 +533,6 @@ export interface CompassCheckCanceledPayload {
 	file_path: string;
 	confidence?: number;
 	stddev?: number;
-}
-
-export interface OracleCalibrationRequestedPayload {
-	trigger: "user_prompt" | "pre_write" | "pre_bash";
-	task_summary?: string;
-}
-
-export interface OracleCalibrationCompletePayload {
-	trigger: "user_prompt" | "pre_write" | "pre_bash";
-	confidence_score: number;
-	intervened: boolean;
-	misalignment_detected?: boolean;
-}
-
-export interface ArchivistExtractCompletePayload {
-	session_id: string;
-	item_count: number;
-	decision_count?: number;
-	dead_end_count?: number;
-	open_question_count?: number;
-	file_count?: number;
-	trigger?: "pre_compact" | "session_end" | "manual";
-}
-
-export interface ArchivistCompactStartedPayload {
-	project_key: string;
-	session_id: string;
-}
-
-export interface ArchivistCompactCompletePayload {
-	project_key: string;
-	session_id: string;
-	decisions_extracted: number;
-	dead_ends_extracted: number;
-	open_questions_extracted: number;
-	duration_ms: number;
-}
-
-export interface ArchivistInjectStartedPayload {
-	project_key: string;
-	session_id: string;
-}
-
-export interface ArchivistInjectCompletePayload {
-	project_key: string;
-	session_id: string;
-	items_injected: number;
-	chars_injected: number;
-}
-
-export interface RelayHandoffCapturedPayload {
-	session_id: string;
-	tasks_in_progress?: number;
-	blocking_questions?: number;
-	files_in_flight?: number;
-}
-
-export interface RelayHandoffInjectedPayload {
-	source_session_id: string;
-	age_ms?: number;
-}
-
-export interface ScribeCaptureCompletePayload {
-	file_path: string;
-	operation: "write" | "edit";
-	intent_summary?: string;
 }
 
 export interface ScribeDistillCompletePayload {
@@ -1073,89 +981,6 @@ export interface WatchUnmatchedPayload {
 	patterns: string[];
 	candidates_scanned?: number;
 	project_key?: string;
-}
-
-export interface OnlookerToolCounts {
-	file_reads?: number;
-	file_writes?: number;
-	file_edits?: number;
-	shell_execs?: number;
-	web_fetches?: number;
-	agent_spawns?: number;
-}
-
-export interface OnlookerSessionSummaryPayload {
-	session_id: string;
-	duration_ms: number;
-	event_count: number;
-	tool_counts?: OnlookerToolCounts;
-}
-
-export type MeridianTaskType = "code" | "reasoning" | "writing" | "general";
-
-export interface MeridianHintGeneratedPayload {
-	hint_id: string;
-	case_id: string;
-	task_type: MeridianTaskType;
-	failure_type:
-		| "wrong_approach"
-		| "missing_concept"
-		| "implementation_error"
-		| "misunderstood_task"
-		| "out_of_scope";
-	hint_direction:
-		| "reframe"
-		| "missing_tool"
-		| "intermediate_goal"
-		| "alternative_representation"
-		| "constraint_reminder";
-	target_concept?: string;
-	signal_creation?: number;
-	signal_transfer?: number;
-	playbook_bullets_injected?: number;
-}
-
-export interface MeridianHintDeliveredPayload {
-	hint_id: string;
-	case_id: string;
-	delivery_mode: "append" | "comment" | "inline" | "aside";
-}
-
-export interface MeridianOutcomeRecordedPayload {
-	hint_id: string;
-	case_id: string;
-	succeeded: boolean;
-	attempts_after_hint: number;
-	hint_referenced?: boolean;
-	time_to_success_ms?: number;
-}
-
-export interface MeridianRelianceMeasuredPayload {
-	hint_id: string;
-	case_id: string;
-	score: number;
-	assessment: "low" | "medium" | "high";
-	method: "logprob" | "judge";
-}
-
-export interface MeridianLessonCuratedPayload {
-	bullet_id: string;
-	case_id: string;
-	category:
-		| "failure_pattern"
-		| "successful_hint"
-		| "task_strategy"
-		| "tool_usage";
-	task_type: MeridianTaskType;
-	target_concept: string;
-	origin?: "agent_failure" | "human_session" | "manual";
-}
-
-export interface MeridianPlaybookUpdatedPayload {
-	scope_id: string;
-	operation: "append" | "update" | "deduplicate" | "promote" | "retire";
-	bullet_count_after: number;
-	bullets_removed?: number;
 }
 
 /**
@@ -1884,7 +1709,6 @@ export interface PayloadMap {
 	"skill.invoked": SkillInvokedPayload;
 	"task.start": TaskStartPayload;
 	"task.complete": TaskCompletePayload;
-	"task.fail": TaskFailPayload;
 	"tool.file.read": ToolFileReadPayload;
 	"tool.file.write": ToolFileWritePayload;
 	"tool.file.edit": ToolFileEditPayload;
@@ -1892,9 +1716,6 @@ export interface PayloadMap {
 	"tool.web.fetch": ToolWebFetchPayload;
 	"tool.agent.spawn": ToolAgentSpawnPayload;
 	"tool.agent.complete": ToolAgentCompletePayload;
-	"sentinel.blocked": SentinelBlockedPayload;
-	"sentinel.allowed": SentinelAllowedPayload;
-	"sentinel.reviewed": SentinelReviewedPayload;
 	"tribunal.session.start": TribunalSessionStartPayload;
 	"tribunal.session.complete": TribunalSessionCompletePayload;
 	"tribunal.session.resolved": TribunalSessionResolvedPayload;
@@ -1923,16 +1744,6 @@ export interface PayloadMap {
 	"customs.destructive.flagged": CustomsDestructiveFlaggedPayload;
 	"customs.destructive.passed": CustomsDestructivePassedPayload;
 	"cue.lesson.shown": CueLessonShownPayload;
-	"oracle.calibration.requested": OracleCalibrationRequestedPayload;
-	"oracle.calibration.complete": OracleCalibrationCompletePayload;
-	"archivist.extract.complete": ArchivistExtractCompletePayload;
-	"archivist.compact.started": ArchivistCompactStartedPayload;
-	"archivist.compact.complete": ArchivistCompactCompletePayload;
-	"archivist.inject.started": ArchivistInjectStartedPayload;
-	"archivist.inject.complete": ArchivistInjectCompletePayload;
-	"relay.handoff.captured": RelayHandoffCapturedPayload;
-	"relay.handoff.injected": RelayHandoffInjectedPayload;
-	"scribe.capture.complete": ScribeCaptureCompletePayload;
 	"scribe.distill.complete": ScribeDistillCompletePayload;
 	"scribe.distill.skipped": ScribeDistillSkippedPayload;
 	"scribe.distill.errored": ScribeDistillErroredPayload;
@@ -1961,15 +1772,8 @@ export interface PayloadMap {
 	"cartographer.issue.found": CartographerIssueFoundPayload;
 	"cartographer.issue.resolved": CartographerIssueResolvedPayload;
 	"counsel.brief.generated": CounselBriefGeneratedPayload;
-	"onlooker.session.summary": OnlookerSessionSummaryPayload;
 	"onlooker.artifact.ready": ArtifactReadyPayload;
 	"onlooker.watch.unmatched": WatchUnmatchedPayload;
-	"meridian.hint.generated": MeridianHintGeneratedPayload;
-	"meridian.hint.delivered": MeridianHintDeliveredPayload;
-	"meridian.outcome.recorded": MeridianOutcomeRecordedPayload;
-	"meridian.reliance.measured": MeridianRelianceMeasuredPayload;
-	"meridian.lesson.curated": MeridianLessonCuratedPayload;
-	"meridian.playbook.updated": MeridianPlaybookUpdatedPayload;
 	"memory.recalled": MemoryRecalledPayload;
 	"librarian.scan.started": LibrarianScanStartedPayload;
 	"librarian.scan.complete": LibrarianScanCompletePayload;
