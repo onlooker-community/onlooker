@@ -102,6 +102,18 @@ export interface CliConfig {
 	 * later sync retries the clearing first, and sends none until it succeeds.
 	 */
 	qualityPending?: "clear";
+	/**
+	 * Whether `sync` may read plugins' own model calls (onlooker.llm.*) from
+	 * the event log and send them as counts (ONL-376). Absent until
+	 * `onlooker overhead on|off`; absent and false both mean no
+	 * onlooker.llm.* payload is read.
+	 */
+	overhead?: boolean;
+	/**
+	 * Set when `off` could not clear the overhead counts already sent. Every
+	 * later sync retries the clearing first, and sends none until it succeeds.
+	 */
+	overheadPending?: "clear";
 }
 
 const DEFAULT_API = "https://api.onlooker.dev";
@@ -196,6 +208,9 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): CliConfig {
 			stored.pluginTimingPending === "clear" ? "clear" : undefined,
 		quality: typeof stored.quality === "boolean" ? stored.quality : undefined,
 		qualityPending: stored.qualityPending === "clear" ? "clear" : undefined,
+		overhead:
+			typeof stored.overhead === "boolean" ? stored.overhead : undefined,
+		overheadPending: stored.overheadPending === "clear" ? "clear" : undefined,
 	};
 }
 

@@ -19,6 +19,7 @@ import {
 import { collectInventory } from "../inventory";
 import { CandidateCollector } from "../label-candidates";
 import { batch, discoverApproved, MAX_BATCH, parseLesson } from "../lessons";
+import { foldOverhead, type OverheadRecord } from "../overhead";
 import { pipelineClause, surveyPipeline } from "../pipeline";
 import { foldTiming, type TimingRecord } from "../plugin-timing";
 import { type PullOutcome, pull } from "../pull";
@@ -35,6 +36,7 @@ import {
 import { pullTriggers } from "../triggers";
 import { muted, ok, PLAIN, type Theme, warn } from "../ui";
 import { clearGitContextWith } from "./git-context";
+import { clearOverheadWith } from "./overhead";
 import { clearPluginTimingWith } from "./plugin-timing";
 import { clearQualityWith } from "./quality";
 import { clearWith } from "./session-titles";
@@ -149,8 +151,12 @@ async function reportSessions(
 	git?: GitCollector,
 	withTiming = false,
 	withQuality = false,
+	withOverhead = false,
 ): Promise<{ note: string | null; reported: Set<string> }> {
 	const reported = new Set<string>();
+	// ONL-376. The same gate again: undefined unless overhead is on, and then
+	// `onOverhead` is never passed, so no onlooker.llm.* payload is read.
+	const calls = withOverhead ? new Map<string, OverheadRecord[]>() : undefined;
 	// ONL-374. The same gate as timing: undefined unless quality is on, and
 	// then `onQuality` is never passed, so no tribunal or assayer payload is
 	// read. Each record holds only qualityOf's allowlisted fields.
@@ -190,6 +196,13 @@ async function reportSessions(
 				const list = judged.get(id) ?? [];
 				list.push(record);
 				judged.set(id, list);
+			},
+		}),
+		...(calls && {
+			onOverhead: (id: string, record: OverheadRecord) => {
+				const list = calls.get(id) ?? [];
+				list.push(record);
+				calls.set(id, list);
 			},
 		}),
 	});
@@ -235,6 +248,16 @@ async function reportSessions(
 		summaries = summaries.map((summary) => ({
 			...summary,
 			quality: foldQuality(judged.get(summary.session_id) ?? []),
+		}));
+	}
+
+	// ONL-376, the same way. A call's event carries the session whose hook
+	// made it, so its tokens land on that session, apart from its `usage`:
+	// the nested call ran with hooks off and is never a reported session.
+	if (calls) {
+		summaries = summaries.map((summary) => ({
+			...summary,
+			overhead: foldOverhead(calls.get(summary.session_id) ?? []),
 		}));
 	}
 
@@ -495,6 +518,13 @@ export async function sync({
 			: null;
 	const withQuality =
 		config.quality === true && qualityClearNote?.cleared !== false;
+	// And for overhead (ONL-376), on its own pending flag.
+	const overheadClearNote =
+		config.overheadPending === "clear"
+			? await clearOverheadWith(client, env)
+			: null;
+	const withOverhead =
+		config.overhead === true && overheadClearNote?.cleared !== false;
 	const { note: sessionsNote, reported } = await reportSessions(
 		client,
 		env,
@@ -506,6 +536,7 @@ export async function sync({
 		withGit ? new GitCollector() : undefined,
 		withTiming,
 		withQuality,
+		withOverhead,
 	);
 	// Uploads only after the sessions landed, and only for the keys they
 	// carried: the server names a key only if this machine has reported it,
@@ -555,6 +586,9 @@ export async function sync({
 			timingClearNote?.cleared === false ? notice(timingClearNote.note) : null,
 			qualityClearNote?.cleared === false
 				? notice(qualityClearNote.note)
+				: null,
+			overheadClearNote?.cleared === false
+				? notice(overheadClearNote.note)
 				: null,
 		]
 			.filter((line): line is string => line !== null)

@@ -795,6 +795,18 @@ export function authenticatedCases(): ContractCase[] {
 				by_model: expectArray,
 				top_sessions: expectArray,
 				unpriced_models: expectArray,
+				// Plugins' own model calls (ONL-376), apart from the rest: none
+				// is zero sessions with overhead, never a missing object.
+				overhead: {
+					sessions_with_overhead: 0,
+					usd: 0,
+					tokens: expectObject,
+					calls: expectObject,
+					paired: { sessions: 0 },
+					by_plugin: expectArray,
+					by_purpose: expectArray,
+					unpriced_models: expectArray,
+				},
 			},
 			forbidden: NO_SECRETS,
 		},

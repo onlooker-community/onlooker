@@ -1,4 +1,5 @@
 import type { SessionGit } from "./git-context";
+import type { SessionOverhead } from "./overhead";
 import type { SessionTiming } from "./plugin-timing";
 import type { SessionQuality } from "./quality";
 import type { SessionTools } from "./tool-usage";
@@ -188,6 +189,19 @@ export interface SessionSummary {
 	 * counts as they are, null clears them, and an object replaces them.
 	 */
 	quality?: SessionQuality | null;
+	/**
+	 * What plugins' own model calls used, as calls and token counts by
+	 * plugin, purpose and model (ONL-376), present only when `onlooker
+	 * overhead on` is set.
+	 *
+	 * Never produced by this fold: the onlooker.llm.* events' fields reach
+	 * `sync` through `readEventEnvelopes`'s `onOverhead`, and overhead.ts
+	 * folds them for the summaries this returns. Apart from `usage` by
+	 * construction: those calls run with hooks off, so their own sessions
+	 * never reach this fold. On the wire, absent leaves the stored overhead
+	 * as it is, null clears it, and an object replaces it.
+	 */
+	overhead?: SessionOverhead | null;
 }
 
 /**

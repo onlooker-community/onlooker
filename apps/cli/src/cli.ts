@@ -4,6 +4,7 @@ import { crashReports } from "./commands/crash-reports";
 import { doctor } from "./commands/doctor";
 import { gitContext } from "./commands/git-context";
 import { link } from "./commands/link";
+import { overhead } from "./commands/overhead";
 import { playbook } from "./commands/playbook";
 import { pluginTiming } from "./commands/plugin-timing";
 import { projectLabels } from "./commands/project-labels";
@@ -48,6 +49,7 @@ const COMMANDS: Array<[name: string, does: string]> = [
 	["git-context", "whether sync may send branch names and commit counts"],
 	["plugin-timing", "whether sync may send how long plugin runs take"],
 	["quality", "whether sync may send how tribunal and assayer judged work"],
+	["overhead", "whether sync may send what plugins' own model calls used"],
 	["trigger", "add, list, edit or retire when a lesson is shown"],
 ];
 
@@ -154,6 +156,8 @@ export async function run(
 			show("plugin-timing", await pluginTiming(argv[3], { theme: out }));
 		} else if (command === "quality") {
 			show("quality", await quality(argv[3], { theme: out }));
+		} else if (command === "overhead") {
+			show("overhead", await overhead(argv[3], { theme: out }));
 		} else if (command === "trigger") {
 			show("trigger", await trigger(argv.slice(3), { env, theme: out }));
 		} else if (

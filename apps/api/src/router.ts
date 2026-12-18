@@ -24,6 +24,7 @@ import {
 	handleDeleteGitContext,
 	handleDeleteMachineProjectLabels,
 	handleDeleteOrg,
+	handleDeleteSessionOverhead,
 	handleDeleteSessionQuality,
 	handleDeleteSessionTiming,
 	handleDeleteSessionTitles,
@@ -382,6 +383,13 @@ export const ROUTES: Route[] = [
 		auth: "machine",
 		cors: "app",
 		handler: handleDeleteSessionQuality,
+	},
+	{
+		method: "DELETE",
+		path: "/machine/session-overhead",
+		auth: "machine",
+		cors: "app",
+		handler: handleDeleteSessionOverhead,
 	},
 	{
 		method: "DELETE",

@@ -1,5 +1,6 @@
 import {
 	gateTallies,
+	isValidOverhead,
 	isValidQuality,
 	type QualityCounts,
 } from "@onlooker/plugin-health";
@@ -459,6 +460,25 @@ describe("seed sessions", () => {
 					s.body.quality?.["tribunal.threshold.max"],
 			),
 		).toBe(true);
+	});
+
+	// ONL-376: overhead the API would store, on the machine that also sends
+	// usage, so Spend's panel draws its share, an unmeasured call and an
+	// unpriced model under pnpm dev.
+	it("gives the laptop's sessions overhead the API would store", () => {
+		const sent = all.filter((s) => s.body.overhead !== undefined);
+		expect(sent.length).toBeGreaterThan(0);
+		const rows = sent.flatMap((s) => {
+			expect(isValidOverhead(s.body.overhead)).toBe(true);
+			expect(s.machine).toBe("seed-laptop");
+			expect(s.body.usage).toBeDefined();
+			return Object.values(s.body.overhead ?? {}).flatMap((purposes) =>
+				Object.values(purposes).flatMap((keys) => Object.entries(keys)),
+			);
+		});
+		expect(rows.some(([, row]) => row.unmeasured > 0)).toBe(true);
+		expect(rows.some(([, row]) => row.failed > 0)).toBe(true);
+		expect(rows.some(([key]) => key === "mixed")).toBe(true);
 	});
 
 	it("gives every session a unique id", () => {

@@ -927,6 +927,75 @@ export const session_quality = sqliteTable(
 );
 
 /**
+ * What plugins' own model calls used (ONL-376): calls and token counts per
+ * session, plugin, purpose and model, read from onlooker.llm.* events on
+ * the machine and sent only after `onlooker overhead on`. Replaced whole on
+ * each report and cascades from the summary, like session_usage.
+ *
+ * Apart from session_usage by construction. Each call is a nested claude -p
+ * that ran with hooks off, so its own session never reaches the event log
+ * and its transcript is never read for usage; this is the only place its
+ * tokens are. `plugin` and `purpose` are names from fixed lists in
+ * @onlooker/plugin-health, or "(other)". `model` and `variant` are split as
+ * in session_usage, so ../pricing.ts prices both the same way.
+ *
+ * Typed columns, not session_quality's metric rows: the Spend page sums the
+ * five token categories grouped by plugin and purpose, which is
+ * session_usage's shape. No row means no overhead on record, never zero.
+ */
+export const session_overhead = sqliteTable(
+	"session_overhead",
+	{
+		user_id: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		machine_id: text("machine_id").notNull(),
+		session_id: text("session_id").notNull(),
+		plugin: text("plugin").notNull(),
+		purpose: text("purpose").notNull(),
+		model: text("model").notNull(),
+		variant: text("variant").notNull().default(""),
+		calls_ok: integer("calls_ok").notNull(),
+		calls_failed: integer("calls_failed").notNull(),
+		calls_timed_out: integer("calls_timed_out").notNull(),
+		calls_skipped: integer("calls_skipped").notNull(),
+		/** Calls that ran and reported no token counts; their tokens aren't here. */
+		unmeasured: integer("unmeasured").notNull(),
+		input: integer("input").notNull().default(0),
+		cache_write_5m: integer("cache_write_5m").notNull().default(0),
+		cache_write_1h: integer("cache_write_1h").notNull().default(0),
+		cache_read: integer("cache_read").notNull().default(0),
+		output: integer("output").notNull().default(0),
+	},
+	(table) => ({
+		// Name order, for the reason session_projects gives.
+		pk: primaryKey({
+			columns: [
+				table.machine_id,
+				table.model,
+				table.plugin,
+				table.purpose,
+				table.session_id,
+				table.variant,
+			],
+		}),
+		sessionFk: foreignKey({
+			columns: [table.machine_id, table.session_id],
+			foreignColumns: [
+				session_summaries.machine_id,
+				session_summaries.session_id,
+			],
+		}).onDelete("cascade"),
+		// The report's DELETE and the Spend page's read by session, as for
+		// session_usage.
+		sessionIdx: index("session_overhead_session_idx").on(
+			table.machine_id,
+			table.session_id,
+		),
+	}),
+);
+
+/**
  * The branch a session ended on and its commit counts (ONL-360), worked out
  * on the machine from the repository's reflog and sent only after `onlooker
  * git-context on`. One row per session at most, cascading from the summary

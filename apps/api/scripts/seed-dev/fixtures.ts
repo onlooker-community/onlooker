@@ -9,7 +9,13 @@
  * like a real account: each one is here because some view has a branch for it.
  */
 
-import { BUCKETS, bucketOf, type QualityCounts } from "@onlooker/plugin-health";
+import {
+	BUCKETS,
+	bucketOf,
+	type OverheadCounts,
+	type QualityCounts,
+	type SessionOverhead,
+} from "@onlooker/plugin-health";
 import type { TLesson } from "@onlooker-community/lesson-contract";
 import type {
 	BucketedInput,
@@ -339,6 +345,8 @@ export interface SessionBody {
 	timing?: SessionTimingInput;
 	/** How tribunal and assayer judged work (ONL-374). Absent when off. */
 	quality?: QualityCounts;
+	/** Plugins' own model calls (ONL-376). Absent when overhead is off. */
+	overhead?: SessionOverhead;
 }
 
 /** The laptop session that carries tool usage, by index in `sessions`. */
@@ -430,6 +438,76 @@ function usageOf(index: number): NonNullable<SessionBody["usage"]> {
 		};
 	}
 	return usage;
+}
+
+/** One overhead row: calls by outcome, then tokens per measured call. */
+function calls(
+	ok: number,
+	tokens: { cache_write_1h: number; cache_read: number; output: number },
+	more: Partial<OverheadCounts> = {},
+): OverheadCounts {
+	const measured = ok + (more.failed ?? 0);
+	return {
+		ok,
+		failed: 0,
+		timed_out: 0,
+		skipped: 0,
+		unmeasured: 0,
+		input: 3 * measured,
+		cache_write_5m: 0,
+		cache_write_1h: tokens.cache_write_1h * measured,
+		cache_read: tokens.cache_read * measured,
+		output: tokens.output * measured,
+		...more,
+	};
+}
+
+/** A Haiku 4.5 call's shape, as measured in ONL-375: ~20k of fixed context. */
+const HAIKU_CALL = { cache_write_1h: 3_700, cache_read: 15_800, output: 300 };
+
+/**
+ * Overhead for the laptop, which has `overhead on` beside `usage on`, so
+ * Spend's panel and its share both draw. compass checks every session, with
+ * one call timing out on some; cartographer scans now and then; tribunal's
+ * Opus judge runs on a few; and one librarian jury reports a mixed model, so
+ * the panel has an unpriced one to name.
+ */
+function overheadOf(index: number): SessionOverhead {
+	const haiku = "claude-haiku-4-5-20251001";
+	const overhead: SessionOverhead = {
+		compass: {
+			intent_eval: {
+				[haiku]: calls(
+					5 * (1 + (index % 3)),
+					HAIKU_CALL,
+					index % 4 === 1 ? { timed_out: 1, unmeasured: 1 } : {},
+				),
+			},
+		},
+	};
+	if (index % 3 === 0) {
+		overhead.cartographer = {
+			contradiction_scan: { [haiku]: calls(1, HAIKU_CALL, { failed: 1 }) },
+			scope_collision_scan: { [haiku]: calls(1, HAIKU_CALL) },
+		};
+	}
+	if (index % 5 === 0) {
+		overhead.tribunal = {
+			stop_judge: {
+				"claude-opus-4-7": calls(2, {
+					cache_write_1h: 9_000,
+					cache_read: 18_000,
+					output: 900,
+				}),
+			},
+		};
+	}
+	if (index === 3) {
+		overhead.librarian = {
+			lesson_judge: { mixed: calls(2, HAIKU_CALL) },
+		};
+	}
+	return overhead;
 }
 
 /**
@@ -1002,6 +1080,7 @@ export function sessions(now: Date): SeedSession[] {
 			if (versions) body.plugin_versions = versions;
 			if (machine === "seed-laptop") body.title = TITLES[index % TITLES.length];
 			if (machine === "seed-laptop") body.usage = usageOf(index);
+			if (machine === "seed-laptop") body.overhead = overheadOf(index);
 			if (index === TOOLS_SESSION_INDEX) body.tools = toolsOf(started);
 			const timing = timingOf(profileName, index, days);
 			if (timing) body.timing = timing;

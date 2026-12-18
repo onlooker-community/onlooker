@@ -232,6 +232,13 @@
       "when": 1797525452741,
       "tag": "0032_special_moonstone",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797620634647,
+      "tag": "0033_fine_gamora",
+      "breakpoints": true
     }
   ]
 }
