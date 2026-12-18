@@ -4,6 +4,13 @@ All notable changes to `@onlooker-community/schema` will be documented in this f
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.0.0 (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* **schema:** retire 21 event types nothing ever emitted: `sentinel.*`, `oracle.*`, `relay.*` and `meridian.*` (no such plugin exists in any repository), the five `archivist.*` types (archivist reports through `onlooker.artifact.ready`), `task.fail` (TaskCompleted carries no failure), `scribe.capture.complete` and `onlooker.session.summary`. Their constants, payload types and schemas are gone, and `validate` now rejects them. `MeridianTaskType` and `OnlookerToolCounts` went with the only payloads that used them :broom: (ONL-193)
+
 ## [3.17.0](https://github.com/onlooker-community/onlooker/pull/399) (2026-12-17)
 
 

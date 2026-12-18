@@ -64,8 +64,6 @@ export const EVENT_TYPE_ROLES: Readonly<Record<EventType, EventRole>> = {
 	"skill.invoked": "observed",
 	"task.start": "observed",
 	"task.complete": "observed",
-	// Not emitted: TaskCompleted always reports success, so no task fails.
-	"task.fail": "observed",
 	"tool.file.read": "observed",
 	"tool.file.write": "observed",
 	"tool.file.edit": "observed",
@@ -73,11 +71,6 @@ export const EVENT_TYPE_ROLES: Readonly<Record<EventType, EventRole>> = {
 	"tool.web.fetch": "observed",
 	"tool.agent.spawn": "observed",
 	"tool.agent.complete": "observed",
-
-	// Not emitted: sentinel lives outside the ecosystem repo.
-	"sentinel.blocked": "output",
-	"sentinel.allowed": "output",
-	"sentinel.reviewed": "output",
 
 	// The stop gate emits session/iteration/judge/verdict/gate.*; the rest are
 	// emitted only by the model following the /tribunal skill's prompt.
@@ -128,23 +121,6 @@ export const EVENT_TYPE_ROLES: Readonly<Record<EventType, EventRole>> = {
 	// in front of the agent.
 	"cue.lesson.shown": "output",
 
-	// Not emitted: oracle lives outside the ecosystem repo.
-	"oracle.calibration.requested": "lifecycle",
-	"oracle.calibration.complete": "output",
-
-	// Not emitted: archivist's real output goes out as onlooker.artifact.ready.
-	"archivist.extract.complete": "output",
-	"archivist.compact.started": "lifecycle",
-	"archivist.compact.complete": "lifecycle",
-	"archivist.inject.started": "lifecycle",
-	"archivist.inject.complete": "output",
-
-	// Not emitted: relay lives outside the ecosystem repo.
-	"relay.handoff.captured": "output",
-	"relay.handoff.injected": "output",
-
-	// Not emitted: capture writes state without an event.
-	"scribe.capture.complete": "lifecycle",
 	"scribe.distill.complete": "output",
 	"scribe.distill.skipped": "skipped",
 	// A pass that broke: extraction, or writing the document (ONL-120).
@@ -159,7 +135,8 @@ export const EVENT_TYPE_ROLES: Readonly<Record<EventType, EventRole>> = {
 	// Emitted even when the ledger append before it failed.
 	"governor.call.recorded": "output",
 	"governor.ledger.write_failed": "failed",
-	// Not emitted outside governor's own bats tests.
+	// Not emitted: a budget block is governor.gate.checked with decision
+	// "block", and governor allocates nothing per child agent.
 	"governor.child.allocated": "output",
 	"governor.child.returned": "output",
 	"governor.budget.warning": "output",
@@ -190,8 +167,6 @@ export const EVENT_TYPE_ROLES: Readonly<Record<EventType, EventRole>> = {
 
 	"counsel.brief.generated": "output",
 
-	// Not emitted by the ecosystem; the agent side's own summary.
-	"onlooker.session.summary": "observed",
 	"onlooker.artifact.ready": "output",
 	// Configured watch patterns match nothing, so the plugin can never act.
 	"onlooker.watch.unmatched": "failed",
@@ -204,14 +179,6 @@ export const EVENT_TYPE_ROLES: Readonly<Record<EventType, EventRole>> = {
 	"onlooker.llm.completed": "lifecycle",
 	"onlooker.llm.failed": "failed",
 	"onlooker.llm.skipped": "skipped",
-
-	// Not emitted: meridian lives outside the ecosystem repo.
-	"meridian.hint.generated": "output",
-	"meridian.hint.delivered": "output",
-	"meridian.outcome.recorded": "observed",
-	"meridian.reliance.measured": "output",
-	"meridian.lesson.curated": "output",
-	"meridian.playbook.updated": "output",
 
 	// The substrate recording which memory files Claude Code loaded at
 	// session start - not a plugin's work, though it is often the largest
