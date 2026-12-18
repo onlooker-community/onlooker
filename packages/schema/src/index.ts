@@ -225,6 +225,7 @@ export type {
 	SessionEndPayload,
 	SessionPromptPayload,
 	SessionStartPayload,
+	ShellCommandKind,
 	SkillInvokedPayload,
 	TaskCompletePayload,
 	TaskStartPayload,
