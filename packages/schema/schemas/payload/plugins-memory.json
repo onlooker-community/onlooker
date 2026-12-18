@@ -2,109 +2,8 @@
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "https://schema.onlooker.dev/schemas/payload/plugins-memory.json",
 	"title": "Memory plugin payloads",
-	"description": "Payload schemas for archivist.*, relay.*, scribe.*, oracle.*, prompt_rule.*, cartographer.*, librarian.*, curator.*, historian.*, and memory.* events. Covers the memory plugin layer: archivist (session-scoped extraction), librarian (promotion to typed memory store), curator (memory store audit), historian (episodic retrieval), and the substrate-level memory.recalled event.",
+	"description": "Payload schemas for scribe.*, prompt_rule.*, cartographer.*, librarian.*, curator.*, historian.*, and memory.* events. Covers the memory plugin layer: librarian (promotion to typed memory store), curator (memory store audit), historian (episodic retrieval), and the substrate-level memory.recalled event.",
 	"$defs": {
-		"archivist.extract.complete": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": ["session_id", "item_count"],
-			"properties": {
-				"session_id": { "type": "string" },
-				"item_count": { "type": "integer", "minimum": 0 },
-				"decision_count": { "type": "integer", "minimum": 0 },
-				"dead_end_count": { "type": "integer", "minimum": 0 },
-				"open_question_count": { "type": "integer", "minimum": 0 },
-				"file_count": { "type": "integer", "minimum": 0 },
-				"trigger": {
-					"type": "string",
-					"enum": ["pre_compact", "session_end", "manual"]
-				}
-			}
-		},
-		"archivist.compact.started": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": ["project_key", "session_id"],
-			"properties": {
-				"project_key": { "type": "string" },
-				"session_id": { "type": "string" }
-			}
-		},
-		"archivist.compact.complete": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": [
-				"project_key",
-				"session_id",
-				"decisions_extracted",
-				"dead_ends_extracted",
-				"open_questions_extracted",
-				"duration_ms"
-			],
-			"properties": {
-				"project_key": { "type": "string" },
-				"session_id": { "type": "string" },
-				"decisions_extracted": { "type": "integer", "minimum": 0 },
-				"dead_ends_extracted": { "type": "integer", "minimum": 0 },
-				"open_questions_extracted": { "type": "integer", "minimum": 0 },
-				"duration_ms": { "type": "integer", "minimum": 0 }
-			}
-		},
-		"archivist.inject.started": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": ["project_key", "session_id"],
-			"properties": {
-				"project_key": { "type": "string" },
-				"session_id": { "type": "string" }
-			}
-		},
-		"archivist.inject.complete": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": [
-				"project_key",
-				"session_id",
-				"items_injected",
-				"chars_injected"
-			],
-			"properties": {
-				"project_key": { "type": "string" },
-				"session_id": { "type": "string" },
-				"items_injected": { "type": "integer", "minimum": 0 },
-				"chars_injected": { "type": "integer", "minimum": 0 }
-			}
-		},
-		"relay.handoff.captured": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": ["session_id"],
-			"properties": {
-				"session_id": { "type": "string" },
-				"tasks_in_progress": { "type": "integer", "minimum": 0 },
-				"blocking_questions": { "type": "integer", "minimum": 0 },
-				"files_in_flight": { "type": "integer", "minimum": 0 }
-			}
-		},
-		"relay.handoff.injected": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": ["source_session_id"],
-			"properties": {
-				"source_session_id": { "type": "string" },
-				"age_ms": { "type": "integer", "minimum": 0 }
-			}
-		},
-		"scribe.capture.complete": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": ["file_path", "operation"],
-			"properties": {
-				"file_path": { "type": "string" },
-				"operation": { "type": "string", "enum": ["write", "edit"] },
-				"intent_summary": { "type": "string" }
-			}
-		},
 		"scribe.distill.complete": {
 			"type": "object",
 			"additionalProperties": false,
@@ -161,32 +60,6 @@
 					],
 					"description": "Why a pass that set out to write an intent document did not. extraction_failed means the model pass returned nothing usable; output_dir_unwritable and write_failed mean the document could not be put on disk. Without this a broken pass emitted nothing, and on the bus looked the same as a Stop hook that never fired (ONL-120). A deliberate decline is scribe.distill.skipped instead."
 				}
-			}
-		},
-		"oracle.calibration.requested": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": ["trigger"],
-			"properties": {
-				"trigger": {
-					"type": "string",
-					"enum": ["user_prompt", "pre_write", "pre_bash"]
-				},
-				"task_summary": { "type": "string" }
-			}
-		},
-		"oracle.calibration.complete": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": ["trigger", "confidence_score", "intervened"],
-			"properties": {
-				"trigger": {
-					"type": "string",
-					"enum": ["user_prompt", "pre_write", "pre_bash"]
-				},
-				"confidence_score": { "type": "number", "minimum": 0, "maximum": 1 },
-				"intervened": { "type": "boolean" },
-				"misalignment_detected": { "type": "boolean" }
 			}
 		},
 		"prompt_rule.matched": {

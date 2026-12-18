@@ -20,17 +20,6 @@
 				"duration_ms": { "type": "integer", "minimum": 0 },
 				"output_summary": { "type": "string" }
 			}
-		},
-		"task.fail": {
-			"type": "object",
-			"additionalProperties": false,
-			"required": ["success"],
-			"properties": {
-				"success": { "type": "boolean", "const": false },
-				"duration_ms": { "type": "integer", "minimum": 0 },
-				"failure_reason": { "type": "string" },
-				"attempts": { "type": "integer", "minimum": 0 }
-			}
 		}
 	}
 }
