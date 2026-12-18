@@ -91,6 +91,7 @@ export {
 export { handleGetProjects, handleGetProjectTimeline } from "./projects";
 export {
 	handleDeleteGitContext,
+	handleDeleteSessionOverhead,
 	handleDeleteSessionQuality,
 	handleDeleteSessionTiming,
 	handleDeleteSessionTitles,

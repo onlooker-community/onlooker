@@ -12,6 +12,13 @@ import {
 import { dayOf } from "../utils/weeks.js";
 import type { client } from "./client.js";
 import {
+	type OverheadRow,
+	overheadColumn,
+	parseOverhead,
+	type SpendOverhead,
+	spendOverhead,
+} from "./session-overhead.js";
+import {
 	type ProjectCount,
 	type ProjectFilter,
 	projectFilterClause,
@@ -305,6 +312,11 @@ export interface Spend {
 	by_model: SpendModel[];
 	top_sessions: SpendSession[];
 	unpriced_models: string[];
+	/**
+	 * What the same sessions' plugins spent on their own model calls
+	 * (ONL-376), apart from everything above: no figure above includes it.
+	 */
+	overhead: SpendOverhead;
 }
 
 interface SpendSessionRow {
@@ -315,6 +327,7 @@ interface SpendSessionRow {
 	event_count: number;
 	counts_by_project: string | null;
 	usage: string | null;
+	overhead: string | null;
 }
 
 /**
@@ -371,7 +384,8 @@ export async function readSpend(
 	const { results } = await db
 		.prepare(
 			`SELECT s.machine_id, s.session_id, s.started_at, s.title,
-			        s.event_count, s.counts_by_project, ${usageColumn("s")} AS usage
+			        s.event_count, s.counts_by_project, ${usageColumn("s")} AS usage,
+			        ${overheadColumn("s")} AS overhead
 			   FROM session_summaries s
 			  WHERE ${where}`,
 		)
@@ -391,9 +405,14 @@ export async function readSpend(
 	const all: SessionUsage = {};
 	const sessions: SpendSession[] = [];
 	let withUnpriced = 0;
+	// ONL-376. Every session's overhead, with or without usage: a machine
+	// may send either alone. Summed apart, and never into the figures here.
+	const overheads: { usage: SessionUsage | null; overhead: OverheadRow[] }[] =
+		[];
 
 	for (const row of inPeriod) {
 		const usage = parseUsage(row.usage);
+		overheads.push({ usage, overhead: parseOverhead(row.overhead) });
 		if (usage === null) continue;
 		const cost = costOf(usage);
 		const sessionTokens = Object.values(usage).reduce(
@@ -482,6 +501,7 @@ export async function readSpend(
 			.sort((a, b) => b.usd - a.usd)
 			.slice(0, TOP_SESSIONS),
 		unpriced_models: total.unpriced,
+		overhead: spendOverhead(overheads),
 	};
 }
 

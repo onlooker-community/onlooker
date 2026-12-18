@@ -389,9 +389,11 @@ describe("lesson_triggers", () => {
 
 describe("the schema as a whole", () => {
 	// The deferred tables are deferred on purpose. If one reappears, it should
-	// arrive with the feature that needs it, not by accident. Twenty-four, as
-	// of session_quality landing with how tribunal and assayer judged work
-	// (ONL-374); twenty-three before that, as of session_plugin_timing landing
+	// arrive with the feature that needs it, not by accident. Twenty-five, as
+	// of session_overhead landing with plugins' own model calls (ONL-376);
+	// twenty-four before that, as of session_quality landing with how
+	// tribunal and assayer judged work (ONL-374); twenty-three before that,
+	// as of session_plugin_timing landing
 	// with plugin run times (ONL-368);
 	// twenty-two before that, with session_git and branch_status (ONL-360);
 	// twenty before that, as of
@@ -408,12 +410,12 @@ describe("the schema as a whole", () => {
 	// aliases (ONL-189); twelve before that, as of login_attempts landing with
 	// the failed-login backoff (onlooker-9s0m); eleven before that, since
 	// orgs/org_memberships/org_invites arrived with org accounts (ONL-12).
-	it("declares only the twenty-four tables in use", async () => {
+	it("declares only the twenty-five tables in use", async () => {
 		const schema = await import("../schema.js");
 		// is(v, SQLiteTable) rather than "_" in v: drizzle-orm moved table
 		// metadata behind a symbol in 0.31, so the string key no longer matches.
 		const tables = Object.values(schema).filter((v) => is(v, SQLiteTable));
-		expect(tables).toHaveLength(24);
+		expect(tables).toHaveLength(25);
 	});
 });
 

@@ -238,6 +238,11 @@ export interface ApiClient {
 	 */
 	clearSessionQuality(): Promise<{ cleared: number }>;
 	/**
+	 * Clear every session's plugin model-call counts this machine sent
+	 * (ONL-376). `cleared` is the number of sessions that had some.
+	 */
+	clearSessionOverhead(): Promise<{ cleared: number }>;
+	/**
 	 * Report whether each branch this machine has sessions on reached the
 	 * default branch (ONL-360). At most MAX_BRANCH_STATUSES per call.
 	 */
@@ -419,6 +424,10 @@ export function createClient(
 			}),
 		clearSessionQuality: () =>
 			call<{ cleared: number }>("/machine/session-quality", {
+				method: "DELETE",
+			}),
+		clearSessionOverhead: () =>
+			call<{ cleared: number }>("/machine/session-overhead", {
 				method: "DELETE",
 			}),
 		reportBranchStatus: (statuses) =>

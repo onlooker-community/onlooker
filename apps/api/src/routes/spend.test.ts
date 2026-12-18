@@ -549,6 +549,148 @@ describe("GET /api/spend", () => {
 	});
 });
 
+describe("GET /api/spend with overhead (ONL-376)", () => {
+	/** One overhead row's counts: calls, then tokens. */
+	function call(partial: Record<string, number> = {}) {
+		return {
+			ok: 1,
+			failed: 0,
+			timed_out: 0,
+			skipped: 0,
+			unmeasured: 0,
+			...counts(),
+			...partial,
+		};
+	}
+
+	it("answers an empty overhead for an account with none", async () => {
+		const access = await signup("o-empty@example.com");
+		const body = await spend(access);
+		expect(body.overhead).toEqual({
+			sessions_with_overhead: 0,
+			usd: 0,
+			tokens: counts(),
+			calls: { ok: 0, failed: 0, timed_out: 0, skipped: 0, unmeasured: 0 },
+			paired: { sessions: 0, session_usd: 0, overhead_usd: 0 },
+			by_plugin: [],
+			by_purpose: [],
+			unpriced_models: [],
+		});
+	});
+
+	it("prices overhead apart, and never adds it to the session estimate", async () => {
+		const access = await signup("o-apart@example.com");
+		const machine = await mint(access, "laptop");
+		await post(machine.token, [
+			// $20 of the session's own, and $5 of compass.
+			summary({
+				usage: { "claude-opus-5-5": counts({ output: MILLION }) },
+				overhead: {
+					compass: {
+						intent_eval: {
+							"claude-haiku-4-5-20251001": call({ ok: 5, output: MILLION }),
+						},
+					},
+				},
+			}),
+			// $25 of tribunal, on a session with no usage on record.
+			summary({
+				session_id: "s2",
+				overhead: {
+					tribunal: {
+						stop_judge: { "claude-opus-4-7": call({ output: MILLION }) },
+					},
+				},
+			}),
+			summary({
+				session_id: "s3",
+				usage: { "claude-opus-5-5": counts({ output: MILLION }) },
+			}),
+		]);
+
+		const body = await spend(access);
+		// The session estimate is exactly what it was without overhead.
+		expect(body.usd).toBeCloseTo(40, 10);
+		expect(body.tokens.output).toBe(2 * MILLION);
+		expect(body.top_sessions.map((s: { usd: number }) => s.usd)).toEqual([
+			20, 20,
+		]);
+
+		expect(body.overhead.sessions_with_overhead).toBe(2);
+		expect(body.overhead.usd).toBeCloseTo(30, 10);
+		expect(body.overhead.calls.ok).toBe(6);
+		// The share is over s1 alone: s2 has no usage and s3 no overhead.
+		expect(body.overhead.paired.sessions).toBe(1);
+		expect(body.overhead.paired.session_usd).toBeCloseTo(20, 10);
+		expect(body.overhead.paired.overhead_usd).toBeCloseTo(5, 10);
+		expect(
+			body.overhead.by_plugin.map((p: { plugin: string }) => p.plugin),
+		).toEqual(["tribunal", "compass"]);
+		expect(body.overhead.by_purpose[1]).toMatchObject({
+			plugin: "compass",
+			purpose: "intent_eval",
+			calls: 5,
+			tokens: MILLION,
+			unpriced_tokens: 0,
+		});
+		expect(body.overhead.by_purpose[1].usd).toBeCloseTo(5, 10);
+	});
+
+	it("counts failures, unmeasured calls and unpriced models, pricing none of them", async () => {
+		const access = await signup("o-unpriced@example.com");
+		const machine = await mint(access, "laptop");
+		await post(machine.token, [
+			summary({
+				overhead: {
+					librarian: {
+						lesson_judge: {
+							mixed: call({ ok: 0, failed: 2, output: 7 }),
+							"claude-haiku-4-5": call({
+								ok: 1,
+								timed_out: 3,
+								unmeasured: 3,
+								output: MILLION,
+							}),
+						},
+					},
+				},
+			}),
+		]);
+
+		const { overhead } = await spend(access);
+		expect(overhead.calls).toEqual({
+			ok: 1,
+			failed: 2,
+			timed_out: 3,
+			skipped: 0,
+			unmeasured: 3,
+		});
+		expect(overhead.usd).toBeCloseTo(5, 10);
+		expect(overhead.unpriced_models).toEqual(["mixed"]);
+		expect(overhead.by_plugin[0]).toMatchObject({
+			plugin: "librarian",
+			calls: 6,
+			tokens: MILLION + 7,
+			unpriced_tokens: 7,
+		});
+	});
+
+	it("narrows to one machine like the rest of the page", async () => {
+		const access = await signup("o-filter@example.com");
+		const laptop = await mint(access, "laptop");
+		const desktop = await mint(access, "desktop");
+		const overhead = {
+			compass: { intent_eval: { "claude-haiku-4-5": call({ output: 10 }) } },
+		};
+		await post(laptop.token, [summary({ overhead })]);
+		await post(desktop.token, [summary({ session_id: "d1", overhead })]);
+
+		expect((await spend(access)).overhead.sessions_with_overhead).toBe(2);
+		const narrowed = await spend(access, `days=30&machine=${desktop.id}`);
+		expect(narrowed.overhead.sessions_with_overhead).toBe(1);
+	});
+});
+
 describe("GET /api/projects with usage", () => {
 	it("adds each project's share of cost, and null for none", async () => {
 		const access = await signup("projects@example.com");

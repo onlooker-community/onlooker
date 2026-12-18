@@ -14,6 +14,10 @@ import {
 	MAX_BRANCH_STATUSES,
 	putBranchStatuses,
 } from "../db/session-git.js";
+import {
+	clearSessionOverhead,
+	isValidOverhead,
+} from "../db/session-overhead.js";
 import { clearSessionQuality, isValidQuality } from "../db/session-quality.js";
 import type {
 	ProjectFilter,
@@ -286,6 +290,9 @@ function isValidSummary(value: unknown): value is SessionSummaryInput {
 		// Refused whole, like timing (ONL-374): the CLI already dropped what
 		// it couldn't check, so a bad count here is not the CLI's.
 		(candidate.quality === undefined || isValidQuality(candidate.quality)) &&
+		// And overhead (ONL-376): every call already counted on the machine,
+		// under names from fixed lists, so anything else is not the CLI's.
+		(candidate.overhead === undefined || isValidOverhead(candidate.overhead)) &&
 		(candidate.git === undefined ||
 			isValidGit(candidate.git, candidate.counts_by_project))
 	);
@@ -451,6 +458,23 @@ export async function handleDeleteSessionQuality(
 	const { userId, machineId } = await requireMachineToken(request, env);
 	return Response.json({
 		cleared: await clearSessionQuality(env.DB, userId, machineId),
+	});
+}
+
+/**
+ * DELETE /machine/session-overhead
+ *
+ * Clears every plugin model-call count this machine sent (ONL-376), for
+ * `onlooker overhead off`. Machine-authenticated, like the delete for
+ * quality: the token names the one machine, and another machine's rows stay.
+ */
+export async function handleDeleteSessionOverhead(
+	request: Request,
+	env: WorkerEnv,
+): Promise<Response> {
+	const { userId, machineId } = await requireMachineToken(request, env);
+	return Response.json({
+		cleared: await clearSessionOverhead(env.DB, userId, machineId),
 	});
 }
 
