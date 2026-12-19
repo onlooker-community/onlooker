@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+	LOOP_FAILURES,
+	loopsOf,
 	MAX_TOOL_MARKS,
+	runsOf,
 	type StoredMark,
 	type StoredTool,
 	viewOf,
@@ -317,5 +320,99 @@ describe("viewOf", () => {
 				recovered_at: null,
 			});
 		});
+	});
+});
+
+// ONL-377. viewOf and the loop trend both read runs from runsOf, so the
+// session page and the weekly chart cannot disagree on what a run is.
+describe("runsOf", () => {
+	it("returns every run, singles included, with the pass that ended it", () => {
+		const runs = runsOf(
+			marks(
+				{ minute: 1, failed: true },
+				{ minute: 2, failed: true, fingerprint: FP_B },
+				{ minute: 3, failed: false },
+			),
+			false,
+		);
+		expect(runs).toEqual([
+			{ members: [0], program: null, pass: 2, cut: false },
+			{ members: [1], program: null, pass: null, cut: false },
+		]);
+	});
+
+	it("a run open at the end is cut only when the list was capped", () => {
+		const open = marks(
+			{ minute: 1, failed: true },
+			{ minute: 2, failed: true },
+		);
+		expect(runsOf(open, true)[0]?.cut).toBe(true);
+		expect(runsOf(open, false)[0]?.cut).toBe(false);
+	});
+
+	it("passes with no run before them make no run", () => {
+		expect(runsOf(marks({ minute: 1, failed: false }), false)).toEqual([]);
+	});
+});
+
+describe("loopsOf", () => {
+	const failing = (n: number, fingerprint = FP_A) =>
+		Array.from({ length: n }, (_, i) => ({
+			minute: i,
+			failed: true,
+			fingerprint,
+		}));
+
+	it("is a run of LOOP_FAILURES or more, the session page's threshold", () => {
+		expect(LOOP_FAILURES).toBe(3);
+		expect(loopsOf(marks(...failing(2)))).toEqual({
+			looped: false,
+			unrecovered: false,
+		});
+		expect(loopsOf(marks(...failing(3)))).toEqual({
+			looped: true,
+			unrecovered: true,
+		});
+	});
+
+	it("a loop that passed in the end is looped but not unrecovered", () => {
+		expect(loopsOf(marks(...failing(3), { minute: 9, failed: false }))).toEqual(
+			{ looped: true, unrecovered: false },
+		);
+	});
+
+	it("a cut loop still looped, but is never called unrecovered", () => {
+		const filler = Array.from({ length: MAX_TOOL_MARKS - 3 }, (_, i) => ({
+			minute: 50,
+			tool: "Read",
+			fingerprint: i.toString(16).padStart(16, "c"),
+			failed: false,
+		}));
+		// The loop opens after the filler, so it is still open when the list ends.
+		expect(loopsOf(marks(...filler, ...failing(3)))).toEqual({
+			looped: true,
+			unrecovered: false,
+		});
+	});
+
+	it("agrees with viewOf's repeats on every fixture above", () => {
+		const fixtures = [
+			marks(...failing(4), { minute: 9, failed: false }),
+			marks(...failing(3, FP_A), ...failing(2, FP_B)),
+			marks(
+				{ minute: 1, failed: true },
+				{ minute: 2, failed: false },
+				{ minute: 3, failed: true },
+				{ minute: 4, failed: true },
+			),
+		];
+		for (const stored of fixtures) {
+			const repeats = view(stored).repeats;
+			const loops = repeats.filter((r) => r.failures >= LOOP_FAILURES);
+			expect(loopsOf(stored)).toEqual({
+				looped: loops.length > 0,
+				unrecovered: loops.some((r) => !r.cut && r.recovered_at === null),
+			});
+		}
 	});
 });

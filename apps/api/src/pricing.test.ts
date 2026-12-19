@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	cacheSavingOf,
 	costOf,
 	modelOf,
 	parseUsageKey,
@@ -144,5 +145,37 @@ describe("usage keys", () => {
 	it("groups every variant and snapshot under one model", () => {
 		expect(modelOf("claude-haiku-4-5-20251001@us")).toBe("claude-haiku-4-5");
 		expect(modelOf("claude-opus-5-5@fast+long")).toBe("claude-opus-5-5");
+	});
+});
+
+// ONL-377. Opus 5.5 is $4 in, $5 and $8 to write, $0.20 to read; fast mode
+// doubles each.
+describe("cacheSavingOf", () => {
+	it("saves input less read on each read, and pays write less input on each write", () => {
+		const saving = cacheSavingOf({
+			"claude-opus-5-5": counts({
+				cache_read: MILLION,
+				cache_write_5m: MILLION,
+				cache_write_1h: MILLION,
+			}),
+		});
+		expect(saving.saved_usd).toBeCloseTo(4 - 0.2, 10);
+		expect(saving.premium_usd).toBeCloseTo(5 - 4 + (8 - 4), 10);
+	});
+
+	it("uses each key's own rates", () => {
+		const saving = cacheSavingOf({
+			"claude-opus-5-5@fast": counts({ cache_read: MILLION }),
+		});
+		expect(saving.saved_usd).toBeCloseTo(8 - 0.4, 10);
+	});
+
+	it("leaves out keys with no price, and ignores input and output", () => {
+		expect(
+			cacheSavingOf({
+				"claude-mystery-1": counts({ cache_read: MILLION }),
+				"claude-opus-5-5": counts({ input: MILLION, output: MILLION }),
+			}),
+		).toEqual({ saved_usd: 0, premium_usd: 0 });
 	});
 });

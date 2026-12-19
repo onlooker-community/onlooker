@@ -500,3 +500,101 @@ describe("SpendPage with plugin overhead", () => {
 		expect(screen.queryByTestId("spend-overhead-lead")).toBeNull();
 	});
 });
+
+describe("SpendPage, what it bought (ONL-377)", () => {
+	function efficiency(
+		over: Partial<NonNullable<Spend["efficiency"]>> = {},
+	): NonNullable<Spend["efficiency"]> {
+		return {
+			per_commit: {
+				sessions: 6,
+				usd: 30,
+				count: 8,
+				left_out: {
+					no_usage: 0,
+					partly_priced: 0,
+					spawned: 2,
+					no_git: 5,
+					commits_unknown: 0,
+					other_repository: 0,
+				},
+			},
+			per_prompt: {
+				sessions: 12,
+				usd: 48,
+				count: 96,
+				left_out: { no_usage: 0, partly_priced: 0, spawned: 1, no_prompts: 0 },
+			},
+			cache: { saved_usd: 40, premium_usd: 12.5 },
+			...over,
+		};
+	}
+
+	const band = () =>
+		screen.findByRole("region", { name: "What the spend bought" });
+
+	it("states cost per commit and per prompt, and what each leaves out", async () => {
+		mocks.getSpend.mockResolvedValue(spend({ efficiency: efficiency() }));
+		renderPage();
+		const stats = await band();
+		expect(stats.textContent).toContain("$3.75");
+		expect(stats.textContent).toContain("per commit, over 6 sessions");
+		expect(stats.textContent).toContain("$0.50");
+		// 6,000,000 read over 1,000,000 written.
+		expect(stats.textContent).toContain("6tokens read from cache");
+		const notes = screen.getByTestId("spend-efficiency-notes").textContent;
+		expect(notes).toContain(
+			"Per commit. Leaves out 7 sessions: 5 without git context and 2 started by another session or a script.",
+		);
+		expect(notes).toContain("came out $27.50 ahead");
+	});
+
+	it("says too few sessions rather than a figure, and names the git switch", async () => {
+		mocks.getSpend.mockResolvedValue(
+			spend({
+				efficiency: efficiency({
+					per_commit: {
+						...efficiency().per_commit,
+						sessions: 0,
+						usd: 0,
+						count: 0,
+					},
+					per_prompt: { ...efficiency().per_prompt, sessions: 3 },
+				}),
+			}),
+		);
+		renderPage();
+		const stats = await band();
+		expect(stats.textContent).toContain("per commit: nothing on record");
+		expect(stats.textContent).toContain(
+			"per prompt: 3 sessions, too few to say",
+		);
+		expect(screen.getByTestId("spend-git-off").textContent).toContain(
+			"onlooker git-context on",
+		);
+	});
+
+	it("draws nothing from an older API, or with neither ratio on record", async () => {
+		renderPage();
+		await screen.findByTestId("spend-overhead-off");
+		expect(
+			screen.queryByRole("region", { name: "What the spend bought" }),
+		).toBeNull();
+
+		const none = efficiency();
+		mocks.getSpend.mockResolvedValue(
+			spend({
+				efficiency: {
+					...none,
+					per_commit: { ...none.per_commit, sessions: 0, count: 0 },
+					per_prompt: { ...none.per_prompt, sessions: 0, count: 0 },
+				},
+			}),
+		);
+		renderPage();
+		await screen.findAllByTestId("spend-overhead-off");
+		expect(
+			screen.queryByRole("region", { name: "What the spend bought" }),
+		).toBeNull();
+	});
+});

@@ -5,6 +5,7 @@ import type { UserProfile } from "../types/api";
 import type { GatesOverview } from "./gatesApi";
 import type { ProjectLabel } from "./labelsApi";
 import type { OrgRole } from "./orgsApi";
+import type { ToolsReport } from "./toolsApi";
 import {
 	AUTH_ENDPOINTS,
 	type AuthTokenResponse,
@@ -955,6 +956,33 @@ function mockPeriod(days: number, tz: string): string[] {
 	);
 }
 
+/**
+ * A Spend-shaped query's period and zone, refused as apps/api's periodQuery
+ * refuses them: the period first, then the zone.
+ */
+function mockPeriodQuery(path: string): { days: number; tz: string } {
+	const query = new URLSearchParams(path.split("?")[1] ?? "");
+	const days = Number(query.get("days"));
+	if (![7, 30, 180].includes(days)) {
+		throw new AuthApiError(400, "invalid_period", "Ask for 7, 30 or 180 days");
+	}
+	const tz = query.get("tz") ?? "";
+	let valid = tz !== "";
+	try {
+		if (valid) new Intl.DateTimeFormat("en-US", { timeZone: tz });
+	} catch {
+		valid = false;
+	}
+	if (!valid) {
+		throw new AuthApiError(
+			400,
+			"invalid_timezone",
+			"Send the reader's IANA timezone as tz, e.g. America/New_York",
+		);
+	}
+	return { days, tz };
+}
+
 function mintMockMachineToken(): string {
 	mockMachineCounter += 1;
 	return `onlk_${mockMachineCounter.toString(16).padStart(64, "0")}`;
@@ -1518,29 +1546,7 @@ export async function mockDataApi(
 	// tz checks run in the route's order.
 	if (poolPath === "/api/spend" && (options.method ?? "GET") === "GET") {
 		requireAuth(options);
-		const query = new URLSearchParams(path.split("?")[1] ?? "");
-		const days = Number(query.get("days"));
-		if (![7, 30, 180].includes(days)) {
-			throw new AuthApiError(
-				400,
-				"invalid_period",
-				"Ask for 7, 30 or 180 days",
-			);
-		}
-		const tz = query.get("tz") ?? "";
-		let valid = tz !== "";
-		try {
-			if (valid) new Intl.DateTimeFormat("en-US", { timeZone: tz });
-		} catch {
-			valid = false;
-		}
-		if (!valid) {
-			throw new AuthApiError(
-				400,
-				"invalid_timezone",
-				"Send the reader's IANA timezone as tz, e.g. America/New_York",
-			);
-		}
+		const { days, tz } = mockPeriodQuery(path);
 		const dates = mockPeriod(days, tz);
 		return json({
 			days,
@@ -1580,7 +1586,84 @@ export async function mockDataApi(
 				by_purpose: [],
 				unpriced_models: [],
 			},
+			// ONL-377: no session, so nothing in either basis or left out.
+			efficiency: {
+				per_commit: {
+					sessions: 0,
+					usd: 0,
+					count: 0,
+					left_out: {
+						no_usage: 0,
+						partly_priced: 0,
+						spawned: 0,
+						no_git: 0,
+						commits_unknown: 0,
+						other_repository: 0,
+					},
+				},
+				per_prompt: {
+					sessions: 0,
+					usd: 0,
+					count: 0,
+					left_out: {
+						no_usage: 0,
+						partly_priced: 0,
+						spawned: 0,
+						no_prompts: 0,
+					},
+				},
+				cache: { saved_usd: 0, premium_usd: 0 },
+			},
 		});
+	}
+
+	// GET /api/tools (ONL-377). Summed from sessions' tool rows, and this mock
+	// holds no sessions, so it answers what apps/api gives a fresh account:
+	// nothing in the period, and twelve weeks of zeros. The checks are
+	// /api/spend's, in the same order.
+	if (poolPath === "/api/tools" && (options.method ?? "GET") === "GET") {
+		requireAuth(options);
+		const { days, tz } = mockPeriodQuery(path);
+		const dates = mockPeriod(days, tz);
+		const weeks = mockPeriod(84, tz).filter(
+			(day) => new Date(`${day}T00:00:00Z`).getUTCDay() === 1,
+		);
+		const response: ToolsReport = {
+			days: days as ToolsReport["days"],
+			from: dates[0],
+			to: dates[dates.length - 1],
+			sessions_in_period: 0,
+			sessions_with_tools: 0,
+			tools: [],
+			programs: { failures: [], bash_failed: 0, capped_sessions: 0 },
+			steering: {
+				per_call: {
+					sessions: 0,
+					prompts: 0,
+					calls: 0,
+					left_out: { no_tools: 0, spawned: 0, no_prompts: 0 },
+				},
+				per_commit: {
+					sessions: 0,
+					prompts: 0,
+					commits: 0,
+					left_out: {
+						spawned: 0,
+						no_prompts: 0,
+						no_git: 0,
+						commits_unknown: 0,
+						other_repository: 0,
+					},
+				},
+			},
+			loops: weeks.map((week_start) => ({
+				week_start,
+				sessions: 0,
+				looped: 0,
+				unrecovered: 0,
+			})),
+		};
+		return json(response);
 	}
 
 	if (

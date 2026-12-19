@@ -11,6 +11,7 @@ import {
 } from "../pricing.js";
 import { dayOf } from "../utils/weeks.js";
 import type { client } from "./client.js";
+import { gitColumn, parseGit } from "./session-git.js";
 import {
 	type OverheadRow,
 	overheadColumn,
@@ -23,6 +24,11 @@ import {
 	type ProjectFilter,
 	projectFilterClause,
 } from "./session-summaries.js";
+import {
+	type EfficiencyRow,
+	type SpendEfficiency,
+	spendEfficiency,
+} from "./spend-efficiency.js";
 
 /**
  * A session's token counts (ONL-343): stored, validated, cleared, and summed
@@ -317,6 +323,8 @@ export interface Spend {
 	 * (ONL-376), apart from everything above: no figure above includes it.
 	 */
 	overhead: SpendOverhead;
+	/** Sums for cost per commit and per prompt, and the cache (ONL-377). */
+	efficiency: SpendEfficiency;
 }
 
 interface SpendSessionRow {
@@ -328,6 +336,9 @@ interface SpendSessionRow {
 	counts_by_project: string | null;
 	usage: string | null;
 	overhead: string | null;
+	prompts: number;
+	subordinate: number | null;
+	git: string | null;
 }
 
 /**
@@ -385,7 +396,8 @@ export async function readSpend(
 		.prepare(
 			`SELECT s.machine_id, s.session_id, s.started_at, s.title,
 			        s.event_count, s.counts_by_project, ${usageColumn("s")} AS usage,
-			        ${overheadColumn("s")} AS overhead
+			        ${overheadColumn("s")} AS overhead,
+			        s.prompts, s.subordinate, ${gitColumn("s")} AS git
 			   FROM session_summaries s
 			  WHERE ${where}`,
 		)
@@ -409,10 +421,23 @@ export async function readSpend(
 	// may send either alone. Summed apart, and never into the figures here.
 	const overheads: { usage: SessionUsage | null; overhead: OverheadRow[] }[] =
 		[];
+	// ONL-377. Every session in the period: one without usage is counted as
+	// left out, never as $0.
+	const efficiencyRows: EfficiencyRow[] = [];
 
 	for (const row of inPeriod) {
 		const usage = parseUsage(row.usage);
 		overheads.push({ usage, overhead: parseOverhead(row.overhead) });
+		const git = parseGit(row.git, row.machine_id);
+		efficiencyRows.push({
+			machine_id: row.machine_id,
+			usage,
+			prompts: row.prompts,
+			subordinate: row.subordinate,
+			has_git: git !== null,
+			git_project: git?.project_key ?? null,
+			commits_during: git?.commits_during ?? null,
+		});
 		if (usage === null) continue;
 		const cost = costOf(usage);
 		const sessionTokens = Object.values(usage).reduce(
@@ -502,6 +527,7 @@ export async function readSpend(
 			.slice(0, TOP_SESSIONS),
 		unpriced_models: total.unpriced,
 		overhead: spendOverhead(overheads),
+		efficiency: spendEfficiency(efficiencyRows, opts.projects),
 	};
 }
 

@@ -6,6 +6,7 @@ import { client } from "./client.js";
 import { overheadColumn } from "./session-overhead.js";
 import { projectFilterClause, titleContains } from "./session-summaries.js";
 import { usageColumn } from "./session-usage.js";
+import { LOOP_COLUMNS, PERIOD_COLUMNS } from "./tools-report.js";
 
 /**
  * How SQLite finds one session's session_projects rows.
@@ -60,6 +61,31 @@ describe("the session_overhead lookup by session", () => {
 
 		expect(plan).toContain("session_overhead_session_idx");
 		expect(plan).toContain("session_summaries_user_started_idx");
+	});
+});
+
+/**
+ * GET /api/tools (ONL-377) reads a period's, then twelve weeks', sessions with
+ * their tool rows and marks folded per session. Without the per-session
+ * indexes each row would scan every tool row and mark the account has.
+ */
+describe("the tools report's reads", () => {
+	it.each([
+		["period", PERIOD_COLUMNS],
+		["loops", LOOP_COLUMNS],
+	])("the %s read uses each table's per-session index", async (_name, columns) => {
+		const { results } = await env.DB.prepare(
+			`EXPLAIN QUERY PLAN
+			 SELECT ${columns} FROM session_summaries s
+			  WHERE s.user_id = ? AND s.started_at >= ?`,
+		)
+			.bind("u1", "2026-01-01")
+			.all<{ detail: string }>();
+		const plan = (results ?? []).map((row) => row.detail).join("\n");
+
+		expect(plan).toContain("session_summaries_user_started_idx");
+		expect(plan).toContain("session_tool_marks_session_idx");
+		expect(plan).not.toMatch(/SCAN (t|m)\b/);
 	});
 });
 
