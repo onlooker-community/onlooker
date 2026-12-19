@@ -247,19 +247,79 @@ export interface SessionToolsView {
 	repeats: ToolRepeat[];
 }
 
-interface OpenRun {
-	/** Indexes into the output marks. */
+/** A run this long or longer is a loop; apps/web's lib/sessionTools.ts LOOP. */
+export const LOOP_FAILURES = 3;
+
+/** Consecutive failures of one (tool, fingerprint), as runsOf finds them. */
+export interface Run {
+	/** Indexes into the marks, in order. One member is a single failure. */
 	members: number[];
+	/** The first failure's program. */
 	program: string | null;
+	/** Index of the pass of the same group that ended it, or null. */
+	pass: number | null;
+	/** Still open at the end of a capped list, so whether it passed is not known. */
+	cut: boolean;
 }
 
 /**
- * The view of one session's stored rows, in one pass over the marks.
+ * Every run in one session's marks, in the order they closed.
  *
- * `marks` must be in `seq` order. A run is consecutive failures of one
- * (tool, fingerprint): a failure extends it, a pass of the same group ends it.
- * Marks of other groups in between do not break it, since the fingerprint is
- * what says "the same call again". Null when there are no tool rows.
+ * `marks` must be in `seq` order. A failure extends its group's run, a pass of
+ * the same group ends it. Marks of other groups in between do not break it,
+ * since the fingerprint is what says "the same call again". The session page
+ * and the loop trend (ONL-377) both read runs from here.
+ */
+export function runsOf(
+	marks: Pick<StoredMark, "tool" | "fingerprint" | "failed" | "program">[],
+	capped: boolean,
+): Run[] {
+	const open = new Map<string, Run>();
+	const runs: Run[] = [];
+	marks.forEach((mark, index) => {
+		const key = `${mark.tool}\u0000${mark.fingerprint}`;
+		const run = open.get(key);
+		if (mark.failed === 1) {
+			if (run) run.members.push(index);
+			else
+				open.set(key, {
+					members: [index],
+					program: mark.program,
+					pass: null,
+					cut: false,
+				});
+		} else if (run) {
+			run.pass = index;
+			runs.push(run);
+			open.delete(key);
+		}
+	});
+	// A run open at the end of a capped list may have ended in a pass the CLI
+	// did not keep, so it is cut rather than "did not recover".
+	for (const run of open.values()) runs.push({ ...run, cut: capped });
+	return runs;
+}
+
+/**
+ * Whether a session had a loop, and one that never passed (ONL-377). A cut
+ * loop still looped, since its failures happened; it is never unrecovered,
+ * since its pass may be a mark the CLI did not keep.
+ */
+export function loopsOf(
+	marks: Pick<StoredMark, "tool" | "fingerprint" | "failed" | "program">[],
+): { looped: boolean; unrecovered: boolean } {
+	const loops = runsOf(marks, marks.length >= MAX_TOOL_MARKS).filter(
+		(run) => run.members.length >= LOOP_FAILURES,
+	);
+	return {
+		looped: loops.length > 0,
+		unrecovered: loops.some((run) => !run.cut && run.pass === null),
+	};
+}
+
+/**
+ * The view of one session's stored rows. `marks` must be in `seq` order.
+ * Null when there are no tool rows.
  */
 export function viewOf(
 	tools: StoredTool[],
@@ -267,15 +327,20 @@ export function viewOf(
 ): SessionToolsView | null {
 	if (tools.length === 0) return null;
 
-	const out: ToolMarkView[] = [];
-	const open = new Map<string, OpenRun>();
-	const repeats: (ToolRepeat & { order: number })[] = [];
-	let order = 0;
-
 	const capped = marks.length >= MAX_TOOL_MARKS;
+	const out: ToolMarkView[] = marks.map((mark) => ({
+		at: mark.at,
+		tool: mark.tool,
+		program: mark.program,
+		failed: mark.failed === 1,
+		run: null,
+		after: null,
+	}));
+	const repeats: (ToolRepeat & { order: number })[] = [];
 
-	const close = (run: OpenRun, recoveredAt: string | null, cut = false) => {
+	runsOf(marks, capped).forEach((run, order) => {
 		const of = run.members.length;
+		if (run.pass !== null) (out[run.pass] as ToolMarkView).after = of;
 		if (of < 2) return;
 		run.members.forEach((index, i) => {
 			(out[index] as ToolMarkView).run = { index: i + 1, of };
@@ -288,38 +353,12 @@ export function viewOf(
 			failures: of,
 			first_at: first.at,
 			last_at: last.at,
-			recovered_at: recoveredAt,
-			cut,
-			order: order++,
+			recovered_at:
+				run.pass === null ? null : (out[run.pass] as ToolMarkView).at,
+			cut: run.cut,
+			order,
 		});
-	};
-
-	for (const mark of marks) {
-		const key = `${mark.tool}\u0000${mark.fingerprint}`;
-		const failed = mark.failed === 1;
-		const view: ToolMarkView = {
-			at: mark.at,
-			tool: mark.tool,
-			program: mark.program,
-			failed,
-			run: null,
-			after: null,
-		};
-		out.push(view);
-		const index = out.length - 1;
-		const run = open.get(key);
-		if (failed) {
-			if (run) run.members.push(index);
-			else open.set(key, { members: [index], program: mark.program });
-		} else if (run) {
-			view.after = run.members.length;
-			close(run, mark.at);
-			open.delete(key);
-		}
-	}
-	// A run open at the end of a capped list may have ended in a pass the CLI
-	// did not keep, so it is cut rather than "did not recover".
-	for (const run of open.values()) close(run, null, capped);
+	});
 
 	return {
 		tools: [...tools].sort(

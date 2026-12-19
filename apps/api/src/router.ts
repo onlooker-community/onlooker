@@ -44,6 +44,7 @@ import {
 	handleGetSession,
 	handleGetSessions,
 	handleGetSpend,
+	handleGetTools,
 	handleGetUserProfile,
 	handleListInvites,
 	handleListLessonTriggers,
@@ -528,6 +529,13 @@ export const ROUTES: Route[] = [
 		auth: "session",
 		cors: "app",
 		handler: handleGetSpend,
+	},
+	{
+		method: "GET",
+		path: "/api/tools",
+		auth: "session",
+		cors: "app",
+		handler: handleGetTools,
 	},
 
 	// =========================================================================

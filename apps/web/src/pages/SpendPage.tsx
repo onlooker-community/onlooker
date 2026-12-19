@@ -23,6 +23,14 @@ import {
 	Panel,
 } from "../components/ui";
 import { useRead } from "../hooks/useRead";
+import {
+	cacheSaving,
+	formatRatio,
+	judge,
+	leftOutNote,
+	ratioStat,
+	readsPerWrite,
+} from "../lib/efficiency";
 import { formatUsd } from "../lib/money";
 import {
 	overheadNotes,
@@ -256,6 +264,7 @@ export default function SpendPage() {
 					marginTop: "var(--space-6)",
 				}}
 			>
+				<WhatItBought spend={value} />
 				<DayByDay spend={value} />
 				<ByRepository
 					spend={value}
@@ -713,6 +722,71 @@ function hasOverhead(spend: Spend): boolean {
 }
 
 /** The line that names the overhead switch, where the page has none. */
+/**
+ * Cost per commit and per prompt, and what the cache did (ONL-377). Each
+ * ratio is a total over a total, over the sessions with both sides on
+ * record; the rest are named, never counted as zero.
+ */
+function WhatItBought({ spend }: { spend: Spend }) {
+	const efficiency = spend.efficiency;
+	if (!efficiency) return null;
+	const { per_commit, per_prompt } = efficiency;
+	if (
+		judge(per_commit.sessions, per_commit.count) === "unknown" &&
+		judge(per_prompt.sessions, per_prompt.count) === "unknown"
+	) {
+		return null;
+	}
+	const reads = readsPerWrite(spend.tokens);
+	const notes: [string, string | null][] = [
+		["Per commit", leftOutNote(per_commit.left_out)],
+		["Per prompt", leftOutNote(per_prompt.left_out)],
+	];
+	const saving = cacheSaving(efficiency.cache);
+	const noGit = per_commit.sessions === 0 && per_commit.left_out.no_git > 0;
+	return (
+		<Panel title="What it bought" icon="Cash" open>
+			<StatBand
+				label="What the spend bought"
+				stats={[
+					ratioStat(per_commit, "commit"),
+					ratioStat(per_prompt, "prompt"),
+					reads === null
+						? { value: "–", label: "read per token cached: none cached" }
+						: {
+								value: formatRatio(reads),
+								label: "tokens read from cache per token written",
+							},
+				]}
+			/>
+			<div
+				data-testid="spend-efficiency-notes"
+				style={{ color: PALETTE.muted, lineHeight: 1.5 }}
+			>
+				{notes.map(([name, note]) =>
+					note === null ? null : (
+						<p key={name} style={{ margin: "var(--space-3) 0 0" }}>
+							<strong>{name}.</strong> {note}
+						</p>
+					),
+				)}
+				{saving === null ? null : (
+					<p style={{ margin: "var(--space-3) 0 0" }}>{saving}</p>
+				)}
+				{noGit ? (
+					<p
+						data-testid="spend-git-off"
+						style={{ margin: "var(--space-3) 0 0" }}
+					>
+						To see cost per commit, also run{" "}
+						<code>onlooker git-context on</code>.
+					</p>
+				) : null}
+			</div>
+		</Panel>
+	);
+}
+
 function OverheadOff() {
 	return (
 		<p
@@ -913,6 +987,20 @@ function WhatIsCounted({ spend }: { spend: Spend }) {
 				Only counts leave your machine, never prompts or replies. Prices are
 				applied here, so a price change corrects the past too.
 			</p>
+			{spend.efficiency ? (
+				<p
+					style={{
+						margin: "var(--space-3) 0 0",
+						color: PALETTE.muted,
+						lineHeight: 1.5,
+					}}
+				>
+					Cost per commit and per prompt are a total over a total, so one large
+					session can move them. They leave out sessions another session or a
+					script started, sessions with usage that has no list price, and
+					plugins’ own calls.
+				</p>
+			) : null}
 			{hasOverhead(spend) ? null : <OverheadOff />}
 		</Panel>
 	);

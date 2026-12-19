@@ -39,6 +39,7 @@ import {
 	SPEND_PERIODS,
 	type SpendPeriod,
 } from "../db/session-usage.js";
+import { readTools } from "../db/tools-report.js";
 import { requireMachineToken } from "../middleware/machine-auth.js";
 import { PRICES_AS_OF } from "../pricing.js";
 import type { RouteParams, WorkerEnv } from "../types";
@@ -551,7 +552,20 @@ export async function handleGetSpend(
 	// Non-null for the reason given in handleGetSessions.
 	const { userId } = principal as Principal;
 	const url = new URL(request.url);
+	const spend = await readSpend(env.DB, userId, periodQuery(url));
+	return Response.json({ ...spend, prices_as_of: PRICES_AS_OF });
+}
 
+/**
+ * A Spend-shaped query's period, zone and filters, shared by /api/spend and
+ * /api/tools so the two pages can't read different periods.
+ */
+function periodQuery(url: URL): {
+	days: SpendPeriod;
+	tz: string;
+	machineId: string | null;
+	projects: ProjectFilter[];
+} {
 	const days = Number(url.searchParams.get("days"));
 	if (!(SPEND_PERIODS as readonly number[]).includes(days)) {
 		throw new ApiError(
@@ -568,14 +582,31 @@ export async function handleGetSpend(
 			"Send the reader's IANA timezone as tz, e.g. America/New_York",
 		);
 	}
-
-	const spend = await readSpend(env.DB, userId, {
+	return {
 		days: days as SpendPeriod,
 		tz,
 		machineId: parseMachineFilter(url),
 		projects: parseProjectFilters(url),
-	});
-	return Response.json({ ...spend, prices_as_of: PRICES_AS_OF });
+	};
+}
+
+/**
+ * GET /api/tools (ONL-377)
+ *
+ * How the reader's tool calls went over a Spend period: failure rates per
+ * tool, Bash failures by program, steering load, and twelve weeks of loops.
+ * Sums and counts from rows already stored; nothing new is collected.
+ */
+export async function handleGetTools(
+	request: Request,
+	env: WorkerEnv,
+	_params: RouteParams,
+	principal: Principal | null,
+): Promise<Response> {
+	// Non-null for the reason given in handleGetSessions.
+	const { userId } = principal as Principal;
+	const url = new URL(request.url);
+	return Response.json(await readTools(env.DB, userId, periodQuery(url)));
 }
 
 /**

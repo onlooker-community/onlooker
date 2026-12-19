@@ -76,6 +76,7 @@ export function SessionViewTabs() {
 				{ to: "/sessions", label: "List" },
 				{ to: "/sessions/time", label: "By time" },
 				{ to: "/sessions/starters", label: "By starter" },
+				{ to: "/sessions/tools", label: "By tool" },
 			]}
 		/>
 	);

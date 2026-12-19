@@ -91,6 +91,47 @@ export interface Spend {
 	 * than that reads as none on record.
 	 */
 	overhead?: SpendOverhead;
+	/**
+	 * Sums for cost per commit and per prompt, and what the cache did
+	 * (ONL-377). Optional so a response from an older API reads as none.
+	 */
+	efficiency?: SpendEfficiency;
+}
+
+/** A ratio's sums over the sessions with both sides on record. */
+export interface SpendRatio {
+	sessions: number;
+	usd: number;
+	/** Commits or prompts, the ratio's denominator. */
+	count: number;
+}
+
+/**
+ * Mirrors SpendEfficiency in apps/api/src/db/spend-efficiency.ts. Each
+ * session left out is counted once, under the first reason it fails, so
+ * `sessions` and every `left_out` add up to `sessions_in_period`.
+ */
+export interface SpendEfficiency {
+	per_commit: SpendRatio & {
+		left_out: {
+			no_usage: number;
+			partly_priced: number;
+			spawned: number;
+			no_git: number;
+			commits_unknown: number;
+			other_repository: number;
+		};
+	};
+	per_prompt: SpendRatio & {
+		left_out: {
+			no_usage: number;
+			partly_priced: number;
+			spawned: number;
+			no_prompts: number;
+		};
+	};
+	/** Over every session with usage, priced keys only. */
+	cache: { saved_usd: number; premium_usd: number };
 }
 
 /** One plugin's, or one plugin purpose's, model calls. */

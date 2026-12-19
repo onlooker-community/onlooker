@@ -195,6 +195,12 @@ export function anonymousCases(fixture: ContractFixture): ContractCase[] {
 			status: 401,
 		},
 		{
+			name: "tools, no token",
+			path: "/api/tools?days=30&tz=UTC",
+			init: { method: "GET" },
+			status: 401,
+		},
+		{
 			name: "session, no token",
 			path: "/api/sessions/no-such-machine/no-such-session",
 			init: { method: "GET" },
@@ -807,6 +813,57 @@ export function authenticatedCases(): ContractCase[] {
 					by_purpose: expectArray,
 					unpriced_models: expectArray,
 				},
+				// ONL-377: no session is none in either basis, never a missing
+				// object, and nothing left out.
+				efficiency: {
+					per_commit: { sessions: 0, usd: 0, count: 0, left_out: expectObject },
+					per_prompt: { sessions: 0, usd: 0, count: 0, left_out: expectObject },
+					cache: { saved_usd: 0, premium_usd: 0 },
+				},
+			},
+			forbidden: NO_SECRETS,
+		},
+		{
+			// How tool calls went (ONL-377). The period and zone are Spend's.
+			name: "tools, unknown period",
+			path: "/api/tools?days=14&tz=UTC",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_period" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			name: "tools, no time zone",
+			path: "/api/tools?days=30",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_timezone" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			// Arrays and counts even for a fresh account, and twelve weeks the
+			// chart draws whatever the period.
+			name: "tools, valid token",
+			path: "/api/tools?days=30&tz=UTC",
+			init: { method: "GET" },
+			status: 200,
+			body: {
+				days: 30,
+				from: expectString,
+				to: expectString,
+				sessions_in_period: 0,
+				sessions_with_tools: 0,
+				tools: expectArray,
+				programs: {
+					failures: expectArray,
+					bash_failed: 0,
+					capped_sessions: 0,
+				},
+				steering: {
+					per_call: { sessions: 0, left_out: expectObject },
+					per_commit: { sessions: 0, left_out: expectObject },
+				},
+				loops: expectArray,
 			},
 			forbidden: NO_SECRETS,
 		},
