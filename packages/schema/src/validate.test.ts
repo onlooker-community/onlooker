@@ -81,6 +81,7 @@ import {
 	SCRIBE_DISTILL_ERRORED,
 	SCRIBE_DISTILL_SKIPPED,
 	SESSION_START,
+	TOOL_SHELL_EXEC,
 	TRIBUNAL_ACTOR_COMPLETE,
 	TRIBUNAL_ACTOR_START,
 	TRIBUNAL_CONSENSUS_REACHED,
@@ -4381,5 +4382,56 @@ describe("cue.lesson.shown", () => {
 		expect(validate(shown({ ...valid, lesson_id: "lesson-1" })).valid).toBe(
 			false,
 		);
+	});
+});
+
+describe("tool.shell.exec kinds", () => {
+	beforeEach(() => {
+		_resetSequence();
+	});
+
+	function shell(payload: unknown) {
+		return createEvent({
+			runtime: "claude-code",
+			plugin: "onlooker",
+			machine_id: MACHINE_ID,
+			session_id: "session-shell-1",
+			event_type: TOOL_SHELL_EXEC,
+			payload: payload as never,
+		});
+	}
+
+	const base = {
+		command: "cd web && pnpm install && pnpm build",
+		exit_code: 0,
+	};
+
+	it("validates a line that ran more than one kind, in order", () => {
+		expect(
+			validate(shell({ ...base, kinds: ["install", "build"] })).valid,
+		).toBe(true);
+	});
+
+	it("validates other on its own", () => {
+		expect(
+			validate(shell({ command: "git status", kinds: ["other"] })).valid,
+		).toBe(true);
+	});
+
+	it("still validates a payload without kinds, as older emitters send", () => {
+		expect(validate(shell(base)).valid).toBe(true);
+	});
+
+	it.each([
+		["an empty list", []],
+		["a duplicate", ["test", "test"]],
+		["a kind outside the set", ["tests"]],
+		["a string instead of a list", "test"],
+	])("rejects kinds that is %s", (_name, kinds) => {
+		const result = validate(shell({ ...base, kinds }));
+		expect(result.valid).toBe(false);
+		if (!result.valid) {
+			expect(result.errors.some((e) => e.path.includes("kinds"))).toBe(true);
+		}
 	});
 });

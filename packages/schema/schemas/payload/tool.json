@@ -80,7 +80,17 @@
 				"exit_code": { "type": "integer" },
 				"duration_ms": { "type": "integer", "minimum": 0 },
 				"working_directory": { "type": "string" },
-				"blocked": { "type": "boolean" }
+				"blocked": { "type": "boolean" },
+				"kinds": {
+					"description": "The kinds of command the line ran, in order of first appearance. other appears only when nothing else matched, so it is never listed beside another kind.",
+					"type": "array",
+					"minItems": 1,
+					"uniqueItems": true,
+					"items": {
+						"type": "string",
+						"enum": ["test", "lint", "typecheck", "build", "install", "other"]
+					}
+				}
 			}
 		},
 		"tool.web.fetch": {
