@@ -10,7 +10,27 @@ import { BAR, GAP, HEIGHT, HIDDEN, weekLabel } from "./weekBars";
 /** So a week that ran without failing still shows a bar, distinct from a gap. */
 const FLOOR = 2;
 
-export default function FailureRateChart({ weeks }: { weeks: PluginWeek[] }) {
+/** What the chart's text alternative and caption call a bar. */
+export interface ChartWords {
+	caption: string;
+	column: string;
+	note: string;
+}
+
+const FAILURE_WORDS: ChartWords = {
+	caption: "Failure rate by week",
+	column: "Failed sessions",
+	note: "Bar height is the share of sessions that failed. The number under each bar is how many sessions ran it.",
+};
+
+export default function FailureRateChart({
+	weeks,
+	words = FAILURE_WORDS,
+}: {
+	weeks: PluginWeek[];
+	/** The loop trend (ONL-377) draws the same bars for looped sessions. */
+	words?: ChartWords;
+}) {
 	const rates = weeklyRates(weeks);
 	const width = weeks.length * (BAR + GAP);
 
@@ -60,11 +80,11 @@ export default function FailureRateChart({ weeks }: { weeks: PluginWeek[] }) {
 				})}
 			</svg>
 			<table style={HIDDEN}>
-				<caption>Failure rate by week</caption>
+				<caption>{words.caption}</caption>
 				<thead>
 					<tr>
 						<th scope="col">Week of</th>
-						<th scope="col">Failed sessions</th>
+						<th scope="col">{words.column}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -84,8 +104,7 @@ export default function FailureRateChart({ weeks }: { weeks: PluginWeek[] }) {
 				</tbody>
 			</table>
 			<figcaption style={{ color: PALETTE.muted, fontSize: "0.85em" }}>
-				Bar height is the share of sessions that failed. The number under each
-				bar is how many sessions ran it.
+				{words.note}
 			</figcaption>
 		</figure>
 	);

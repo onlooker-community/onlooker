@@ -17,6 +17,7 @@ import {
 	type SessionOverhead,
 } from "@onlooker/plugin-health";
 import type { TLesson } from "@onlooker-community/lesson-contract";
+import type { SessionGitInput } from "../../src/db/session-git";
 import type {
 	BucketedInput,
 	SessionTimingInput,
@@ -347,6 +348,8 @@ export interface SessionBody {
 	quality?: QualityCounts;
 	/** Plugins' own model calls (ONL-376). Absent when overhead is off. */
 	overhead?: SessionOverhead;
+	/** Branch and commit counts (ONL-360). Absent when git context is off. */
+	git?: SessionGitInput;
 }
 
 /** The laptop session that carries tool usage, by index in `sessions`. */
@@ -400,6 +403,86 @@ function toolsOf(started: string): SessionToolsInput {
 			mark(59, "Edit", "5566778899aabbcc", false),
 			mark(75, "mcp__curator__save_note", "deadbeef01234567", true),
 		],
+	};
+}
+
+/** The loop trend's session whose marks hit the CLI's cap, by days ago. */
+export const CUT_LOOP_DAY = 13;
+
+/**
+ * Tool usage for the laptop's every-other-day sessions (ONL-377), so the By
+ * tool view's loop trend has twelve weeks to draw. Loops are more common in
+ * the last four weeks than before, so the trend reads worse: every other
+ * session recently, one in five before. Every fourth loop passes in the end.
+ * The session CUT_LOOP_DAY days ago carries the CLI's full 100 marks and
+ * ends in an open loop, which counts as looped but never as unrecovered.
+ */
+function loopToolsOf(started: string, days: number): SessionToolsInput {
+	const n = (days - 7) / 2;
+	const at = (second: number) =>
+		new Date(new Date(started).getTime() + second * 1000).toISOString();
+	const print = (i: number) => (days * 1000 + i).toString(16).padStart(16, "0");
+	const program = n % 2 === 0 ? "pnpm" : "git";
+	const fail = (second: number, i: number) => ({
+		at: at(second),
+		tool: "Bash",
+		program,
+		fingerprint: print(i),
+		failed: true,
+	});
+	const pass = (second: number, i: number) => ({
+		...fail(second, i),
+		failed: false,
+	});
+
+	let marks: SessionToolsInput["marks"];
+	if (days === CUT_LOOP_DAY) {
+		// 48 failures that passed, one that didn't, then a loop of three the
+		// list ends inside: 100 marks, ten seconds apart.
+		marks = [];
+		for (let i = 0; i < 48; i++) {
+			marks.push(fail(marks.length * 10, i), pass(marks.length * 10 + 10, i));
+		}
+		marks.push(fail(marks.length * 10, 48));
+		for (let k = 0; k < 3; k++) marks.push(fail(marks.length * 10, 49));
+	} else {
+		const looped = days < 28 ? n % 2 === 0 : n % 5 === 0;
+		marks = looped
+			? [fail(60, 0), fail(120, 0), fail(180, 0)]
+			: [fail(60, 0), pass(120, 0)];
+		if (looped && n % 4 === 0) marks.push(pass(240, 0));
+	}
+	const failed = marks.filter((m) => m.failed).length;
+	return {
+		by_tool: {
+			Bash: { calls: failed + 40, failed },
+			Read: { calls: 25, failed: 0 },
+			Edit: { calls: 12, failed: 0 },
+		},
+		marks,
+	};
+}
+
+/**
+ * Git context for every laptop session (ONL-377), so Spend's cost per commit
+ * and the steering figures have a basis. A spawned session's commits are
+ * null, as the CLI sends them, and so is one in six otherwise. The
+ * TOOLS_SESSION_INDEX session touched two repositories and committed in its
+ * second, so a filter on its first leaves it out as another repository's.
+ */
+function gitOf(
+	index: number,
+	projects: [string, "remote" | "root", number][],
+	spawned: boolean,
+): SessionGitInput {
+	const [first, second] = projects;
+	return {
+		project:
+			index === TOOLS_SESSION_INDEX && second ? second[0] : (first?.[0] ?? ""),
+		branch: `seed/branch-${index % 4}`,
+		commits_during: spawned || index % 6 === 5 ? null : index % 3,
+		ahead_of_default: index % 3,
+		head: (index + 1).toString(16).padStart(12, "0"),
 	};
 }
 
@@ -1082,6 +1165,12 @@ export function sessions(now: Date): SeedSession[] {
 			if (machine === "seed-laptop") body.usage = usageOf(index);
 			if (machine === "seed-laptop") body.overhead = overheadOf(index);
 			if (index === TOOLS_SESSION_INDEX) body.tools = toolsOf(started);
+			if (machine === "seed-laptop" && profileName === "cartographer") {
+				body.tools = loopToolsOf(started, days);
+			}
+			if (machine === "seed-laptop") {
+				body.git = gitOf(index, projects, spawned === true);
+			}
 			const timing = timingOf(profileName, index, days);
 			if (timing) body.timing = timing;
 			const quality = qualityOf(profileName, index);

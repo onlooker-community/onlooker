@@ -726,6 +726,21 @@ for name in TOOL_NAME_PATTERN TOOL_PROGRAM_PATTERN TOOL_FINGERPRINT_PATTERN TOOL
 			"CLI ${cli}, API ${api}"
 	fi
 done
+
+# ONL-377. The loop trend counts a session as looped by the API's runsOf, and
+# Session detail calls a run a loop by the web's LOOP. A different number on
+# each side would chart sessions the page itself doesn't call a loop.
+web_loop="$(tool_int LOOP "${ROOT}/apps/web/src/lib/sessionTools.ts")"
+api_loop="$(tool_int LOOP_FAILURES "${api_tools}")"
+if [[ -z "${web_loop}" || -z "${api_loop}" ]]; then
+	fail "the web's LOOP and the API's LOOP_FAILURES are plain integer constants" \
+		"web '${web_loop:-none}', API '${api_loop:-none}'"
+elif (( web_loop == api_loop )); then
+	pass "the session page and the loop trend call a loop the same $(( web_loop )) failures"
+else
+	fail "the session page and the loop trend call a loop the same length" \
+		"web $(( web_loop )), API $(( api_loop ))"
+fi
 string_literal() {
 	sed -nE "s/^(export )?const $1 = (\"[^\"]*\");\$/\\2/p" "$2" | head -1
 }

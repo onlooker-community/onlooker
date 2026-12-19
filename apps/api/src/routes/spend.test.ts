@@ -691,6 +691,95 @@ describe("GET /api/spend with overhead (ONL-376)", () => {
 	});
 });
 
+describe("GET /api/spend efficiency (ONL-377)", () => {
+	/** A session's git, in repository `project`, which it must have counted. */
+	function git(project: string, commits_during: number | null) {
+		return {
+			project,
+			branch: "main",
+			commits_during,
+			ahead_of_default: 0,
+			head: "0123456789ab",
+		};
+	}
+	const on = (key: string) => ({
+		[key]: { basis: "remote", event_count: 40 },
+	});
+	// $20.
+	const usage = { "claude-opus-5-5": counts({ output: MILLION }) };
+
+	it("sums the sessions with both sides, and names the rest", async () => {
+		const access = await signup("eff@example.com");
+		const machine = await mint(access, "laptop");
+		await post(machine.token, [
+			summary({
+				counts_by_project: on(REMOTE_A),
+				usage,
+				prompts: 4,
+				git: git(REMOTE_A, 2),
+			}),
+			summary({
+				session_id: "s2",
+				counts_by_project: on(REMOTE_B),
+				usage,
+				prompts: 1,
+				git: git(REMOTE_B, null),
+			}),
+			summary({ session_id: "s3", prompts: 2 }),
+		]);
+
+		const { efficiency } = await spend(access);
+		expect(efficiency.per_commit).toMatchObject({
+			sessions: 1,
+			count: 2,
+			left_out: { no_usage: 1, commits_unknown: 1 },
+		});
+		expect(efficiency.per_commit.usd).toBeCloseTo(20, 10);
+		expect(efficiency.per_prompt).toMatchObject({
+			sessions: 2,
+			count: 5,
+			left_out: { no_usage: 1 },
+		});
+		expect(efficiency.per_prompt.usd).toBeCloseTo(40, 10);
+	});
+
+	it("under a project filter, leaves out commits in another repository", async () => {
+		const access = await signup("eff-project@example.com");
+		const machine = await mint(access, "laptop");
+		await post(machine.token, [
+			summary({
+				counts_by_project: {
+					...on(REMOTE_A),
+					[REMOTE_B]: { basis: "remote", event_count: 1 },
+				},
+				usage,
+				git: git(REMOTE_B, 3),
+			}),
+		]);
+		const { efficiency } = await spend(access, `days=30&project=${REMOTE_A}`);
+		expect(efficiency.per_commit.sessions).toBe(0);
+		expect(efficiency.per_commit.left_out.other_repository).toBe(1);
+	});
+
+	it("says what the cache saved and what writing to it cost", async () => {
+		const access = await signup("eff-cache@example.com");
+		const machine = await mint(access, "laptop");
+		await post(machine.token, [
+			summary({
+				usage: {
+					"claude-opus-5-5": counts({
+						cache_read: MILLION,
+						cache_write_5m: MILLION,
+					}),
+				},
+			}),
+		]);
+		const { efficiency } = await spend(access);
+		expect(efficiency.cache.saved_usd).toBeCloseTo(3.8, 10);
+		expect(efficiency.cache.premium_usd).toBeCloseTo(1, 10);
+	});
+});
+
 describe("GET /api/projects with usage", () => {
 	it("adds each project's share of cost, and null for none", async () => {
 		const access = await signup("projects@example.com");

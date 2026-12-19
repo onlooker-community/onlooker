@@ -7,8 +7,14 @@ import {
 import { ZLesson } from "@onlooker-community/lesson-contract";
 import { roleOf } from "@onlooker-community/schema/event-roles";
 import { describe, expect, it } from "vitest";
+import { isValidGit } from "../../src/db/session-git";
 import { isValidTiming } from "../../src/db/session-timing";
-import { isValidTools, viewOf } from "../../src/db/session-tools";
+import {
+	isValidTools,
+	loopsOf,
+	MAX_TOOL_MARKS,
+	viewOf,
+} from "../../src/db/session-tools";
 import { weekOf, windowWeeks } from "../../src/utils/weeks";
 import {
 	invites,
@@ -186,9 +192,7 @@ describe("seed sessions", () => {
 	// ONL-355: one laptop session carries tools the API accepts, and every
 	// state Session detail's tool sections draw.
 	it("gives one laptop session tool usage the API would store", () => {
-		const withTools = all.filter((s) => s.body.tools !== undefined);
-		expect(withTools).toHaveLength(1);
-		const [one] = withTools;
+		const one = all[TOOLS_SESSION_INDEX];
 		expect(one?.machine).toBe("seed-laptop");
 		expect(one?.body.session_id).toBe(
 			`seed-session-${String(TOOLS_SESSION_INDEX + 1).padStart(2, "0")}`,
@@ -502,6 +506,70 @@ describe("seed sessions", () => {
 		expect(recent.blocked).toBeGreaterThan(0);
 		expect(recent.passed).toBeGreaterThan(0);
 		expect(recent.errored).toBeGreaterThan(0);
+	});
+
+	// ONL-377: the By tool view's loop trend reads worse, on enough sessions
+	// in both periods to call, and one session's list is cut inside a loop.
+	it("gives the laptop twelve weeks of loops that got worse", () => {
+		const tz = "America/New_York";
+		const weeks = windowWeeks(NOW, tz);
+		const recent = new Set(weeks.slice(-4));
+		const earlier = new Set(weeks.slice(-8, -4));
+		const tally = { recent: [0, 0], earlier: [0, 0] };
+		let cut = 0;
+		for (const [index, { machine, body }] of all.entries()) {
+			if (!body.tools || index === TOOLS_SESSION_INDEX) continue;
+			expect(machine).toBe("seed-laptop");
+			expect(isValidTools(body.tools)).toBe(true);
+			const marks = body.tools.marks.map((m) => ({
+				tool: m.tool,
+				fingerprint: m.fingerprint,
+				program: m.program ?? null,
+				failed: m.failed ? 1 : 0,
+			}));
+			const { looped, unrecovered } = loopsOf(marks);
+			if (marks.length === MAX_TOOL_MARKS) {
+				cut += 1;
+				expect([looped, unrecovered]).toEqual([true, false]);
+			}
+			const week = weekOf(new Date(body.started_at), tz);
+			const into = recent.has(week)
+				? tally.recent
+				: earlier.has(week)
+					? tally.earlier
+					: null;
+			if (!into) continue;
+			into[0] += 1;
+			if (looped) into[1] += 1;
+		}
+		expect(cut).toBe(1);
+		expect(tally.recent[0]).toBeGreaterThanOrEqual(5);
+		expect(tally.earlier[0]).toBeGreaterThanOrEqual(5);
+		expect(tally.recent[1] / tally.recent[0]).toBeGreaterThan(
+			tally.earlier[1] / tally.earlier[0] + 0.05,
+		);
+	});
+
+	it("gives every laptop session git context the API would store", () => {
+		const laptop = all.filter((s) => s.machine === "seed-laptop");
+		expect(laptop.every((s) => s.body.git !== undefined)).toBe(true);
+		expect(
+			laptop.every((s) => isValidGit(s.body.git, s.body.counts_by_project)),
+		).toBe(true);
+		const commits = laptop.map((s) => s.body.git?.commits_during);
+		expect(commits).toContain(0);
+		expect(commits).toContain(null);
+		expect(commits.some((n) => typeof n === "number" && n > 0)).toBe(true);
+		// The session that committed in its second repository, for the filter.
+		const two = all[TOOLS_SESSION_INDEX]?.body;
+		expect(two?.git?.project).toBe(
+			Object.keys(two?.counts_by_project ?? {})[1],
+		);
+		expect(
+			all
+				.filter((s) => s.machine !== "seed-laptop")
+				.every((s) => s.body.git === undefined),
+		).toBe(true);
 	});
 });
 

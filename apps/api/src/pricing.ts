@@ -177,6 +177,29 @@ export function costOf(usage: SessionUsage): Cost {
 	return { usd, unpriced: unpriced.sort() };
 }
 
+/**
+ * What the cache did to a cost (ONL-377), over the keys the table prices.
+ * `saved_usd` is what cache reads would have cost as fresh input, less what
+ * they cost; `premium_usd` is what cache writes cost over fresh input.
+ */
+export function cacheSavingOf(usage: SessionUsage): {
+	saved_usd: number;
+	premium_usd: number;
+} {
+	let saved = 0;
+	let premium = 0;
+	for (const [key, counts] of Object.entries(usage)) {
+		const rate = ratesFor(key);
+		if (rate === null) continue;
+		saved += (counts.cache_read * (rate.input - rate.cache_read)) / 1_000_000;
+		premium +=
+			(counts.cache_write_5m * (rate.cache_write_5m - rate.input) +
+				counts.cache_write_1h * (rate.cache_write_1h - rate.input)) /
+			1_000_000;
+	}
+	return { saved_usd: saved, premium_usd: premium };
+}
+
 /** The model a usage key belongs to, for grouping by model. */
 export function modelOf(key: string): string {
 	return undated(parseUsageKey(key).model);

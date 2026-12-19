@@ -100,6 +100,7 @@ export {
 	handleGetSession,
 	handleGetSessions,
 	handleGetSpend,
+	handleGetTools,
 	handlePostBranchStatus,
 	handlePostSessions,
 } from "./sessions";
