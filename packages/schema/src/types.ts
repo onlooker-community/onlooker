@@ -83,12 +83,28 @@ export interface ToolFileEditPayload {
 	lines_changed?: number;
 }
 
+/** What kind of command a shell line ran (ONL-378). */
+export type ShellCommandKind =
+	| "test"
+	| "lint"
+	| "typecheck"
+	| "build"
+	| "install"
+	| "other";
+
 export interface ToolShellExecPayload {
 	command: string;
 	exit_code?: number;
 	duration_ms?: number;
 	working_directory?: string;
 	blocked?: boolean;
+	/**
+	 * The kinds the line ran, in order of first appearance; `other` only when
+	 * nothing else matched. Absent from emitters older than the field.
+	 * `exit_code` belongs to the whole line, so in a chain it cannot say which
+	 * kind failed.
+	 */
+	kinds?: ShellCommandKind[];
 }
 
 export interface ToolWebFetchPayload {
