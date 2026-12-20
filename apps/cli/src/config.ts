@@ -114,6 +114,18 @@ export interface CliConfig {
 	 * later sync retries the clearing first, and sends none until it succeeds.
 	 */
 	overheadPending?: "clear";
+	/**
+	 * Whether `sync` may read each reported session's main transcript for
+	 * its context sizes and compactions (ONL-380). Absent until `onlooker
+	 * context on|off`; absent and false both mean no transcript is read for
+	 * it.
+	 */
+	context?: boolean;
+	/**
+	 * Set when `off` could not clear the context sizes already sent. Every
+	 * later sync retries the clearing first, and sends none until it succeeds.
+	 */
+	contextPending?: "clear";
 }
 
 const DEFAULT_API = "https://api.onlooker.dev";
@@ -211,6 +223,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): CliConfig {
 		overhead:
 			typeof stored.overhead === "boolean" ? stored.overhead : undefined,
 		overheadPending: stored.overheadPending === "clear" ? "clear" : undefined,
+		context: typeof stored.context === "boolean" ? stored.context : undefined,
+		contextPending: stored.contextPending === "clear" ? "clear" : undefined,
 	};
 }
 

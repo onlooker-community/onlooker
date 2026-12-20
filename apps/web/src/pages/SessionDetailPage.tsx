@@ -1,6 +1,7 @@
 import { AuthApiError } from "@onlooker/auth-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import type { SessionContext } from "../api/contextApi";
 import { type LabelMap, labelIdentity, listLabels } from "../api/labelsApi";
 import { listMachines, type Machine } from "../api/machinesApi";
 import {
@@ -13,6 +14,7 @@ import {
 	type ToolRepeat,
 } from "../api/sessionsApi";
 import { BranchBadge } from "../components/BranchStatus";
+import BucketBars from "../components/BucketBars";
 import { RepositoryName } from "../components/ProjectName";
 import { PALETTE } from "../components/palette";
 import { SessionTitle } from "../components/SessionRow";
@@ -26,7 +28,13 @@ import {
 	Panel,
 } from "../components/ui";
 import { describeError } from "../lib/apiErrors";
+import {
+	contextBucketLabels,
+	keptLabel,
+	sessionContextLine,
+} from "../lib/context";
 import { badgeText, dayLabel, minutesText } from "../lib/gitContext";
+import { formatDuration } from "../lib/pluginSpeed";
 import { readerTimeZone } from "../lib/pluginTrend";
 import { projectPath } from "../lib/projectPath";
 import {
@@ -54,7 +62,7 @@ import {
 	toolLabel,
 	toolLead,
 } from "../lib/sessionTools";
-import { sessionCostStat } from "../lib/spend";
+import { formatTokens, sessionCostStat } from "../lib/spend";
 import "./session-detail.css";
 
 // One session, on its own page (ONL-317). Reached from a Sessions row's time.
@@ -572,6 +580,135 @@ function GitRow({ label, children }: { label: string; children: ReactNode }) {
  * reached main since, and every session on it (ONL-360). A row whose value
  * is null is left out, never shown as 0, and the head is never shown.
  */
+const COMPACTION_CELL = {
+	padding: "var(--space-2) var(--space-3)",
+	borderTop: `1px solid ${PALETTE.border}`,
+	textAlign: "right",
+	fontVariantNumeric: "tabular-nums",
+	whiteSpace: "nowrap",
+} as const;
+
+const TRIGGER_WORDS = { auto: "Automatic", manual: "By hand", other: "Other" };
+
+/**
+ * How full the context got and each compaction (ONL-380), from the numbers
+ * `onlooker context on` sends. A note naming the switch when none is on
+ * record, as for tools.
+ */
+function ContextSection({ context }: { context: SessionContext | null }) {
+	if (!context) {
+		return (
+			<div
+				data-testid="session-context-off"
+				style={{ marginBottom: "var(--space-7)" }}
+			>
+				<Caption>
+					No context sizes are on record for this session. They're sent only by
+					syncs run with <code>onlooker context on</code>.
+				</Caption>
+			</div>
+		);
+	}
+	const header = {
+		...COMPACTION_CELL,
+		borderTop: "none",
+		color: PALETTE.muted,
+		fontWeight: "normal",
+	} as const;
+	return (
+		<div
+			data-testid="session-context"
+			style={{ marginBottom: "var(--space-7)" }}
+		>
+			<Panel title="Context" icon="Monitor" open>
+				<Caption>{sessionContextLine(context)}</Caption>
+				<BucketBars
+					testId="session-context-requests"
+					labels={contextBucketLabels()}
+					counts={context.buckets}
+					unit="Requests"
+				/>
+				{context.compactions.length === 0 ? null : (
+					<div style={{ overflowX: "auto", marginTop: "var(--space-5)" }}>
+						<table
+							data-testid="session-compactions"
+							style={{ width: "100%", borderCollapse: "collapse" }}
+						>
+							<caption
+								style={{
+									textAlign: "left",
+									paddingBottom: "var(--space-2)",
+									color: PALETTE.muted,
+								}}
+							>
+								Compactions, in order
+							</caption>
+							<thead>
+								<tr>
+									<th scope="col" style={{ ...header, textAlign: "left" }}>
+										Started
+									</th>
+									<th scope="col" style={header}>
+										Before
+									</th>
+									<th scope="col" style={header}>
+										After
+									</th>
+									<th scope="col" style={header}>
+										Kept
+									</th>
+									<th scope="col" style={header}>
+										Took
+									</th>
+								</tr>
+							</thead>
+							<tbody>
+								{context.compactions.map((c, i) => (
+									// The list is fixed and ordered, so position is the key.
+									<tr key={i}>
+										<th
+											scope="row"
+											style={{
+												...COMPACTION_CELL,
+												textAlign: "left",
+												fontWeight: "normal",
+											}}
+										>
+											{TRIGGER_WORDS[c.trigger]}
+										</th>
+										<td style={COMPACTION_CELL}>
+											{c.pre_tokens === null ? "–" : formatTokens(c.pre_tokens)}
+										</td>
+										<td style={COMPACTION_CELL}>
+											{c.post_tokens === null
+												? "–"
+												: formatTokens(c.post_tokens)}
+										</td>
+										<td style={COMPACTION_CELL}>
+											{keptLabel(c.pre_tokens, c.post_tokens)}
+										</td>
+										<td style={COMPACTION_CELL}>
+											{c.duration_ms === null
+												? "–"
+												: formatDuration(c.duration_ms)}
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+						{context.compactions_total > context.compactions.length ? (
+							<p style={{ margin: "var(--space-2) 0 0", color: PALETTE.muted }}>
+								The first {context.compactions.length} of{" "}
+								{context.compactions_total} are listed.
+							</p>
+						) : null}
+					</div>
+				)}
+			</Panel>
+		</div>
+	);
+}
+
 function GitSection({
 	session,
 	labels,
@@ -1051,6 +1188,8 @@ function Detail({
 					</Caption>
 				</div>
 			)}
+
+			<ContextSection context={session.context ?? null} />
 
 			<div
 				style={{

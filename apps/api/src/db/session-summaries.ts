@@ -1,10 +1,15 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { session_projects, session_summaries } from "@onlooker/db";
-import type { QualityCounts, SessionOverhead } from "@onlooker/plugin-health";
+import type {
+	QualityCounts,
+	SessionContext,
+	SessionOverhead,
+} from "@onlooker/plugin-health";
 import { and, eq, sql } from "drizzle-orm";
 import type { Cost, SessionUsage } from "../pricing.js";
 import { client } from "./client.js";
 import { BROWSE_MAX_LIMIT, InvalidCursorError } from "./lessons.js";
+import { contextStatements, readSessionContext } from "./session-context.js";
 import {
 	type BranchSessions,
 	type BranchStatusView,
@@ -123,6 +128,12 @@ export interface SessionSummaryInput {
 	 * null clears it, an object replaces it, as for `quality`.
 	 */
 	overhead?: SessionOverhead | null;
+	/**
+	 * How full the context got and what each compaction kept (ONL-380),
+	 * already validated by the route. Absent keeps what's stored, null clears
+	 * it, an object replaces it, as for `overhead`.
+	 */
+	context?: SessionContext | null;
 }
 
 /** One repository's share of a session. Mirrors the CLI's own ProjectCount. */
@@ -303,6 +314,13 @@ export async function putSessionSummaries(
 				summary.session_id,
 				summary.overhead,
 			),
+			...contextStatements(
+				drizzle,
+				userId,
+				machineId,
+				summary.session_id,
+				summary.context,
+			),
 		];
 	});
 
@@ -349,6 +367,11 @@ export interface SessionSummaryRow {
 	 * zero calls (ONL-355).
 	 */
 	tools?: SessionToolsView | null;
+	/**
+	 * How full its context got and its compactions (ONL-380), on the single
+	 * read only, like `tools`. Null when none is on record.
+	 */
+	context?: SessionContext | null;
 	/**
 	 * The branch it ended on and its counts (ONL-360), on both reads. Null
 	 * when none is on record, which is not "no commits". Never the head.
@@ -688,12 +711,13 @@ export async function getSessionSummary(
 	};
 
 	const session = toSessionSummaryRow(row);
-	const [earlier, later, tools, branch] = await Promise.all([
+	const [earlier, later, tools, context, branch] = await Promise.all([
 		neighbor("earlier"),
 		neighbor("later"),
 		// The row above is this user's, so the tool rows read for the same
 		// (user, machine, session) are too.
 		readSessionTools(db, userId, row.machine_id, row.session_id),
+		readSessionContext(db, userId, row.machine_id, row.session_id),
 		// Scoped by user_id inside, like every read here.
 		session.git ? readBranchContext(db, userId, session.git) : null,
 	]);
@@ -701,6 +725,7 @@ export async function getSessionSummary(
 		session: {
 			...session,
 			tools,
+			context,
 			branch_status: branch?.status ?? null,
 			branch_sessions: branch?.sessions ?? null,
 		},

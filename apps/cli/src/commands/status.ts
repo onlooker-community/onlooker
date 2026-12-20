@@ -16,6 +16,7 @@ import {
 	type Theme,
 	warn,
 } from "../ui";
+import { describeContext } from "./context";
 import { describeGitContext } from "./git-context";
 import { describeOverhead } from "./overhead";
 import { describePluginTiming } from "./plugin-timing";
@@ -62,6 +63,7 @@ export async function status({
 		field("Timing:", describePluginTiming(config, theme)),
 		field("Quality:", describeQuality(config, theme)),
 		field("Overhead:", describeOverhead(config, theme)),
+		field("Context:", describeContext(config, theme)),
 	];
 
 	if (!config.machineToken) {

@@ -24,6 +24,7 @@ import {
 	handleDeleteGitContext,
 	handleDeleteMachineProjectLabels,
 	handleDeleteOrg,
+	handleDeleteSessionContext,
 	handleDeleteSessionOverhead,
 	handleDeleteSessionQuality,
 	handleDeleteSessionTiming,
@@ -32,6 +33,7 @@ import {
 	handleDeleteSessionUsage,
 	handleDeletionPreview,
 	handleForgotPassword,
+	handleGetContext,
 	handleGetGates,
 	handleGetInventory,
 	handleGetLesson,
@@ -394,6 +396,13 @@ export const ROUTES: Route[] = [
 	},
 	{
 		method: "DELETE",
+		path: "/machine/session-context",
+		auth: "machine",
+		cors: "app",
+		handler: handleDeleteSessionContext,
+	},
+	{
+		method: "DELETE",
 		path: "/machine/git-context",
 		auth: "machine",
 		cors: "app",
@@ -536,6 +545,13 @@ export const ROUTES: Route[] = [
 		auth: "session",
 		cors: "app",
 		handler: handleGetTools,
+	},
+	{
+		method: "GET",
+		path: "/api/context",
+		auth: "session",
+		cors: "app",
+		handler: handleGetContext,
 	},
 
 	// =========================================================================

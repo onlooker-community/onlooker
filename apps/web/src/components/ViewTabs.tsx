@@ -65,7 +65,8 @@ function ViewTabs({
 
 /**
  * The ways to read the Sessions section: one session per row, when the time
- * went (ONL-332), or who started it (ONL-364).
+ * went (ONL-332), who started it (ONL-364), how tool calls went (ONL-377), or
+ * how full the context got (ONL-380).
  */
 export function SessionViewTabs() {
 	return (
@@ -77,6 +78,7 @@ export function SessionViewTabs() {
 				{ to: "/sessions/time", label: "By time" },
 				{ to: "/sessions/starters", label: "By starter" },
 				{ to: "/sessions/tools", label: "By tool" },
+				{ to: "/sessions/context", label: "By context" },
 			]}
 		/>
 	);

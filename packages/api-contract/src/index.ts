@@ -201,6 +201,12 @@ export function anonymousCases(fixture: ContractFixture): ContractCase[] {
 			status: 401,
 		},
 		{
+			name: "context, no token",
+			path: "/api/context?days=30&tz=UTC",
+			init: { method: "GET" },
+			status: 401,
+		},
+		{
 			name: "session, no token",
 			path: "/api/sessions/no-such-machine/no-such-session",
 			init: { method: "GET" },
@@ -864,6 +870,50 @@ export function authenticatedCases(): ContractCase[] {
 					per_commit: { sessions: 0, left_out: expectObject },
 				},
 				loops: expectArray,
+			},
+			forbidden: NO_SECRETS,
+		},
+		{
+			// How full contexts got (ONL-380). The period and zone are Spend's.
+			name: "context, unknown period",
+			path: "/api/context?days=14&tz=UTC",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_period" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			name: "context, no time zone",
+			path: "/api/context?days=30",
+			init: { method: "GET" },
+			status: 400,
+			body: { error: { code: "invalid_timezone" } },
+			forbidden: NO_SECRETS,
+		},
+		{
+			// Buckets and counts even for a fresh account; null where a spread
+			// has nothing to spread.
+			name: "context, valid token",
+			path: "/api/context?days=30&tz=UTC",
+			init: { method: "GET" },
+			status: 200,
+			body: {
+				days: 30,
+				from: expectString,
+				to: expectString,
+				sessions_in_period: 0,
+				sessions_with_context: 0,
+				peak_buckets: expectArray,
+				request_buckets: expectArray,
+				compacted_sessions: 0,
+				prompts_before_first: null,
+				compactions: {
+					total: 0,
+					by_trigger: { auto: 0, manual: 0, other: 0 },
+					ratio_buckets: expectArray,
+					ratio_unknown: 0,
+					duration_ms: null,
+				},
 			},
 			forbidden: NO_SECRETS,
 		},

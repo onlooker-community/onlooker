@@ -243,6 +243,11 @@ export interface ApiClient {
 	 */
 	clearSessionOverhead(): Promise<{ cleared: number }>;
 	/**
+	 * Clear every session's context sizes and compactions this machine sent
+	 * (ONL-380). `cleared` is the number of sessions that had some.
+	 */
+	clearSessionContext(): Promise<{ cleared: number }>;
+	/**
 	 * Report whether each branch this machine has sessions on reached the
 	 * default branch (ONL-360). At most MAX_BRANCH_STATUSES per call.
 	 */
@@ -428,6 +433,10 @@ export function createClient(
 			}),
 		clearSessionOverhead: () =>
 			call<{ cleared: number }>("/machine/session-overhead", {
+				method: "DELETE",
+			}),
+		clearSessionContext: () =>
+			call<{ cleared: number }>("/machine/session-context", {
 				method: "DELETE",
 			}),
 		reportBranchStatus: (statuses) =>
