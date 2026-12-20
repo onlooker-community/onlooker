@@ -91,12 +91,14 @@ export {
 export { handleGetProjects, handleGetProjectTimeline } from "./projects";
 export {
 	handleDeleteGitContext,
+	handleDeleteSessionContext,
 	handleDeleteSessionOverhead,
 	handleDeleteSessionQuality,
 	handleDeleteSessionTiming,
 	handleDeleteSessionTitles,
 	handleDeleteSessionTools,
 	handleDeleteSessionUsage,
+	handleGetContext,
 	handleGetSession,
 	handleGetSessions,
 	handleGetSpend,

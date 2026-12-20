@@ -495,12 +495,13 @@ describe("SessionsStartersPage: loading", () => {
 	});
 });
 
-describe("SessionViewTabs, with By starter and By tool", () => {
+describe("SessionViewTabs, with By starter, By tool and By context", () => {
 	it.each([
 		["/sessions", "List"],
 		["/sessions/time", "By time"],
 		["/sessions/starters", "By starter"],
 		["/sessions/tools", "By tool"],
+		["/sessions/context", "By context"],
 	])("at %s marks only %s as the current view", (path, current) => {
 		render(
 			<MemoryRouter initialEntries={[path]}>
@@ -514,6 +515,7 @@ describe("SessionViewTabs, with By starter and By tool", () => {
 			"By time",
 			"By starter",
 			"By tool",
+			"By context",
 		]);
 		expect(
 			links

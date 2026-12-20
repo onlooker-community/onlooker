@@ -3,6 +3,7 @@ import { session_projects } from "@onlooker/db";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { client } from "./client.js";
+import { contextColumn } from "./session-context.js";
 import { overheadColumn } from "./session-overhead.js";
 import { projectFilterClause, titleContains } from "./session-summaries.js";
 import { usageColumn } from "./session-usage.js";
@@ -86,6 +87,29 @@ describe("the tools report's reads", () => {
 		expect(plan).toContain("session_summaries_user_started_idx");
 		expect(plan).toContain("session_tool_marks_session_idx");
 		expect(plan).not.toMatch(/SCAN (t|m)\b/);
+	});
+});
+
+/**
+ * A session's context is read per session the same way (ONL-380): its row by
+ * primary key, its compactions through their own index.
+ */
+describe("the session_context lookup by session", () => {
+	it("reads both tables by session for the Context read", async () => {
+		const { results } = await env.DB.prepare(
+			`EXPLAIN QUERY PLAN
+			 SELECT s.started_at, ${contextColumn("s")} AS context
+			   FROM session_summaries s
+			  WHERE s.user_id = ? AND s.started_at >= ?`,
+		)
+			.bind("u1", "2026-01-01")
+			.all<{ detail: string }>();
+		const plan = (results ?? []).map((row) => row.detail).join("\n");
+
+		expect(plan).toContain("sqlite_autoindex_session_context_1");
+		expect(plan).toContain("session_compactions_session_idx");
+		expect(plan).toContain("session_summaries_user_started_idx");
+		expect(plan).not.toMatch(/SCAN (c|k)\b/);
 	});
 });
 

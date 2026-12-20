@@ -1,8 +1,14 @@
 import { createReadStream } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
+import {
+	type ContextRecord,
+	contextRecordOf,
+	foldContext,
+	type SessionContext,
+} from "./context";
 import { foldTools, type SessionTools, type ToolRecord } from "./tool-usage";
 import { foldUsage, type SessionUsage, type UsageRecord } from "./usage";
 
@@ -300,4 +306,81 @@ export async function toolsForSessions(
 		if (read !== undefined) tools.set(id, read);
 	}
 	return tools;
+}
+
+/**
+ * Each line `contextRecordOf` can use, from one transcript (ONL-380). Only a
+ * line naming a usage, a compaction boundary or a user record is parsed;
+ * the rest are skipped unparsed, as in eachUsageRecord.
+ */
+async function eachContextRecord(
+	path: string,
+	onRecord: (record: ContextRecord) => void,
+): Promise<void> {
+	const stream = createReadStream(path, { encoding: "utf8" });
+	const lines = createInterface({
+		input: stream,
+		crlfDelay: Number.POSITIVE_INFINITY,
+	});
+	try {
+		for await (const line of lines) {
+			if (
+				!line.includes('"usage"') &&
+				!line.includes('"compact_boundary"') &&
+				!line.includes('"type":"user"')
+			) {
+				continue;
+			}
+			let parsed: unknown;
+			try {
+				parsed = JSON.parse(line);
+			} catch {
+				continue;
+			}
+			const record = contextRecordOf(parsed);
+			if (record !== null) onRecord(record);
+		}
+	} finally {
+		lines.close();
+		stream.destroy();
+	}
+}
+
+/**
+ * One session's context from its main transcript, `<id>.jsonl`. Subagents'
+ * files hold their own contexts, not the session's, and are never opened.
+ * Undefined when there is no main transcript or it can't be read, which
+ * sync sends as no `context` at all, so what was stored before stays.
+ */
+export async function readSessionContext(
+	files: string[],
+	sessionId: string,
+): Promise<SessionContext | null | undefined> {
+	const main = files.find((path) => basename(path) === `${sessionId}.jsonl`);
+	if (main === undefined) return undefined;
+	const records: ContextRecord[] = [];
+	try {
+		await eachContextRecord(main, (record) => records.push(record));
+	} catch {
+		return undefined;
+	}
+	return foldContext(records);
+}
+
+/**
+ * Context for each of `sessionIds`. A session with no readable main
+ * transcript is absent, and so keeps whatever an earlier sync stored.
+ */
+export async function contextForSessions(
+	env: NodeJS.ProcessEnv,
+	sessionIds: Iterable<string>,
+): Promise<Map<string, SessionContext | null>> {
+	const wanted = new Set(sessionIds);
+	const context = new Map<string, SessionContext | null>();
+	const found = await findTranscripts(claudeConfigDir(env), wanted);
+	for (const [id, paths] of found) {
+		const read = await readSessionContext(paths, id);
+		if (read !== undefined) context.set(id, read);
+	}
+	return context;
 }

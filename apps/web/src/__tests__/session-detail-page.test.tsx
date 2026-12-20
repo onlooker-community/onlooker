@@ -715,3 +715,72 @@ describe("SessionDetailPage tool usage", () => {
 		expect(widths).toEqual(["60%", "30%", "10%"]);
 	});
 });
+
+// ONL-380. The sentence comes from lib/context.ts, which its own tests pin;
+// this checks the section puts it, the bars and the compactions in place.
+describe("context", () => {
+	const buckets = (...placed: [number, number][]) => {
+		const out = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+		for (const [i, n] of placed) out[i] = n;
+		return out;
+	};
+
+	it("names the switch when no context is on record", async () => {
+		mocks.getSession.mockResolvedValue({
+			session: session({ context: null }),
+			earlier: null,
+			later: null,
+		});
+		renderAt();
+		const off = await screen.findByTestId("session-context-off");
+		expect(off.textContent).toBe(
+			"No context sizes are on record for this session. They're sent only by syncs run with onlooker context on.",
+		);
+		expect(screen.queryByTestId("session-context")).toBeNull();
+	});
+
+	it("says how full it got, draws each request's band, and lists compactions", async () => {
+		mocks.getSession.mockResolvedValue({
+			session: session({
+				context: {
+					requests: 3,
+					dropped: 0,
+					peak_tokens: 412_300,
+					buckets: buckets([0, 1], [3, 1], [6, 1]),
+					prompts_before_first_compaction: 14,
+					compactions: [
+						{
+							trigger: "auto",
+							pre_tokens: 366_004,
+							post_tokens: 5120,
+							duration_ms: 48_210,
+						},
+						{
+							trigger: "manual",
+							pre_tokens: null,
+							post_tokens: 4000,
+							duration_ms: null,
+						},
+					],
+					compactions_total: 2,
+				},
+			}),
+			earlier: null,
+			later: null,
+		});
+		renderAt();
+		const section = await screen.findByTestId("session-context");
+		expect(section.textContent).toContain(
+			"Context peaked at 412.3K tokens. It compacted 2 times, first after 14 prompts, and kept a median 1% each time.",
+		);
+		expect(
+			screen.getByTestId("session-context-requests").textContent,
+		).toContain("400K–600K1 (33%)");
+		const rows = within(screen.getByTestId("session-compactions"))
+			.getAllByRole("row")
+			.slice(1)
+			.map((r) => r.textContent);
+		expect(rows).toEqual(["Automatic366K5.1K1%48s", "By hand–4K––"]);
+		expect(screen.queryByTestId("session-context-off")).toBeNull();
+	});
+});

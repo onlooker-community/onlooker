@@ -1,7 +1,13 @@
 import { AuthApiError, decodeJwtPayload } from "@onlooker/auth-react";
-import { emptyGateTally, GATES } from "@onlooker/plugin-health";
+import {
+	CONTEXT_BUCKETS,
+	emptyGateTally,
+	GATES,
+	RATIO_UPPER,
+} from "@onlooker/plugin-health";
 import type { User } from "../auth";
 import type { UserProfile } from "../types/api";
+import type { ContextReport } from "./contextApi";
 import type { GatesOverview } from "./gatesApi";
 import type { ProjectLabel } from "./labelsApi";
 import type { OrgRole } from "./orgsApi";
@@ -1662,6 +1668,35 @@ export async function mockDataApi(
 				looped: 0,
 				unrecovered: 0,
 			})),
+		};
+		return json(response);
+	}
+
+	// GET /api/context (ONL-380). Summed from sessions' context rows, and this
+	// mock holds no sessions, so it answers what apps/api gives a fresh
+	// account: nothing in the period. The checks are /api/tools'.
+	if (poolPath === "/api/context" && (options.method ?? "GET") === "GET") {
+		requireAuth(options);
+		const { days, tz } = mockPeriodQuery(path);
+		const dates = mockPeriod(days, tz);
+		const zeros = (n: number) => Array.from({ length: n }, () => 0);
+		const response: ContextReport = {
+			days: days as ContextReport["days"],
+			from: dates[0],
+			to: dates[dates.length - 1],
+			sessions_in_period: 0,
+			sessions_with_context: 0,
+			peak_buckets: zeros(CONTEXT_BUCKETS),
+			request_buckets: zeros(CONTEXT_BUCKETS),
+			compacted_sessions: 0,
+			prompts_before_first: null,
+			compactions: {
+				total: 0,
+				by_trigger: { auto: 0, manual: 0, other: 0 },
+				ratio_buckets: zeros(RATIO_UPPER.length + 1),
+				ratio_unknown: 0,
+				duration_ms: null,
+			},
 		};
 		return json(response);
 	}

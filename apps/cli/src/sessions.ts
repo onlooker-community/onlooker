@@ -1,3 +1,4 @@
+import type { SessionContext } from "./context";
 import type { SessionGit } from "./git-context";
 import type { SessionOverhead } from "./overhead";
 import type { SessionTiming } from "./plugin-timing";
@@ -202,6 +203,16 @@ export interface SessionSummary {
 	 * as it is, null clears it, and an object replaces it.
 	 */
 	overhead?: SessionOverhead | null;
+	/**
+	 * How full the context got and what each compaction kept (ONL-380),
+	 * present only when `onlooker context on` is set.
+	 *
+	 * Never produced by this fold: `sync` reads them from the session's main
+	 * Claude Code transcript (context.ts) for the summaries this returns, and
+	 * adds them after. On the wire, absent leaves the stored context as it
+	 * is, null clears it, and an object replaces it.
+	 */
+	context?: SessionContext | null;
 }
 
 /**

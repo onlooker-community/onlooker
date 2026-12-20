@@ -277,6 +277,80 @@ describe("DELETE /auth/account when the account owns orgs", () => {
 		expect(await overheadRows()).toBe(0);
 	});
 
+	// session_context and session_compactions (ONL-380) cascade the same two
+	// ways, pinned on both paths for the reason session_quality's are.
+	const reportContext = async () => {
+		const machine = await createMachineToken(db(), ada.id, "laptop");
+		const compaction = {
+			trigger: "auto" as const,
+			pre_tokens: 366_004,
+			post_tokens: 5120,
+			duration_ms: 48_210,
+		};
+		await putSessionSummaries(db(), ada.id, machine.id, [
+			{
+				session_id: "s1",
+				started_at: "2026-01-01T00:00:00.000Z",
+				ended_at: null,
+				event_count: 10,
+				counts_by_prefix: { session: 10 },
+				counts_by_project: {},
+				plugins: [],
+				prompts: 1,
+				compactions: 0,
+				context: {
+					requests: 1,
+					dropped: 0,
+					peak_tokens: 20_000,
+					buckets: [1, 0, 0, 0, 0, 0, 0, 0, 0],
+					prompts_before_first_compaction: 1,
+					compactions: [compaction, compaction],
+					compactions_total: 2,
+				},
+			},
+		]);
+	};
+	const contextRows = async () =>
+		(
+			await db()
+				.prepare(
+					`SELECT (SELECT COUNT(*) FROM session_context)
+					      + (SELECT COUNT(*) FROM session_compactions) AS n`,
+				)
+				.first<{ n: number }>()
+		)?.n;
+
+	it("deletes the account's session_context and session_compactions rows", async () => {
+		await reportContext();
+		expect(await contextRows()).toBe(3);
+
+		const response = await deleteAccount(ada.token);
+
+		expect(response.status).toBe(200);
+		expect(await getUserById(db(), ada.id)).toBeNull();
+		expect(await contextRows()).toBe(0);
+	});
+
+	it("deletes the context rows of an account it anonymizes", async () => {
+		const orgId = await createOrg(ada.token, "Acme");
+		await addMembership(db(), orgId, bob.id, "owner");
+		await createLessonsWithFeed(
+			db(),
+			ada.id,
+			[lesson({ visibility: "org" }) as TLesson],
+			orgId,
+		);
+		await reportContext();
+		expect(await contextRows()).toBe(3);
+
+		const response = await deleteAccount(ada.token);
+
+		expect(response.status).toBe(200);
+		// Anonymized, not deleted: only the summaries' cascade reaches it.
+		expect(await getUserById(db(), ada.id)).not.toBeNull();
+		expect(await contextRows()).toBe(0);
+	});
+
 	it("deletes the account once the sole-owned org is deleted", async () => {
 		const orgId = await createOrg(ada.token, "Solo");
 		expect((await deleteAccount(ada.token)).status).toBe(409);

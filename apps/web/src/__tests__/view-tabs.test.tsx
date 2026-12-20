@@ -20,6 +20,7 @@ const GROUPS: [string, () => ReactElement, string, [string, string][]][] = [
 			["By time", "/sessions/time"],
 			["By starter", "/sessions/starters"],
 			["By tool", "/sessions/tools"],
+			["By context", "/sessions/context"],
 		],
 	],
 	[
