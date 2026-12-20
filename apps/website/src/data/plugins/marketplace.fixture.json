@@ -1,9 +1,9 @@
 {
-	"commit": "9c87d74d203664432f5aef96ef53d207b698f5be",
+	"commit": "6a87fed1f5acfa33efcc5659bbde0094d7adf575",
 	"plugins": [
 		{
 			"name": "ecosystem",
-			"version": "0.93.1",
+			"version": "0.94.0",
 			"description": "Observability substrate for Claude Code. Provides the shared $ONLOOKER_DIR storage root (default $HOME/.onlooker), canonical schema-validated event emission, session and tool tracking hooks, and prompt rules. Other Onlooker plugins emit their events through it: without it they still run and keep their own files, but write nothing to the shared event log.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/README.md"
 		},
