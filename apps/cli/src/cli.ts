@@ -1,5 +1,6 @@
 import { ApiError } from "./api";
 import { configCommand } from "./commands/config";
+import { contextCommand } from "./commands/context";
 import { crashReports } from "./commands/crash-reports";
 import { doctor } from "./commands/doctor";
 import { gitContext } from "./commands/git-context";
@@ -50,6 +51,7 @@ const COMMANDS: Array<[name: string, does: string]> = [
 	["plugin-timing", "whether sync may send how long plugin runs take"],
 	["quality", "whether sync may send how tribunal and assayer judged work"],
 	["overhead", "whether sync may send what plugins' own model calls used"],
+	["context", "whether sync may send how full each session's context got"],
 	["trigger", "add, list, edit or retire when a lesson is shown"],
 ];
 
@@ -158,6 +160,8 @@ export async function run(
 			show("quality", await quality(argv[3], { theme: out }));
 		} else if (command === "overhead") {
 			show("overhead", await overhead(argv[3], { theme: out }));
+		} else if (command === "context") {
+			show("context", await contextCommand(argv[3], { theme: out }));
 		} else if (command === "trigger") {
 			show("trigger", await trigger(argv.slice(3), { env, theme: out }));
 		} else if (

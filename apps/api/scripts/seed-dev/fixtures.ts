@@ -12,8 +12,12 @@
 import {
 	BUCKETS,
 	bucketOf,
+	CONTEXT_BUCKETS,
+	type Compaction,
+	contextBucketOf,
 	type OverheadCounts,
 	type QualityCounts,
+	type SessionContext,
 	type SessionOverhead,
 } from "@onlooker/plugin-health";
 import type { TLesson } from "@onlooker-community/lesson-contract";
@@ -348,6 +352,8 @@ export interface SessionBody {
 	quality?: QualityCounts;
 	/** Plugins' own model calls (ONL-376). Absent when overhead is off. */
 	overhead?: SessionOverhead;
+	/** How full the context got (ONL-380). Absent when context is off. */
+	context?: SessionContext;
 	/** Branch and commit counts (ONL-360). Absent when git context is off. */
 	git?: SessionGitInput;
 }
@@ -555,6 +561,51 @@ const HAIKU_CALL = { cache_write_1h: 3_700, cache_read: 15_800, output: 300 };
  * Opus judge runs on a few; and one librarian jury reports a mixed model, so
  * the panel has an unpriced one to name.
  */
+/**
+ * Context for the laptop, which has `context on`. Every request grows the
+ * context by a step until a compaction drops it back, as a real session's
+ * does. Every fourth session compacts, on a 1M model, so the peaks reach the
+ * buckets past 200k; one compaction is manual, and one has no size before,
+ * so the page's trigger split and "no ratio" note both draw.
+ */
+function contextOf(index: number, compactions: number): SessionContext {
+	const compacts = compactions > 0;
+	const requests = 30 + (index % 5) * 12;
+	const step = compacts
+		? 18_000 + (index % 3) * 4_000
+		: 1_500 + (index % 7) * 300;
+	const buckets = Array.from({ length: CONTEXT_BUCKETS }, () => 0);
+	const list: Compaction[] = [];
+	let context = 22_000;
+	let peak = 0;
+	let before: number | null = null;
+	for (let r = 0; r < requests; r += 1) {
+		buckets[contextBucketOf(context)] += 1;
+		peak = Math.max(peak, context);
+		context += step;
+		if (compacts && context > 520_000 + (index % 3) * 60_000) {
+			// About one prompt every three requests.
+			before ??= Math.floor(r / 3);
+			list.push({
+				trigger: index === 8 && list.length === 0 ? "manual" : "auto",
+				pre_tokens: index === 12 && list.length === 0 ? null : context,
+				post_tokens: 3_200 + (index % 4) * 600,
+				duration_ms: 41_000 + (index % 5) * 6_500,
+			});
+			context = 30_000;
+		}
+	}
+	return {
+		requests,
+		dropped: 0,
+		peak_tokens: peak,
+		buckets,
+		prompts_before_first_compaction: before,
+		compactions: list,
+		compactions_total: list.length,
+	};
+}
+
 function overheadOf(index: number): SessionOverhead {
 	const haiku = "claude-haiku-4-5-20251001";
 	const overhead: SessionOverhead = {
@@ -1164,6 +1215,9 @@ export function sessions(now: Date): SeedSession[] {
 			if (machine === "seed-laptop") body.title = TITLES[index % TITLES.length];
 			if (machine === "seed-laptop") body.usage = usageOf(index);
 			if (machine === "seed-laptop") body.overhead = overheadOf(index);
+			if (machine === "seed-laptop") {
+				body.context = contextOf(index, body.compactions);
+			}
 			if (index === TOOLS_SESSION_INDEX) body.tools = toolsOf(started);
 			if (machine === "seed-laptop" && profileName === "cartographer") {
 				body.tools = loopToolsOf(started, days);

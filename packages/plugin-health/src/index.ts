@@ -1,4 +1,20 @@
 export {
+	COMPACTION_TRIGGERS,
+	CONTEXT_BUCKET_UPPER,
+	CONTEXT_BUCKETS,
+	type Compaction,
+	type CompactionTrigger,
+	contextBucketOf,
+	isValidContext,
+	MAX_COMPACTION_MS,
+	MAX_COMPACTIONS,
+	MAX_CONTEXT_COUNT,
+	MAX_CONTEXT_TOKENS,
+	RATIO_UPPER,
+	ratioBucketOf,
+	type SessionContext,
+} from "./context";
+export {
 	emptyGateTally,
 	GATE_OUTCOMES,
 	GATE_TYPE_OUTCOMES,

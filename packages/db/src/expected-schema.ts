@@ -686,6 +686,172 @@ export const EXPECTED_SCHEMA = {
 			},
 		],
 	},
+	session_compactions: {
+		columns: [
+			{
+				name: "user_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "machine_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 1,
+			},
+			{
+				name: "session_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 3,
+			},
+			{
+				name: "seq",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 2,
+			},
+			{
+				name: "trigger",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "pre_tokens",
+				type: "INTEGER",
+				notnull: 0,
+				pk: 0,
+			},
+			{
+				name: "post_tokens",
+				type: "INTEGER",
+				notnull: 0,
+				pk: 0,
+			},
+			{
+				name: "duration_ms",
+				type: "INTEGER",
+				notnull: 0,
+				pk: 0,
+			},
+		],
+		indexes: [
+			{
+				name: "session_compactions_session_idx",
+				unique: false,
+				columns: ["machine_id", "session_id"],
+			},
+		],
+	},
+	session_context: {
+		columns: [
+			{
+				name: "user_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "machine_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 1,
+			},
+			{
+				name: "session_id",
+				type: "TEXT",
+				notnull: 1,
+				pk: 2,
+			},
+			{
+				name: "requests",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "dropped",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "peak_tokens",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "prompts_before_first_compaction",
+				type: "INTEGER",
+				notnull: 0,
+				pk: 0,
+			},
+			{
+				name: "compactions_total",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b0",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b1",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b2",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b3",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b4",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b5",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b6",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b7",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+			{
+				name: "b8",
+				type: "INTEGER",
+				notnull: 1,
+				pk: 0,
+			},
+		],
+		indexes: [],
+	},
 	session_git: {
 		columns: [
 			{

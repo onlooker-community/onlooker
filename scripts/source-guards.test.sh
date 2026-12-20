@@ -967,6 +967,71 @@ else
 fi
 
 echo
+echo "source-guards: the CLI sends only the context the API stores"
+
+# ONL-380. The CLI buckets each request by CONTEXT_BUCKET_UPPER and caps
+# every count and size; the API refuses a context whose buckets or caps
+# disagree with @onlooker/plugin-health's, which refuses the whole chunk. So
+# the edges are the same text and the caps the same numbers.
+cli_context="${ROOT}/apps/cli/src/context.ts"
+shared_context="${ROOT}/packages/plugin-health/src/context.ts"
+edges() {
+	sed -n '/^export const CONTEXT_BUCKET_UPPER = \[/,/^\] as const;/p' "$1" |
+		grep -oE '[0-9_]+' | tr -d '_' | tr '\n' ' '
+}
+cli="$(edges "${cli_context}")"
+shared="$(edges "${shared_context}")"
+if [[ -z "${cli}" || -z "${shared}" ]]; then
+	fail "both CONTEXT_BUCKET_UPPERs are still a literal list of numbers" \
+		"CLI '${cli:-none}', shared '${shared:-none}'"
+elif [[ "${cli}" == "${shared}" ]]; then
+	pass "the CLI and plugin-health hold the same $(wc -w <<<"${cli}" | tr -d ' ') context bucket edges"
+else
+	fail "the CLI and plugin-health hold the same context bucket edges" \
+		"CLI ${cli}, shared ${shared}"
+fi
+for name in MAX_CONTEXT_TOKENS MAX_COMPACTIONS MAX_CONTEXT_COUNT MAX_COMPACTION_MS; do
+	cli="$(tool_int "${name}" "${cli_context}")"
+	shared="$(tool_int "${name}" "${shared_context}")"
+	if [[ -z "${cli}" || -z "${shared}" ]]; then
+		fail "both ${name}s are still plain integer constants" \
+			"CLI '${cli:-none}', shared '${shared:-none}'"
+	elif (( cli == shared )); then
+		pass "the CLI and plugin-health hold ${name} at the same $(( cli ))"
+	else
+		fail "the CLI and plugin-health hold ${name} at the same number" \
+			"CLI $(( cli )), shared $(( shared ))"
+	fi
+done
+# Numbers, a trigger and record kinds only. contextRecordOf opens a line as
+# r.<field>, the usage as usage.<field> and the compaction as meta.<field>,
+# so those are its only reads; isPrompt reads a block's type and its text,
+# which it only compares with the two interruption markers.
+allowed_fields="meta.durationMs meta.postTokens meta.preTokens meta.trigger r.compactMetadata r.isCompactSummary r.isMeta r.message r.message.content r.message.id r.message.usage r.subtype r.type usage.cache_creation_input_tokens usage.cache_read_input_tokens usage.input_tokens"
+read_fields="$(sed -n '/^export function contextRecordOf(/,/^}/p' "${cli_context}" |
+	grep -vE '^[[:space:]]*(\*|//|/\*)' |
+	grep -oE '\b(r|usage|meta)\.[A-Za-z_]+(\.[A-Za-z_]+)?' | sort -u | tr '\n' ' ' | sed 's/ $//')"
+block_fields="$(sed -n '/^function isPrompt(/,/^}/p' "${cli_context}" |
+	grep -vE '^[[:space:]]*(\*|//|/\*)' |
+	grep -oE '\bblock\.[A-Za-z_]+' | sort -u | tr '\n' ' ' | sed 's/ $//')"
+text_uses="$(sed -n '/^function isPrompt(/,/^}/p' "${cli_context}" |
+	grep -vE '^[[:space:]]*(\*|//|/\*)' | grep -E 'block\.text|content\b' |
+	grep -vcE 'INTERRUPTED\.has\((block\.text as string|content)\)|Array\.isArray\(content\)|typeof content|for \(const block of content\)|^function isPrompt' || true)"
+if [[ -z "${read_fields}" ]]; then
+	fail "contextRecordOf still reads a line as r.<field>" "found none"
+elif [[ "${read_fields}" != "${allowed_fields}" ]]; then
+	fail "contextRecordOf reads only the fields the context category allows" \
+		"reads '${read_fields}', allowed '${allowed_fields}'"
+elif [[ "${block_fields}" != "block.text block.type" ]]; then
+	fail "isPrompt reads only a block's type and text" "reads '${block_fields}'"
+elif [[ "${text_uses}" != "0" ]]; then
+	fail "isPrompt uses a prompt's text only to compare it with the markers" \
+		"${text_uses} other lines touch it"
+else
+	pass "contextRecordOf reads only usage counts, compaction sizes and record kinds"
+fi
+
+echo
 echo "source-guards: the CLI and API agree on what a session's git context looks like"
 
 # ONL-360. The CLI sends a branch only when it matches BRANCH_PATTERN, and the

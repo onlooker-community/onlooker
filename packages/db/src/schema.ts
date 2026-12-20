@@ -996,6 +996,94 @@ export const session_overhead = sqliteTable(
 );
 
 /**
+ * How full a session's context got (ONL-380), read from Claude Code's main
+ * transcript on the machine and sent only after `onlooker context on`. One
+ * row per session at most, replaced whole on each report and cascading from
+ * the summary, like session_git. No row means no context on record, never 0.
+ *
+ * `b0`..`b8` count requests by context size, under the edges in
+ * @onlooker/plugin-health's CONTEXT_BUCKET_UPPER, columns rather than a
+ * document so a read can sum them in SQL, as session_plugin_timing's are.
+ * Every value is a number; no prompt, reply or summary is stored.
+ */
+export const session_context = sqliteTable(
+	"session_context",
+	{
+		user_id: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		machine_id: text("machine_id").notNull(),
+		session_id: text("session_id").notNull(),
+		requests: integer("requests").notNull(),
+		dropped: integer("dropped").notNull().default(0),
+		peak_tokens: integer("peak_tokens").notNull(),
+		/** Null when the session never compacted. */
+		prompts_before_first_compaction: integer("prompts_before_first_compaction"),
+		/** Every compaction, including any past the ones session_compactions lists. */
+		compactions_total: integer("compactions_total").notNull().default(0),
+		b0: bucket("b0"),
+		b1: bucket("b1"),
+		b2: bucket("b2"),
+		b3: bucket("b3"),
+		b4: bucket("b4"),
+		b5: bucket("b5"),
+		b6: bucket("b6"),
+		b7: bucket("b7"),
+		b8: bucket("b8"),
+	},
+	(table) => ({
+		pk: primaryKey({ columns: [table.machine_id, table.session_id] }),
+		sessionFk: foreignKey({
+			columns: [table.machine_id, table.session_id],
+			foreignColumns: [
+				session_summaries.machine_id,
+				session_summaries.session_id,
+			],
+		}).onDelete("cascade"),
+	}),
+);
+
+/**
+ * Each of a session's compactions, in order (ONL-380), from the same
+ * transcript and switch as session_context, and written and cleared with it.
+ * `seq` is its place in the session, from 0. `trigger` is auto, manual or
+ * other; a size or time Claude Code wrote out of range is null.
+ */
+export const session_compactions = sqliteTable(
+	"session_compactions",
+	{
+		user_id: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		machine_id: text("machine_id").notNull(),
+		session_id: text("session_id").notNull(),
+		seq: integer("seq").notNull(),
+		trigger: text("trigger").notNull(),
+		pre_tokens: integer("pre_tokens"),
+		post_tokens: integer("post_tokens"),
+		duration_ms: integer("duration_ms"),
+	},
+	(table) => ({
+		// Name order, for the reason session_projects gives.
+		pk: primaryKey({
+			columns: [table.machine_id, table.seq, table.session_id],
+		}),
+		sessionFk: foreignKey({
+			columns: [table.machine_id, table.session_id],
+			foreignColumns: [
+				session_summaries.machine_id,
+				session_summaries.session_id,
+			],
+		}).onDelete("cascade"),
+		// The report's DELETE and every read by session, as for session_tools.
+		sessionIdx: index("session_compactions_session_idx").on(
+			table.machine_id,
+			table.session_id,
+		),
+	}),
+);
+
+/**
  * The branch a session ended on and its commit counts (ONL-360), worked out
  * on the machine from the repository's reflog and sent only after `onlooker
  * git-context on`. One row per session at most, cascading from the summary

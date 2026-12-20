@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { SessionContext } from "./contextApi";
 import type { Cost, SessionUsage } from "./spendApi";
 
 // A person's own read of what POST /machine/sessions has written. Beside
@@ -93,6 +94,12 @@ export interface SessionSummary {
 	 * `onlooker tool-usage on`, or the session predates it. Never shown as 0.
 	 */
 	tools?: SessionToolsView | null;
+	/**
+	 * How full the context got and each compaction (ONL-380), on the
+	 * single-session read only. Undefined and null both mean none on record:
+	 * the machine never had `onlooker context on`, or the session predates it.
+	 */
+	context?: SessionContext | null;
 	/**
 	 * The branch the session ended on and its commit counts (ONL-360), or
 	 * null: null unless the machine that ran it has `onlooker git-context

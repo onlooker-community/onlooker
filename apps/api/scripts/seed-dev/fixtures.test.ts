@@ -1,5 +1,6 @@
 import {
 	gateTallies,
+	isValidContext,
 	isValidOverhead,
 	isValidQuality,
 	type QualityCounts,
@@ -469,6 +470,25 @@ describe("seed sessions", () => {
 	// ONL-376: overhead the API would store, on the machine that also sends
 	// usage, so Spend's panel draws its share, an unmeasured call and an
 	// unpriced model under pnpm dev.
+	// ONL-380: context the API would store, with every branch Sessions ›
+	// Context and the session page draw: a session that never compacted, an
+	// auto and a manual compaction, and one with no size before it.
+	it("gives the laptop's sessions context the API would store", () => {
+		const sent = all.filter((s) => s.body.context !== undefined);
+		expect(sent.length).toBeGreaterThan(0);
+		const contexts = sent.map((s) => {
+			expect(s.machine).toBe("seed-laptop");
+			expect(isValidContext(s.body.context)).toBe(true);
+			return s.body.context as NonNullable<typeof s.body.context>;
+		});
+		const compactions = contexts.flatMap((c) => c.compactions);
+		expect(contexts.some((c) => c.compactions_total === 0)).toBe(true);
+		expect(contexts.some((c) => c.peak_tokens > 200_000)).toBe(true);
+		expect(compactions.some((c) => c.trigger === "auto")).toBe(true);
+		expect(compactions.some((c) => c.trigger === "manual")).toBe(true);
+		expect(compactions.some((c) => c.pre_tokens === null)).toBe(true);
+	});
+
 	it("gives the laptop's sessions overhead the API would store", () => {
 		const sent = all.filter((s) => s.body.overhead !== undefined);
 		expect(sent.length).toBeGreaterThan(0);

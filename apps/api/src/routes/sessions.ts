@@ -8,6 +8,11 @@ import { client } from "../db/client.js";
 import { BROWSE_DEFAULT_LIMIT, InvalidCursorError } from "../db/lessons.js";
 import type { Principal } from "../db/pool.js";
 import {
+	clearSessionContext,
+	isValidContext,
+	readContext,
+} from "../db/session-context.js";
+import {
 	clearGitContext,
 	isValidBranchStatus,
 	isValidGit,
@@ -294,6 +299,9 @@ function isValidSummary(value: unknown): value is SessionSummaryInput {
 		// And overhead (ONL-376): every call already counted on the machine,
 		// under names from fixed lists, so anything else is not the CLI's.
 		(candidate.overhead === undefined || isValidOverhead(candidate.overhead)) &&
+		// And context (ONL-380): numbers the machine already checked, so a
+		// bucket that doesn't add up is not the CLI's.
+		(candidate.context === undefined || isValidContext(candidate.context)) &&
 		(candidate.git === undefined ||
 			isValidGit(candidate.git, candidate.counts_by_project))
 	);
@@ -480,6 +488,23 @@ export async function handleDeleteSessionOverhead(
 }
 
 /**
+ * DELETE /machine/session-context
+ *
+ * Clears every context size and compaction this machine sent (ONL-380), for
+ * `onlooker context off`. Machine-authenticated, like the delete for
+ * overhead: the token names the one machine, and another machine's rows stay.
+ */
+export async function handleDeleteSessionContext(
+	request: Request,
+	env: WorkerEnv,
+): Promise<Response> {
+	const { userId, machineId } = await requireMachineToken(request, env);
+	return Response.json({
+		cleared: await clearSessionContext(env.DB, userId, machineId),
+	});
+}
+
+/**
  * DELETE /machine/git-context
  *
  * Clears every session's git context and every branch status this machine
@@ -607,6 +632,25 @@ export async function handleGetTools(
 	const { userId } = principal as Principal;
 	const url = new URL(request.url);
 	return Response.json(await readTools(env.DB, userId, periodQuery(url)));
+}
+
+/**
+ * GET /api/context (ONL-380)
+ *
+ * How full the reader's sessions' contexts got over a Spend period, and what
+ * their compactions kept. Sums over rows `onlooker context on` sent; a
+ * session without any counts only toward `sessions_in_period`.
+ */
+export async function handleGetContext(
+	request: Request,
+	env: WorkerEnv,
+	_params: RouteParams,
+	principal: Principal | null,
+): Promise<Response> {
+	// Non-null for the reason given in handleGetSessions.
+	const { userId } = principal as Principal;
+	const url = new URL(request.url);
+	return Response.json(await readContext(env.DB, userId, periodQuery(url)));
 }
 
 /**
