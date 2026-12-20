@@ -90,9 +90,9 @@ describe("run", () => {
 	});
 
 	it("exits 0 and prints what the command returned", async () => {
-		mockedSync.mockResolvedValueOnce("Synced 2 lessons: 2 new.");
+		mockedSync.mockResolvedValueOnce("Sent 2 lessons: 2 new.");
 		expect(await invoke("sync")).toBe(0);
-		expect(out.join("\n")).toContain("Synced 2 lessons: 2 new.");
+		expect(out.join("\n")).toContain("Sent 2 lessons: 2 new.");
 	});
 
 	for (const flag of ["--help", "-h", "help"]) {
@@ -182,11 +182,9 @@ describe("run", () => {
 
 describe("presentation", () => {
 	it("opens a command's report with the header pill", async () => {
-		mockedSync.mockResolvedValueOnce("✓ Synced 2 lessons: 2 new.");
+		mockedSync.mockResolvedValueOnce("✓ Sent 2 lessons: 2 new.");
 		await invoke("sync");
-		expect(out.join("\n")).toBe(
-			" ONLOOKER  sync\n\n✓ Synced 2 lessons: 2 new.",
-		);
+		expect(out.join("\n")).toBe(" ONLOOKER  sync\n\n✓ Sent 2 lessons: 2 new.");
 	});
 
 	it("marks an error on stderr without changing its words", async () => {
@@ -207,7 +205,7 @@ describe("presentation", () => {
 		await invoke("--help");
 		const text = out.join("\n");
 		expect(text.split("\n")[0]).toBe(
-			" ONLOOKER  push approved lessons to app.onlooker.dev",
+			" ONLOOKER  sync this machine with app.onlooker.dev",
 		);
 		// The column is as wide as the longest name, `project-labels`, plus two.
 		expect(text).toContain("  onlooker link            connect this machine");

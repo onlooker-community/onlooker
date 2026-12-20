@@ -26,7 +26,7 @@ import { type PullOutcome, pull } from "../pull";
 import { lessonDigest, writePushed } from "../pushed";
 import { foldQuality, type QualityRecord } from "../quality";
 import { reportProjectLabels } from "../report-labels";
-import { summarizeSessions } from "../sessions";
+import { type SessionSummary, summarizeSessions } from "../sessions";
 import { deriveTitle } from "../title";
 import {
 	claudeConfigDir,
@@ -52,6 +52,98 @@ export interface SyncDeps {
 }
 
 /**
+ * A line of sync's report (ONL-379). Each thing sync sends or receives has
+ * one, said when it works as well as when it fails: a report that names only
+ * lessons undersells a command that also sends sessions, inventory, branches
+ * and names, and every opt-in added an upload without adding a line.
+ */
+export type SyncPart =
+	| "lessons"
+	| "received"
+	| "inventory"
+	| "sessions"
+	| "branches"
+	| "labels"
+	| "clears"
+	| "triggers";
+
+/**
+ * Which line of the report answers for each client call.
+ *
+ * Mapped over ApiClient, so a method added there fails typecheck here until
+ * it is given a line, or null for one sync never calls. sync-report.test.ts
+ * runs sync with everything on and holds it to this: each call it makes has
+ * its line, and each method with a line is called.
+ */
+export const REPORTED_BY: {
+	readonly [M in keyof ApiClient]-?: SyncPart | null;
+} = {
+	verify: null,
+	push: "lessons",
+	readDelta: "received",
+	reportInventory: "inventory",
+	reportSessions: "sessions",
+	reportBranchStatus: "branches",
+	putProjectLabels: "labels",
+	deleteProjectLabels: "labels",
+	clearSessionTitles: "clears",
+	clearSessionUsage: "clears",
+	clearSessionTools: "clears",
+	clearGitContext: "clears",
+	clearSessionTiming: "clears",
+	clearSessionQuality: "clears",
+	clearSessionOverhead: "clears",
+	listTriggers: "triggers",
+	createTrigger: null,
+	updateTrigger: null,
+};
+
+/** The optional fields of a session summary: each is an opt-in's. */
+export type SessionField = {
+	[K in keyof SessionSummary]-?: object extends Pick<SessionSummary, K>
+		? K
+		: never;
+}[keyof SessionSummary];
+
+/**
+ * How the session line names each opt-in field that went along. A Record over
+ * every optional field, so a new one fails typecheck until it has a name.
+ */
+export const SESSION_FIELDS: Record<SessionField, string> = {
+	title: "titles",
+	usage: "token counts",
+	tools: "tool usage",
+	git: "git context",
+	timing: "plugin run times",
+	quality: "quality counts",
+	overhead: "plugin model calls",
+};
+
+const plural = (n: number, one: string, many = `${one}s`) =>
+	`${n} ${n === 1 ? one : many}`;
+
+/** "a", "a and b", "a, b and c". */
+const series = (items: string[]) =>
+	items.length < 2
+		? items.join("")
+		: `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
+/**
+ * The session line: how many went, and which opt-in fields went with them. A
+ * field sent only as null clears what an earlier sync stored, so it is not
+ * named as sent.
+ */
+export function sessionsLine(sent: SessionSummary[]): string {
+	const fields = (Object.keys(SESSION_FIELDS) as SessionField[])
+		.filter((field) => sent.some((summary) => summary[field] != null))
+		.map((field) => SESSION_FIELDS[field]);
+	const count = `Reported ${plural(sent.length, "session")}`;
+	return fields.length === 0
+		? `${count}.`
+		: `${count}, with ${series(fields)}.`;
+}
+
+/**
  * Report this machine's inventory, describing the outcome rather than throwing.
  *
  * Non-fatal, because a reporting failure must not cost a lesson push - that is
@@ -69,18 +161,31 @@ export interface SyncDeps {
 async function reportInventory(
 	client: ApiClient,
 	env: NodeJS.ProcessEnv,
-): Promise<string | null> {
+): Promise<Reported> {
 	const collected = collectInventory({ cwd: process.cwd(), env });
 	if (collected.kind === "unavailable") {
-		return `Inventory not reported: ${collected.reason}`;
+		return { note: `Inventory not reported: ${collected.reason}`, done: [] };
 	}
 
 	try {
 		await client.reportInventory(collected.inventory);
-		return null;
+		const count = collected.inventory.plugins.length;
+		return {
+			note: null,
+			done: [`Reported ${plural(count, "installed plugin")}.`],
+		};
 	} catch (error) {
-		return `Inventory not reported: ${(error as Error).message}`;
+		return {
+			note: `Inventory not reported: ${(error as Error).message}`,
+			done: [],
+		};
 	}
+}
+
+/** A step's outcome: a failure to warn about, and what it did send. */
+interface Reported {
+	note: string | null;
+	done: string[];
 }
 
 /** Seven days, per the design: a window over the data rather than over syncs. */
@@ -152,7 +257,7 @@ async function reportSessions(
 	withTiming = false,
 	withQuality = false,
 	withOverhead = false,
-): Promise<{ note: string | null; reported: Set<string> }> {
+): Promise<Reported & { reported: Set<string> }> {
 	const reported = new Set<string>();
 	// ONL-376. The same gate again: undefined unless overhead is on, and then
 	// `onOverhead` is never passed, so no onlooker.llm.* payload is read.
@@ -207,7 +312,11 @@ async function reportSessions(
 		}),
 	});
 	if (unavailable !== null) {
-		return { note: `Sessions not reported: ${unavailable}`, reported };
+		return {
+			note: `Sessions not reported: ${unavailable}`,
+			done: [],
+			reported,
+		};
 	}
 
 	let summaries: Awaited<ReturnType<typeof summarizeSessions>>;
@@ -226,10 +335,11 @@ async function reportSessions(
 		// problem, so it is worded like one rather than like a refusal.
 		return {
 			note: `Sessions not reported: ${(error as Error).message}`,
+			done: [],
 			reported,
 		};
 	}
-	if (summaries.length === 0) return { note: null, reported };
+	if (summaries.length === 0) return { note: null, done: [], reported };
 
 	// ONL-368. Every reported session gets a value while timing is on: its
 	// runs folded, or null when it had none, which clears anything an earlier
@@ -349,6 +459,7 @@ async function reportSessions(
 					sent === 0
 						? `Sessions not reported: ${reason}`
 						: `Sessions partly reported: ${sent} of ${summaries.length} sent before the API refused the rest: ${reason}`,
+				done: [],
 				reported,
 			};
 		}
@@ -362,12 +473,13 @@ async function reportSessions(
 		}
 	}
 	// After every session landed: a status names a branch the sessions do.
-	const statusNote = await reportStatuses(client, statuses);
+	const status = await reportStatuses(client, statuses);
 	return {
 		note:
-			[usageNote, toolsNote, gitNote, statusNote]
+			[usageNote, toolsNote, gitNote, status.note]
 				.filter((n) => n !== null)
 				.join("\n") || null,
+		done: [sessionsLine(summaries), ...status.done],
 		reported,
 	};
 }
@@ -380,17 +492,28 @@ async function reportSessions(
 async function reportStatuses(
 	client: ApiClient,
 	statuses: BranchStatus[],
-): Promise<string | null> {
+): Promise<Reported> {
 	for (let at = 0; at < statuses.length; at += MAX_BRANCH_STATUSES) {
 		try {
 			await client.reportBranchStatus(
 				statuses.slice(at, at + MAX_BRANCH_STATUSES),
 			);
 		} catch (error) {
-			return `Branch status not reported (${errorClass(error)}): ${at} of ${statuses.length} sent.`;
+			return {
+				note: `Branch status not reported (${errorClass(error)}): ${at} of ${statuses.length} sent.`,
+				done: [],
+			};
 		}
 	}
-	return null;
+	return {
+		note: null,
+		done:
+			statuses.length === 0
+				? []
+				: [
+						`Reported ${plural(statuses.length, "branch status", "branch statuses")}.`,
+					],
+	};
 }
 
 /**
@@ -472,7 +595,7 @@ export async function sync({
 	// while the pool is empty that is every machine - so a report attached to
 	// the push would never fire for the machines whose page is emptiest. The
 	// note it returns rides along with whatever this command was going to say.
-	const inventoryNote = await reportInventory(client, env);
+	const inventory = await reportInventory(client, env);
 	const since = new Date(
 		Date.now() - SESSION_WINDOW_DAYS * 24 * 60 * 60 * 1000,
 	).toISOString();
@@ -525,7 +648,7 @@ export async function sync({
 			: null;
 	const withOverhead =
 		config.overhead === true && overheadClearNote?.cleared !== false;
-	const { note: sessionsNote, reported } = await reportSessions(
+	const sessions = await reportSessions(
 		client,
 		env,
 		collector,
@@ -542,12 +665,24 @@ export async function sync({
 	// carried: the server names a key only if this machine has reported it,
 	// and the report just sent is what says so. A pending deletion asks
 	// nothing of the session rows, so it runs whatever that report did.
-	const labelsNote = await reportProjectLabels(
+	const labels = await reportProjectLabels(
 		client,
 		env,
-		collector.candidates().filter((c) => reported.has(`${c.basis}\n${c.key}`)),
-		{ upload: sessionsNote === null, fetchImpl },
+		collector
+			.candidates()
+			.filter((c) => sessions.reported.has(`${c.basis}\n${c.key}`)),
+		{ upload: sessions.note === null, fetchImpl },
 	);
+	// Every clear this run owed, whichever way it went.
+	const clears = [
+		titlesNote,
+		usageNote,
+		toolsClearNote,
+		gitClearNote,
+		timingClearNote,
+		qualityClearNote,
+		overheadClearNote,
+	].filter((clear) => clear !== null);
 
 	const notice = (note: string | null) =>
 		note === null ? null : `${warn(theme, "○")} ${note}`;
@@ -559,15 +694,27 @@ export async function sync({
 	 * this command for. On every path, including the ones that found nothing
 	 * to push: while the pool is empty that is every machine, and a machine
 	 * with nothing to send is exactly the one that most needs to receive.
+	 *
+	 * The lessons, then a line for each other thing sent or received, then
+	 * every warning (ONL-379). A part that sent nothing says nothing.
 	 */
 	const withNote = async (message: string): Promise<string> => {
 		const received = describePull(await pull({ client, env }), theme);
-		// After the lesson pull, and a notice only on failure: a trigger list
-		// that did not arrive leaves the last good file armed.
+		// After the lesson pull. A trigger list that did not arrive leaves the
+		// last good file armed.
 		const triggers = await pullTriggers(client, env);
 		return [
 			message,
 			received,
+			...sessions.done,
+			...labels.done,
+			...inventory.done,
+			triggers.kind === "pulled"
+				? triggers.count === 0
+					? "No triggers to arm."
+					: `Armed ${plural(triggers.count, "trigger")}.`
+				: null,
+			...clears.filter((clear) => clear.cleared).map((clear) => clear.note),
 			triggers.kind === "failed"
 				? notice(`Triggers not pulled: ${triggers.message}`)
 				: triggers.skipped > 0
@@ -575,21 +722,12 @@ export async function sync({
 							`${triggers.skipped} ${triggers.skipped === 1 ? "trigger needs" : "triggers need"} a newer onlooker; the rest are armed.`,
 						)
 					: null,
-			notice(inventoryNote),
-			notice(sessionsNote),
-			notice(labelsNote),
-			// Only a failure is worth a line: a finished clear says nothing new.
-			titlesNote?.cleared === false ? notice(titlesNote.note) : null,
-			usageNote?.cleared === false ? notice(usageNote.note) : null,
-			toolsClearNote?.cleared === false ? notice(toolsClearNote.note) : null,
-			gitClearNote?.cleared === false ? notice(gitClearNote.note) : null,
-			timingClearNote?.cleared === false ? notice(timingClearNote.note) : null,
-			qualityClearNote?.cleared === false
-				? notice(qualityClearNote.note)
-				: null,
-			overheadClearNote?.cleared === false
-				? notice(overheadClearNote.note)
-				: null,
+			notice(inventory.note),
+			notice(sessions.note),
+			notice(labels.note),
+			...clears
+				.filter((clear) => !clear.cleared)
+				.map((clear) => notice(clear.note)),
 		]
 			.filter((line): line is string => line !== null)
 			.join("\n");
@@ -598,16 +736,16 @@ export async function sync({
 	const found = discoverApproved(env);
 	if (found.kind === "no-onlooker-dir") {
 		return await withNote(
-			`Nothing to sync: ${found.path} does not exist, so no plugin has run here yet.`,
+			`No lessons to send: ${found.path} does not exist, so no plugin has run here yet.`,
 		);
 	}
 	if (found.kind === "no-librarian-dir") {
 		return await withNote(
-			`Nothing to sync: ${found.path} does not exist, so librarian has not run here yet.`,
+			`No lessons to send: ${found.path} does not exist, so librarian has not run here yet.`,
 		);
 	}
 	if (found.kind === "unreadable") {
-		// Not "nothing to sync" - we do not know that. Thrown rather than
+		// Not "no lessons to send" - we do not know that. Thrown rather than
 		// returned, because returning would exit 0 on a machine whose lesson
 		// directory could not be opened, which is the same successful-looking
 		// silence the pipeline counts exist to remove. `rejected` because
@@ -625,7 +763,7 @@ export async function sync({
 		// read of files already on disk - no network call, and it only runs on
 		// the path where there is nothing to send anyway.
 		return await withNote(
-			`Nothing to sync: ${pipelineClause(surveyPipeline(env))}`,
+			`No lessons to send: ${pipelineClause(surveyPipeline(env))}`,
 		);
 	}
 
@@ -730,7 +868,7 @@ export async function sync({
 		// Every lesson sent has to come back named, and counted. A 200 that answers
 		// for fewer lessons than it was given is what a moved or reshaped endpoint
 		// looks like from this side, and tallying only what came back would print
-		// "Synced 3 lessons: 0 new, 0 already in the pool." and exit 0 -
+		// "Sent 3 lessons: 0 new, 0 already in the pool." and exit 0 -
 		// arithmetic that contradicts itself, reported as success.
 		//
 		// By id *and* by count, because ids are not unique across the files on
@@ -759,7 +897,7 @@ export async function sync({
 		// The mirror case: more results than lessons. Those extras were tallied
 		// into the counts above before anything noticed they answer for nothing
 		// that was sent, so the summary claims more lessons stored than the run
-		// pushed - "Synced 1 lesson: 2 new" - which is the same self-contradicting
+		// pushed - "Sent 1 lesson: 2 new" - which is the same self-contradicting
 		// arithmetic from the other side.
 		if (results.length > chunk.length) {
 			retryable.push(
@@ -771,7 +909,7 @@ export async function sync({
 	const counts = [`${created} new`, `${unchanged} already in the pool`];
 	if (skipped.length > 0) counts.push(`${skipped.length} skipped`);
 	const pushed = lessons.length;
-	let summary = `Synced ${pushed} lesson${pushed === 1 ? "" : "s"}: ${counts.join(", ")}.`;
+	let summary = `Sent ${plural(pushed, "lesson")}: ${counts.join(", ")}.`;
 
 	// Before any throw below, so a run with some failures still records what
 	// did land. Its own failure is reported, never thrown: the push worked,
@@ -805,7 +943,7 @@ export async function sync({
 		);
 	}
 	// A project whose approved/ could not be listed means this run pushed an
-	// unknown fraction of what exists. Reporting "Synced 3 lessons" and exiting
+	// unknown fraction of what exists. Reporting "Sent 3 lessons" and exiting
 	// 0 would be true about what was sent and misleading about what was left,
 	// which is the failure the counts in this file exist to prevent.
 	if (found.unreadable.length > 0) {

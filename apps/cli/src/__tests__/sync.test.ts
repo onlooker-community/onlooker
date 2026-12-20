@@ -286,7 +286,7 @@ describe("sync", () => {
 		});
 		const fetchImpl = accepts();
 		const message = await sync({ env, fetchImpl });
-		expect(message).toMatch(/nothing to sync/i);
+		expect(message).toMatch(/no lessons to send/i);
 		expect(lessonPushes(fetchImpl)).toHaveLength(0);
 	});
 
@@ -354,7 +354,7 @@ describe("sync", () => {
 		expect(message).toMatch(/librarian/);
 	});
 
-	// Deliberately a failure, not "nothing to sync". Exiting 0 here would claim
+	// Deliberately a failure, not "no lessons to send". Exiting 0 here would claim
 	// there is nothing to send on a machine where we could not look.
 	it("fails rather than reporting nothing when librarian cannot be listed", async () => {
 		const env = linked();
@@ -585,7 +585,7 @@ describe("sync", () => {
 				env,
 				fetchImpl: pushes([{ outcome: "created" }]),
 			});
-			expect(message).toMatch(/Synced 1 lesson/);
+			expect(message).toMatch(/Sent 1 lesson/);
 			expect(message).toMatch(/status cannot tell/i);
 		});
 	});
@@ -648,7 +648,7 @@ describe("sync", () => {
 
 	// The moved-endpoint class of event, one level down from a 404: a 200 whose
 	// body is not the shape the CLI expects. Counting only what came back would
-	// print "Synced 3 lessons: 0 new, 0 already in the pool." and exit 0.
+	// print "Sent 3 lessons: 0 new, 0 already in the pool." and exit 0.
 	it("does not call a lesson synced when the API never answered for it", async () => {
 		const env = linked();
 		withLessons(env, 3);
@@ -662,7 +662,7 @@ describe("sync", () => {
 	// files carrying one id - and the batch-ceiling test above pushes 150 copies
 	// of a single id, so this is the suite's normal case, not an exotic one.
 	// Reconciling by id alone lets one result stand in for every copy: three
-	// sent, one answered, "Synced 3 lessons: 1 new" at exit 0.
+	// sent, one answered, "Sent 3 lessons: 1 new" at exit 0.
 	it("does not let one result answer for three copies of an id", async () => {
 		const env = linked();
 		withLessons(env, 3);
@@ -680,7 +680,7 @@ describe("sync", () => {
 
 	// The mirror case. Extra results are tallied into the counts before anything
 	// notices they answer for nothing, so the summary claims more lessons stored
-	// than the run pushed - "Synced 1 lesson: 2 new", exit 0.
+	// than the run pushed - "Sent 1 lesson: 2 new", exit 0.
 	it("does not accept more results than the batch it sent", async () => {
 		const env = linked();
 		withLessons(env, 1);
@@ -749,7 +749,7 @@ describe("sync inventory reporting", () => {
 		);
 		expect(reports).toHaveLength(1);
 		// And it still says what it would have said about lessons.
-		expect(message).toMatch(/nothing to sync/i);
+		expect(message).toMatch(/no lessons to send/i);
 		expect(lessonPushes(fetchImpl)).toHaveLength(0);
 	});
 
@@ -1025,7 +1025,7 @@ describe("sync reports session summaries", () => {
 		const message = await sync({ env, fetchImpl });
 
 		// The run as a whole still succeeds...
-		expect(message).toMatch(/nothing to sync/i);
+		expect(message).toMatch(/no lessons to send/i);
 		// ...and the failure is named rather than swallowed.
 		expect(message).toMatch(/sessions not reported/i);
 	});
@@ -2072,7 +2072,7 @@ describe("sync pulls triggers", () => {
 		expect(lines).toHaveLength(1);
 		expect(lines[0]).toMatch(/^○ Triggers not pulled: /);
 		// The rest of sync still said its piece.
-		expect(text).toMatch(/Nothing to sync/);
+		expect(text).toMatch(/No lessons to send/);
 		expect(readTriggers(env)).toBeNull();
 	});
 
@@ -2169,7 +2169,7 @@ describe("sync receives as well as pushes", () => {
 
 		const message = await sync({ env, fetchImpl });
 
-		expect(message).toMatch(/synced 1 lesson/i);
+		expect(message).toMatch(/sent 1 lesson/i);
 		expect(message).toMatch(/received nothing/i);
 	});
 
@@ -2254,7 +2254,7 @@ describe("sync receives as well as pushes", () => {
 
 		const message = await sync({ env, fetchImpl });
 
-		expect(message).toMatch(/nothing to sync/i);
+		expect(message).toMatch(/no lessons to send/i);
 		expect(message).toMatch(/received 1 lesson/i);
 		expect(lessonPushes(fetchImpl)).toHaveLength(0);
 	});
@@ -2267,7 +2267,7 @@ describe("sync styling", () => {
 		const env = linked();
 		withLessons(env, 2);
 		const message = await sync({ env, fetchImpl: accepts() });
-		expect(message.split("\n")[0]).toMatch(/^✓ Synced 2 lessons/);
+		expect(message.split("\n")[0]).toMatch(/^✓ Sent 2 lessons/);
 	});
 
 	it("does not dress a healthy idle pull as a warning", async () => {
@@ -2358,7 +2358,7 @@ describe("sync on 429", () => {
 			fetchImpl: pushAnswers(["429"]),
 			retry: options,
 		});
-		expect(message).toMatch(/synced 1 lesson: 1 new/i);
+		expect(message).toMatch(/sent 1 lesson: 1 new/i);
 		expect(options.sleep).toHaveBeenCalledWith(60_000);
 	});
 
@@ -2390,7 +2390,7 @@ describe("sync on 429", () => {
 
 		it("keeps the count of what landed", async () => {
 			const { error } = await run();
-			expect(error.message).toMatch(/synced 150 lessons: 100 new/i);
+			expect(error.message).toMatch(/sent 150 lessons: 100 new/i);
 		});
 
 		it("records the batch that landed", async () => {
