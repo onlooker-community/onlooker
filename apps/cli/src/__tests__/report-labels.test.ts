@@ -31,7 +31,7 @@ describe("reportProjectLabels never throws", () => {
 	const client = {} as ApiClient;
 
 	it("returns a note when deriving a label throws", async () => {
-		const note = await reportProjectLabels(
+		const { note } = await reportProjectLabels(
 			client,
 			optedIn(),
 			[{ key: "6a7678979e31", basis: "remote", dirs: ["/a"] }],
@@ -48,7 +48,9 @@ describe("reportProjectLabels never throws", () => {
 	it("returns a note when cli.json cannot be read", async () => {
 		const env = optedIn();
 		writeFileSync(join(env.ONLOOKER_DIR as string, "cli.json"), "{not json");
-		const note = await reportProjectLabels(client, env, [], { upload: true });
+		const { note } = await reportProjectLabels(client, env, [], {
+			upload: true,
+		});
 		expect(note).toMatch(/^Project labels not sent: /);
 	});
 });
@@ -105,23 +107,41 @@ describe("reportProjectLabels", () => {
 			calls.push(`${init?.method} ${new URL(String(input)).pathname}`);
 			return new Response(JSON.stringify({ deleted: 2 }), { status: 200 });
 		}) as typeof fetch;
-		await reportProjectLabels({} as ApiClient, env, [], {
+		const report = await reportProjectLabels({} as ApiClient, env, [], {
 			upload: false,
 			fetchImpl,
 		});
 		expect(calls).toEqual(["DELETE /machine/project-labels"]);
 		expect(readConfig(env).projectLabelsPending).toBeUndefined();
+		// A finished deletion is something sync did, so it is said (ONL-379).
+		expect(report).toEqual({
+			note: null,
+			done: ["Deleted 2 names this machine sent."],
+		});
+	});
+
+	it("says how many names went when every one did, and warns of nothing", async () => {
+		const { client } = putting();
+		const { candidates, resolve } = roots(2);
+		const report = await reportProjectLabels(client, optedIn(), candidates, {
+			upload: true,
+			resolve,
+		});
+		expect(report).toEqual({ note: null, done: ["Sent 2 project names."] });
 	});
 
 	it("uploads nothing when the sessions were not reported", async () => {
 		const { client, putProjectLabels } = putting();
 		const { candidates, resolve } = roots(1);
-		const note = await reportProjectLabels(client, optedIn(), candidates, {
-			upload: false,
-			resolve,
-		});
+		const { note, done } = await reportProjectLabels(
+			client,
+			optedIn(),
+			candidates,
+			{ upload: false, resolve },
+		);
 		expect(putProjectLabels).not.toHaveBeenCalled();
 		expect(note).toBeNull();
+		expect(done).toEqual([]);
 	});
 
 	// `off` while git runs: the choice on disk is newer than the one read.
@@ -159,7 +179,7 @@ describe("reportProjectLabels", () => {
 			return new Response(JSON.stringify({ deleted: 1 }), { status: 200 });
 		}) as typeof fetch;
 		const { candidates, resolve } = roots(1);
-		const note = await reportProjectLabels(client, env, candidates, {
+		const { note } = await reportProjectLabels(client, env, candidates, {
 			upload: true,
 			fetchImpl,
 			resolve,
@@ -178,7 +198,7 @@ describe("reportProjectLabels", () => {
 		const fetchImpl = (async () =>
 			new Response("{}", { status: 503 })) as typeof fetch;
 		const { candidates, resolve } = roots(1);
-		const note = await reportProjectLabels(client, env, candidates, {
+		const { note } = await reportProjectLabels(client, env, candidates, {
 			upload: true,
 			fetchImpl,
 			resolve,
@@ -190,7 +210,7 @@ describe("reportProjectLabels", () => {
 	it("sends at most 500 labels, in candidate order, and says how many waited", async () => {
 		const { client, putProjectLabels } = putting();
 		const { candidates, resolve } = roots(503);
-		const note = await reportProjectLabels(client, optedIn(), candidates, {
+		const { note } = await reportProjectLabels(client, optedIn(), candidates, {
 			upload: true,
 			resolve,
 		});
@@ -205,7 +225,7 @@ describe("reportProjectLabels", () => {
 	it("says so when the PUT answers without counts", async () => {
 		const { client } = putting(() => ({}));
 		const { candidates, resolve } = roots(1);
-		const note = await reportProjectLabels(client, optedIn(), candidates, {
+		const { note } = await reportProjectLabels(client, optedIn(), candidates, {
 			upload: true,
 			resolve,
 		});
@@ -215,7 +235,7 @@ describe("reportProjectLabels", () => {
 	it("counts keys the server has no session for", async () => {
 		const { client } = putting(() => ({ stored: 1, skipped: 1 }));
 		const { candidates, resolve } = roots(2);
-		const note = await reportProjectLabels(client, optedIn(), candidates, {
+		const { note } = await reportProjectLabels(client, optedIn(), candidates, {
 			upload: true,
 			resolve,
 		});

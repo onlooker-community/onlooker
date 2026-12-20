@@ -334,7 +334,7 @@ function faults(survey: PipelineSurvey): string[] {
 }
 
 /**
- * Everything after "Nothing to sync: " in `sync`'s empty-pool message.
+ * Everything after "No lessons to send: " in `sync`'s empty-pool message.
  *
  * All three stall stages are named even at zero. A zero is information here:
  * "2 confirmed and awaiting a jury, 0 pending review" says the stall is not
