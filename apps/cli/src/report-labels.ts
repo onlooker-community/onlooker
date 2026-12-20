@@ -87,25 +87,39 @@ export interface ReportLabelsOptions {
 }
 
 /**
+ * What a label report did: `note` is anything worth a warning, `done` the line
+ * sync prints when every name went or a deletion finished (ONL-379).
+ */
+export interface LabelReport {
+	note: string | null;
+	done: string[];
+}
+
+/**
  * Upload this machine's labels, or finish an opt-out, describing the outcome
  * rather than throwing. Non-fatal and never silent, like the other reports;
- * nothing is said when every candidate was named.
+ * when every candidate was named, `done` says how many.
  */
 export async function reportProjectLabels(
 	client: ApiClient,
 	env: NodeJS.ProcessEnv,
 	candidates: Candidate[],
 	options: ReportLabelsOptions,
-): Promise<string | null> {
+): Promise<LabelReport> {
 	// Everything, not just the PUT: an unreadable cli.json, a git failure
 	// `resolveProject` rethrows, or a disk error inside the deletion must not
 	// escape and cost the lesson push that follows this report.
 	try {
 		return await reportLabels(client, env, candidates, options);
 	} catch (error) {
-		return `Project labels not sent: ${(error as Error).message}`;
+		return {
+			note: `Project labels not sent: ${(error as Error).message}`,
+			done: [],
+		};
 	}
 }
+
+const warned = (note: string | null): LabelReport => ({ note, done: [] });
 
 /** On, with no deletion owed: the only state in which anything is uploaded. */
 const uploading = (config: CliConfig) =>
@@ -116,13 +130,14 @@ async function reportLabels(
 	env: NodeJS.ProcessEnv,
 	candidates: Candidate[],
 	{ upload, fetchImpl, resolve = resolveProject }: ReportLabelsOptions,
-): Promise<string | null> {
+): Promise<LabelReport> {
 	const config = readConfig(env);
 	if (config.projectLabelsPending === "delete") {
 		const note = await deleteUploaded(env, fetchImpl);
-		return readConfig(env).projectLabelsPending === "delete" ? note : null;
+		if (readConfig(env).projectLabelsPending === "delete") return warned(note);
+		return { note: null, done: note === null ? [] : [note] };
 	}
-	if (!upload || config.projectLabels !== true) return null;
+	if (!upload || config.projectLabels !== true) return warned(null);
 
 	const plan = planLabels(candidates, resolve);
 	const skipped = Object.entries(plan.skipped)
@@ -130,9 +145,11 @@ async function reportLabels(
 		.join(", ");
 	const skippedCount = Object.values(plan.skipped).reduce((a, b) => a + b, 0);
 	if (plan.labels.length === 0) {
-		return skippedCount === 0
-			? null
-			: `Project labels: none sent, ${skippedCount} skipped (${skipped})`;
+		return warned(
+			skippedCount === 0
+				? null
+				: `Project labels: none sent, ${skippedCount} skipped (${skipped})`,
+		);
 	}
 	// The server refuses a body over its cap whole, so the first 500 in
 	// candidate order go and the rest are counted. A machine has tens of
@@ -142,35 +159,46 @@ async function reportLabels(
 
 	// Read again: git ran for every candidate since the first read, and an
 	// `off` in that time must win over the choice this sync started with.
-	if (!uploading(readConfig(env))) return null;
+	if (!uploading(readConfig(env))) return warned(null);
 	let answer: { stored?: unknown; skipped?: unknown };
 	try {
 		answer = await client.putProjectLabels(labels);
 	} catch (error) {
-		return `Project labels not sent: ${(error as Error).message}`;
+		return warned(`Project labels not sent: ${(error as Error).message}`);
 	}
 	// And once more: an `off` while the PUT was in flight may have deleted
 	// before these rows landed, so they are deleted again.
 	if (!uploading(readConfig(env))) {
 		const deleted = await deleteUploaded(env, fetchImpl);
-		return `Project labels turned off during this sync${deleted === null ? "." : `: ${deleted}`}`;
+		return warned(
+			`Project labels turned off during this sync${deleted === null ? "." : `: ${deleted}`}`,
+		);
 	}
 	// `api.ts` casts the body rather than validating it, so a 200 of another
 	// shape would otherwise print "undefined sent".
 	const { stored, skipped: refused } = answer;
 	if (typeof stored !== "number" || typeof refused !== "number") {
-		return "Project labels not sent: unexpected response";
+		return warned("Project labels not sent: unexpected response");
 	}
 
 	const total = skippedCount + refused;
-	if (total === 0 && heldBack === 0) return null;
+	if (total === 0 && heldBack === 0) {
+		return {
+			note: null,
+			done: [`Sent ${stored} project ${stored === 1 ? "name" : "names"}.`],
+		};
+	}
 	const parts =
 		refused > 0
 			? [skipped, `not reported: ${refused}`].filter(Boolean).join(", ")
 			: skipped;
-	return [
-		`Project labels: ${stored} sent`,
-		...(total > 0 ? [`${total} skipped (${parts})`] : []),
-		...(heldBack > 0 ? [`${heldBack} held back (${MAX_LABELS} per sync)`] : []),
-	].join(", ");
+	return warned(
+		[
+			`Project labels: ${stored} sent`,
+			...(total > 0 ? [`${total} skipped (${parts})`] : []),
+			...(heldBack > 0
+				? [`${heldBack} held back (${MAX_LABELS} per sync)`]
+				: []),
+		].join(", "),
+	);
 }

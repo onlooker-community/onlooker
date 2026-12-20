@@ -35,7 +35,7 @@ import {
 // justify one, and a switch is easier to read than the framework would be.
 const COMMANDS: Array<[name: string, does: string]> = [
 	["link", "connect this machine with a token from the Machines page"],
-	["sync", "push every approved lesson"],
+	["sync", "send sessions and lessons, receive lessons and triggers"],
 	["playbook", "which mirrored lessons apply here"],
 	["status", "what is linked, and what is waiting"],
 	["doctor", "which plugin streams are still recording"],
@@ -61,7 +61,7 @@ export function usage(theme: Theme): string {
 		([name, does]) =>
 			`  ${accent(theme, `onlooker ${name}`)}${" ".repeat(width - name.length)}${muted(theme, does)}`,
 	);
-	return `${pill(theme, "ONLOOKER")} push approved lessons to app.onlooker.dev\n\n${rows.join("\n")}\n`;
+	return `${pill(theme, "ONLOOKER")} sync this machine with app.onlooker.dev\n\n${rows.join("\n")}\n`;
 }
 
 /**
@@ -107,7 +107,7 @@ export async function run(
 		} else if (command === "sync") {
 			show(
 				"sync",
-				await withSpinner(err, "syncing lessons…", () => sync({ theme: out })),
+				await withSpinner(err, "syncing…", () => sync({ theme: out })),
 			);
 		} else if (command === "playbook") {
 			const json = argv.includes("--json");
