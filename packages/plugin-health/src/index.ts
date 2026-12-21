@@ -62,6 +62,16 @@ export {
 	TRIBUNAL_BLOCK_REASONS,
 	TRIBUNAL_OUTCOMES,
 } from "./quality";
+export {
+	isValidSubagentsShape,
+	MAX_SUBAGENT_KEYS,
+	MAX_SUBAGENT_MS,
+	MAX_SUBAGENT_RUNS,
+	OTHER_AGENT,
+	type SessionSubagents,
+	SUBAGENT_AGENTS,
+	type SubagentCounts,
+} from "./subagents";
 export { type PluginTally, pluginOf, pluginTallies } from "./tallies";
 export {
 	BAND_LABELS,

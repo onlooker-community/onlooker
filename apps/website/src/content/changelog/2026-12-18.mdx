@@ -1,0 +1,92 @@
+---
+title: "Estimated spend, and a log that keeps fewer secrets"
+weekStart: 2026-12-12
+weekEnd: 2026-12-18
+summary: "The hosted feed can now estimate what your sessions cost, and seven new switches each send one more kind of count, all off until you turn them on. On your machine, the event log stops recording secrets as typed, rotates monthly and expires after 90 days. A new plugin, cue, shows a lesson right after the agent does the thing it's about. Customs now asks before destructive git and rm commands."
+plugins:
+  - name: archivist
+    version: "0.11.0"
+  - name: assayer
+    version: "1.8.0"
+  - name: bursar
+    version: "0.9.10"
+  - name: cartographer
+    version: "0.14.0"
+  - name: compass
+    version: "0.11.0"
+  - name: counsel
+    version: "0.14.0"
+  - name: cue
+    version: "0.2.0"
+  - name: curator
+    version: "0.8.8"
+  - name: customs
+    version: "0.4.0"
+  - name: echo
+    version: "0.14.0"
+  - name: governor
+    version: "0.8.7"
+  - name: historian
+    version: "0.13.10"
+  - name: inspector
+    version: "0.11.4"
+  - name: librarian
+    version: "0.35.0"
+  - name: lineage
+    version: "0.10.8"
+  - name: scribe
+    version: "0.12.0"
+  - name: tribunal
+    version: "1.12.0"
+  - name: warden
+    version: "0.9.0"
+draft: false
+---
+
+## Plugins
+
+- **New plugin: cue shows a lesson when it applies.** A lesson in your pool can now carry a trigger: a file glob, or the words of a command. Add one with `onlooker trigger add` (CLI 2.24.0). After each edit or Bash call, cue checks what the agent just did against your triggers and, on a match, hands the agent the lesson. It shows at most 2 lessons per call and each lesson once per session. It only adds context and never blocks anything. Its event records which lesson and trigger matched, never the path or the command. A trigger can point only at a lesson you wrote.
+- **Secrets stay out of the event log.** Every Bash command, fetched URL and prompt excerpt used to be written to the log as typed, tokens included. They're now redacted before anything is written, and an event that had something replaced is marked `redacted: true`. If the redaction patterns can't be loaded, the event is dropped rather than written in the clear. To clean what's already on disk, close your sessions and run `scripts/onlooker-scrub-secrets.mjs`. It only reports until you pass `--apply`. On our own machine it found 3,179 lines to change out of 454,087, 41 of them holding a token.
+- **The log rotates, and old months expire.** The event log had grown to about 490 MB after six months on one machine. The daily cleanup now moves it into one gzip file per month and deletes a month 90 days after it ends; set `storage_gc.logs_retention_days` to keep more. Counsel and bursar read the monthly files too. **The first cleanup after you update deletes everything older than about 90 days.** If you want that history, copy `logs/` first.
+- **Customs asks before destructive git and rm commands.** `rm -rf` asks when its target is outside the project, is the project itself, your home directory, `/`, `.git`, a glob over the project, or a variable it can't expand. `git push --force` asks when it would drop commits from the default branch or any other branch. `git reset --hard` asks when it would lose unpushed commits or uncommitted changes. It checks without a model, and sees through `sudo`, `env`, `bash -c`, `$( )` and heredocs. Like the rest of customs, it does nothing until you enable customs. Set `customs.destructive.mode` to `deny` to block instead of asking, or `customs.destructive.enabled` to `false` to keep only the secret check.
+- **Every plugin's own model call is counted.** Plugins run `claude -p` for their own checks, and until now nothing recorded what that cost. Each call now goes through one wrapper and logs its purpose, model and tokens, never the prompt or the reply. At list prices, one compass check comes to about $0.04 and one warden escalation to about $0.02.
+- **Compass can see what you asked for.** A new setting sends your latest message, cleaned and cut short, to compass's evaluator, so a write you asked for reads as one. It sends something new, so it's off until you set it: `onlooker config set compass.transcript.user_turn_chars_max 800 --scope user`.
+- **Each plugin says what it stores and what it sends.** A new [data and cost page](https://github.com/onlooker-community/ecosystem/blob/main/docs/data-and-cost.md) covers every plugin: what it keeps on disk and for how long, what it sends to a model and how often, and the settings that turn each down. It also lists what `onlooker sync` sends under each switch.
+
+## onlooker.dev
+
+- **New post:** ["Release-please across eighteen plugins"](/blog/release-please-across-plugins/), on the two times release-please downgraded the ecosystem package (from 0.61.10, then from 0.71.2, to 0.9.0), the breaking-change marker that could have taken it to 1.0.0, and the settings that prevent each.
+- **Cue has a page**, like every other plugin.
+
+## Hosted feed
+
+- **Every new kind of data is its own switch, off by default.** Each `on` prints exactly what will be sent, and each `off` deletes what that machine already sent. Seven arrived this week, listed below. Each takes a CLI release, from 2.22.0 to 2.29.0.
+- **See what your sessions would cost.** With `onlooker usage on`, sync sends token counts per session, by model; no prompts, no replies. A new Spend page breaks the estimate down by day, repository, model and session, and the estimate also shows on session, project and home pages. Prices are Anthropic's API list prices as of December 12, and every figure says it's an estimate, not what you were charged. A model with no list price shows its tokens and stays out of the totals. A session with no counts shows nothing, never $0.
+- **And what plugins spend on their own calls.** With `onlooker overhead on`, Spend adds a panel for plugins' own model calls, by plugin and by what each call was for. It's a separate estimate: those calls run outside your sessions, so no session's count includes them, and the page never adds the two together. A plugin whose calls have no list price says so instead of showing $0.00.
+- **Name your sessions.** With `onlooker session-titles on`, sync sends a one-line title made from each session's first prompt, at most 80 characters. Code, links, email addresses, anything shaped like a secret, `.env` lines and paths are stripped first, keeping only a path's last part. The Sessions page leads each row with its title and can search titles.
+- **See which tools fail, and where.** With `onlooker tool-usage on`, sync sends calls and failures per tool, plus up to 100 failure marks per session. A mark is a time, a tool, a program name for Bash (only from a fixed list) and a fingerprint of the input made with a key that never leaves your machine. Never the input, output, error text, paths or command lines. Session detail gains a failures timeline, repeated failures marked as recovered or not, and a table of the tools used.
+- **See which branches shipped.** With `onlooker git-context on`, sync sends the branch each session ended on, its commit counts, and whether the branch merged, is still open or was deleted. No paths, messages, diffs, authors or remotes. A project's page then opens with what shipped, for example "api-server shipped 3 branches in the last 30 days", above a timeline of branches by week.
+- **See how long plugins take.** With `onlooker plugin-timing on`, sync sends how long each plugin run took, as counts in time ranges, never the run's input or output. The Plugins page gains run times and a verdict per plugin, and each plugin's page charts its runs week by week. A plugin needs 10 runs for a verdict, and "slower" means at least twice as long and at least a second longer.
+- **See how tribunal and assayer judged work.** With `onlooker quality on`, sync sends tribunal's outcomes, scores, iterations and block reasons, and assayer's verdicts and claim counts: 35 counts from a fixed list. Never task ids, criteria, claim text or feedback. Their plugin pages gain a "How it judged" section.
+- **A page for each machine.** Each machine on the Machines page links to its own page: its sessions and session time, plugins behind your other machines or switched off, its plugin versions next to theirs, its last five sessions, and Revoke and Remove.
+- **How much session time agents start.** A "By starter" tab on Sessions splits session time between sessions you started and ones an agent or a script started, by week, repository and machine. Sessions from a CLI too old to say who started them are counted but left out of the shares.
+- **What each gate decided.** A Gates page shows compass, warden, customs, tribunal and governor, each with what it held, passed and skipped week by week, and its recent holds linked to their sessions.
+- **Six header links instead of nine.** Gates is now a tab on Plugins, Spend a tab on Projects, and Machines moved into the account menu. Every link you had still works.
+
+## Reliability
+
+- **Sync reads the whole event log again.** Once the log started rotating on December 14, the CLI read only the live file. A sync then re-sent sessions that crossed the rotation from their second half alone, overwriting the full record, and `status`, `doctor` and `start-check` lost everything before it. CLI 2.25.1 reads the monthly files too, and the next sync re-sends the last 7 days in full. One session went back from 2,094 events to its real 4,111.
+- **The CLI keeps a settings file private.** `onlooker config set --scope user` rewrote your Claude Code settings file readable by other accounts on the machine, changing it from mode 600 to 644, environment values included. CLI 2.22.1 keeps each file's permissions when it rewrites one. If you used `config set` before, check that the file is 600 again.
+- **Compass judges the write you asked for.** It read some of Claude Code's own transcript lines as your message. It also judged an edit without seeing the old text next to the new, and mangled any `&` in a command on newer bash. A one-line comment edit that compass 0.10.12 scored 0.0, "destructive", now scores 1.0. Quoted text, such as a `>` in a jq filter or a word in a commit message, no longer counts as a write.
+- **A limit of 0 now sends nothing.** Compass read a `*_chars_max` of `0` as "no limit", so the setting its README gave for sending the least sent the whole prior turn and the whole write. A `0` now leaves that part out.
+- **Warden's escalation works, on your own account.** Warden called the API with `$ANTHROPIC_API_KEY`, billing whoever owned the key and showing it in the process list. On stock macOS it dropped every response, so an escalation never succeeded there. It now runs your session's own Claude Code, and needs no key. It also stopped mangling every `&` in what it judged, so `a && b` reaches the evaluator as written.
+- **Scribe files a document under the project you were in.** A session that ended after `cd`-ing out of the repository, or after its worktree was removed, filed its intent document under `unknown`. Scribe now falls back to where the session started.
+- **Sessions start faster.** Recording a session's start no longer makes Claude Code wait: that hook's median fell from 225 ms to 101 ms. It had been the slowest startup hook in 19 of 32 sessions.
+- **One machine, one id.** A machine's very first events could each invent a different machine id, or write an empty one, when several hooks started at once: twelve at once came back with eleven ids. They now agree on one.
+- **Settings that did nothing are gone.** Nine plugins listed settings no code read, such as a temperature that `claude -p` can't take, so lowering one never changed anything. They're removed from the config and the READMEs.
+
+## Behind the scenes
+
+The event schema moved into the onlooker repository, still published as `@onlooker-community/schema` and at schema.onlooker.dev. Version 4.0.0 retires 21 event types that nothing ever emitted, and the plugins moved to it the same day. The schema also gained the events plugins' model calls send, and a field saying what kind of command a shell call ran. CI now checks pull requests stacked on other pull requests. The website no longer fails to deploy when a plugin ships before its page does, as cue did. The CLI and cue match triggers against one shared set of cases, every plugin in the marketplace has a category, and the ecosystem repository gained a security policy and a contributor guide.
+
+Update your plugins and the CLI (2.29.0 or later) to pick up all of this. Copy your logs first if you want to keep more than 90 days of them.

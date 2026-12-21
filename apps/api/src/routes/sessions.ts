@@ -24,6 +24,10 @@ import {
 	isValidOverhead,
 } from "../db/session-overhead.js";
 import { clearSessionQuality, isValidQuality } from "../db/session-quality.js";
+import {
+	clearSessionSubagents,
+	isValidSubagents,
+} from "../db/session-subagents.js";
 import type {
 	ProjectFilter,
 	SessionSummaryInput,
@@ -302,6 +306,10 @@ function isValidSummary(value: unknown): value is SessionSummaryInput {
 		// And context (ONL-380): numbers the machine already checked, so a
 		// bucket that doesn't add up is not the CLI's.
 		(candidate.context === undefined || isValidContext(candidate.context)) &&
+		// And subagents (ONL-382): names from a fixed list and counts the
+		// machine already checked, so anything else is not the CLI's.
+		(candidate.subagents === undefined ||
+			isValidSubagents(candidate.subagents)) &&
 		(candidate.git === undefined ||
 			isValidGit(candidate.git, candidate.counts_by_project))
 	);
@@ -501,6 +509,23 @@ export async function handleDeleteSessionContext(
 	const { userId, machineId } = await requireMachineToken(request, env);
 	return Response.json({
 		cleared: await clearSessionContext(env.DB, userId, machineId),
+	});
+}
+
+/**
+ * DELETE /machine/session-subagents
+ *
+ * Clears every subagent count this machine sent (ONL-382), for `onlooker
+ * subagents off`. Machine-authenticated, like the delete for context: the
+ * token names the one machine, and another machine's rows stay.
+ */
+export async function handleDeleteSessionSubagents(
+	request: Request,
+	env: WorkerEnv,
+): Promise<Response> {
+	const { userId, machineId } = await requireMachineToken(request, env);
+	return Response.json({
+		cleared: await clearSessionSubagents(env.DB, userId, machineId),
 	});
 }
 

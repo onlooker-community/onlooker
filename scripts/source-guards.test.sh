@@ -1032,6 +1032,81 @@ else
 fi
 
 echo
+echo "source-guards: the CLI sends only the subagent counts the API stores"
+
+# ONL-382. The CLI names an agent from SUBAGENT_AGENTS or OTHER_AGENT and
+# caps its runs, usage keys and run times; the API refuses a session whose
+# names or caps disagree with @onlooker/plugin-health's, which refuses the
+# whole chunk. So the list is the same text, in the same order, and the caps
+# the same numbers.
+cli_subagents="${ROOT}/apps/cli/src/subagents.ts"
+shared_subagents="${ROOT}/packages/plugin-health/src/subagents.ts"
+# One name per line; built-in agent types have capitals, plugin ones a colon.
+agent_list() {
+	sed -n "/^export const SUBAGENT_AGENTS = \\[/,/^\\] as const;/p" "$1" |
+		sed -nE 's/^[[:space:]]*"([A-Za-z0-9:_-]+)",$/\1/p' | tr '\n' ' '
+}
+cli="$(agent_list "${cli_subagents}")"
+shared="$(agent_list "${shared_subagents}")"
+if [[ -z "${cli}" || -z "${shared}" ]]; then
+	fail "both SUBAGENT_AGENTS are still one string per line" \
+		"CLI '${cli:-none}', shared '${shared:-none}'"
+elif [[ "${cli}" == "${shared}" ]]; then
+	pass "the CLI and plugin-health hold the same $(wc -w <<<"${cli}" | tr -d ' ') SUBAGENT_AGENTS"
+else
+	fail "the CLI and plugin-health hold the same SUBAGENT_AGENTS" \
+		"CLI ${cli}, shared ${shared}"
+fi
+cli="$(string_literal OTHER_AGENT "${cli_subagents}")"
+shared="$(string_literal OTHER_AGENT "${shared_subagents}")"
+if [[ -z "${cli}" || -z "${shared}" ]]; then
+	fail "both OTHER_AGENTs are still string literals" \
+		"CLI '${cli:-none}', shared '${shared:-none}'"
+elif [[ "${cli}" == "${shared}" ]]; then
+	pass "the CLI and plugin-health name the other agents the same, ${cli}"
+else
+	fail "the CLI and plugin-health name the other agents the same" \
+		"CLI ${cli}, shared ${shared}"
+fi
+for name in MAX_SUBAGENT_KEYS MAX_SUBAGENT_RUNS MAX_SUBAGENT_MS; do
+	cli="$(tool_int "${name}" "${cli_subagents}")"
+	shared="$(tool_int "${name}" "${shared_subagents}")"
+	if [[ -z "${cli}" || -z "${shared}" ]]; then
+		fail "both ${name}s are still plain integer constants" \
+			"CLI '${cli:-none}', shared '${shared:-none}'"
+	elif (( cli == shared )); then
+		pass "the CLI and plugin-health hold ${name} at the same $(( cli ))"
+	else
+		fail "the CLI and plugin-health hold ${name} at the same number" \
+			"CLI $(( cli )), shared $(( shared ))"
+	fi
+done
+# Names, a flag and times only. metaOf opens the meta file as parsed.<field>
+# and agentLineOf a transcript line the same way, so those are their only
+# reads; a run's description is in the meta file and must stay there. A
+# line's usage goes through transcripts.ts's narrow, guarded with usage.
+meta_fields="$(sed -n '/^export function metaOf(/,/^}/p' "${cli_subagents}" |
+	grep -vE '^[[:space:]]*(\*|//|/\*)' |
+	grep -oE '\bparsed\.[A-Za-z_]+' | sort -u | tr '\n' ' ' | sed 's/ $//')"
+line_fields="$(sed -n '/^export function agentLineOf(/,/^}/p' "${cli_subagents}" |
+	grep -vE '^[[:space:]]*(\*|//|/\*)' |
+	grep -oE '\bparsed\.[A-Za-z_]+' | sort -u | tr '\n' ' ' | sed 's/ $//')"
+descriptions="$(grep -vE '^[[:space:]]*(\*|//|/\*)' "${cli_subagents}" |
+	grep -c 'description' || true)"
+if [[ "${meta_fields}" != "parsed.agentType parsed.finished" ]]; then
+	fail "metaOf reads only a meta file's agentType and finished" \
+		"reads '${meta_fields:-none}'"
+elif [[ "${line_fields}" != "parsed.timestamp" ]]; then
+	fail "agentLineOf reads only a line's timestamp, and its usage by narrow" \
+		"reads '${line_fields:-none}'"
+elif [[ "${descriptions}" != "0" ]]; then
+	fail "subagents.ts reads no description" \
+		"${descriptions} non-comment lines name one"
+else
+	pass "metaOf and agentLineOf read only an agent's type, whether it finished, and times"
+fi
+
+echo
 echo "source-guards: the CLI and API agree on what a session's git context looks like"
 
 # ONL-360. The CLI sends a branch only when it matches BRANCH_PATTERN, and the

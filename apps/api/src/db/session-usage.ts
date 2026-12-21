@@ -20,6 +20,13 @@ import {
 	spendOverhead,
 } from "./session-overhead.js";
 import {
+	parseSubagents,
+	type SpendSubagents,
+	spendSubagents,
+	subagentsColumn,
+	subagentUsageColumn,
+} from "./session-subagents.js";
+import {
 	type ProjectCount,
 	type ProjectFilter,
 	projectFilterClause,
@@ -325,6 +332,11 @@ export interface Spend {
 	overhead: SpendOverhead;
 	/** Sums for cost per commit and per prompt, and the cache (ONL-377). */
 	efficiency: SpendEfficiency;
+	/**
+	 * What the same sessions' subagents used (ONL-382). Already inside every
+	 * figure above: a breakdown of it, never added to it.
+	 */
+	subagents: SpendSubagents;
 }
 
 interface SpendSessionRow {
@@ -339,6 +351,8 @@ interface SpendSessionRow {
 	prompts: number;
 	subordinate: number | null;
 	git: string | null;
+	subagents: string | null;
+	subagent_usage: string | null;
 }
 
 /**
@@ -397,7 +411,9 @@ export async function readSpend(
 			`SELECT s.machine_id, s.session_id, s.started_at, s.title,
 			        s.event_count, s.counts_by_project, ${usageColumn("s")} AS usage,
 			        ${overheadColumn("s")} AS overhead,
-			        s.prompts, s.subordinate, ${gitColumn("s")} AS git
+			        s.prompts, s.subordinate, ${gitColumn("s")} AS git,
+			        ${subagentsColumn("s")} AS subagents,
+			        ${subagentUsageColumn("s")} AS subagent_usage
 			   FROM session_summaries s
 			  WHERE ${where}`,
 		)
@@ -424,10 +440,20 @@ export async function readSpend(
 	// ONL-377. Every session in the period: one without usage is counted as
 	// left out, never as $0.
 	const efficiencyRows: EfficiencyRow[] = [];
+	// ONL-382. Every session's subagents, with or without usage, for the
+	// paired share, as for overhead.
+	const subagentRows: {
+		usage: SessionUsage | null;
+		subagents: ReturnType<typeof parseSubagents>;
+	}[] = [];
 
 	for (const row of inPeriod) {
 		const usage = parseUsage(row.usage);
 		overheads.push({ usage, overhead: parseOverhead(row.overhead) });
+		subagentRows.push({
+			usage,
+			subagents: parseSubagents(row.subagents, row.subagent_usage),
+		});
 		const git = parseGit(row.git, row.machine_id);
 		efficiencyRows.push({
 			machine_id: row.machine_id,
@@ -528,6 +554,7 @@ export async function readSpend(
 		unpriced_models: total.unpriced,
 		overhead: spendOverhead(overheads),
 		efficiency: spendEfficiency(efficiencyRows, opts.projects),
+		subagents: spendSubagents(subagentRows),
 	};
 }
 

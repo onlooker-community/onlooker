@@ -4,6 +4,17 @@ All notable changes to `@onlooker-community/schema` will be documented in this f
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.2.0 (2026-12-21)
+
+
+### Features
+
+* **schema:** register four friction events, the moments a person pushes back on the agent :raised_hand: (ONL-381)
+  * `permission.prompted` (`tool`, optional `permission_mode` and `suggested_rule`) and `permission.denied` (`tool`, `outcome`, `evidence`), in a new `payload/permission.json`. `evidence: unanswered` marks a denial inferred from a dialog that never led to the tool running.
+  * `session.interrupted` (`scope`, optional `tool`, `source`, `reason`, `via`) in `payload/session.json`.
+  * `attendant.pushback.detected` (`kinds`, `patterns`, `turn_number`, optional `leading`) in a new `payload/plugins-feedback.json`. Only rule IDs are sent, never the prompt.
+  * Tool names are bucketed (`(mcp)`, `(other)`), and no field takes free text. Exported as `BucketedTool`, `PermissionOutcome` and `PushbackKind`.
+
 ## 4.1.0 (2026-12-18)
 
 

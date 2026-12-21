@@ -7,6 +7,7 @@ import {
 	ASSAYER_AUDIT_STARTED,
 	ASSAYER_CLAIM_CONTRADICTED,
 	ASSAYER_CLAIM_UNVERIFIED,
+	ATTENDANT_PUSHBACK_DETECTED,
 	BURSAR_ROLLUP_SKIPPED,
 	BURSAR_ROLLUP_SURFACED,
 	BURSAR_SESSION_RECORDED,
@@ -78,8 +79,11 @@ import {
 	ONLOOKER_LLM_FAILED,
 	ONLOOKER_LLM_SKIPPED,
 	ONLOOKER_WATCH_UNMATCHED,
+	PERMISSION_DENIED,
+	PERMISSION_PROMPTED,
 	SCRIBE_DISTILL_ERRORED,
 	SCRIBE_DISTILL_SKIPPED,
+	SESSION_INTERRUPTED,
 	SESSION_START,
 	TOOL_SHELL_EXEC,
 	TRIBUNAL_ACTOR_COMPLETE,
@@ -3959,14 +3963,145 @@ describe("errored event types", () => {
 	});
 });
 
+// Friction events (ONL-381): the moments a person pushes back on the agent.
+// They describe the person, so no field may carry free text: each negative
+// case below is a way a prompt, command or tool name could otherwise leak.
+describe("friction events", () => {
+	beforeEach(() => {
+		_resetSequence();
+	});
+
+	function friction(plugin: string, event_type: EventType, payload: unknown) {
+		return createEvent({
+			runtime: "claude-code",
+			plugin,
+			machine_id: MACHINE_ID,
+			session_id: "session-friction-1",
+			event_type,
+			payload: payload as never,
+		});
+	}
+
+	function rejects(event_type: EventType, payload: unknown) {
+		const plugin = event_type.startsWith("attendant.")
+			? "attendant"
+			: "ecosystem";
+		expect(validate(friction(plugin, event_type, payload)).valid).toBe(false);
+	}
+
+	it("validates a prompt with and without its optional fields", () => {
+		for (const payload of [
+			{ tool: "Bash" },
+			{ tool: "(mcp)", permission_mode: "default", suggested_rule: true },
+		]) {
+			const event = friction("ecosystem", PERMISSION_PROMPTED, payload);
+			expect(validate(event).valid).toBe(true);
+		}
+	});
+
+	it("validates a denial for every outcome and evidence", () => {
+		for (const outcome of ["auto_denied", "user_rejected"]) {
+			for (const evidence of [
+				"permission_denied_hook",
+				"interrupt_hook",
+				"unanswered",
+			]) {
+				const event = friction("ecosystem", PERMISSION_DENIED, {
+					tool: "Write",
+					outcome,
+					evidence,
+				});
+				expect(validate(event).valid).toBe(true);
+			}
+		}
+	});
+
+	it("rejects a raw tool name, so an MCP server's name can't leak", () => {
+		rejects(PERMISSION_PROMPTED, { tool: "mcp__acme-internal__deploy" });
+		rejects(PERMISSION_DENIED, {
+			tool: "mcp__acme-internal__deploy",
+			outcome: "user_rejected",
+			evidence: "unanswered",
+		});
+		rejects(SESSION_INTERRUPTED, { scope: "tool", tool: "mcp__x__y" });
+	});
+
+	it("rejects tool input, a command, a rule or a reason string", () => {
+		rejects(PERMISSION_PROMPTED, { tool: "Bash", command: "rm -rf build" });
+		rejects(PERMISSION_PROMPTED, { tool: "Bash", tool_input: {} });
+		rejects(PERMISSION_PROMPTED, {
+			tool: "Bash",
+			suggested_rule: "Bash(npm test:*)",
+		});
+		rejects(PERMISSION_DENIED, {
+			tool: "Bash",
+			outcome: "auto_denied",
+			evidence: "permission_denied_hook",
+			reason: "the classifier refused it",
+		});
+	});
+
+	it("rejects a denial without its evidence", () => {
+		rejects(PERMISSION_DENIED, { tool: "Bash", outcome: "user_rejected" });
+	});
+
+	it("validates a tool interrupt and a turn interrupt", () => {
+		for (const payload of [
+			{ scope: "tool", tool: "Bash" },
+			{ scope: "turn", source: "user", reason: "stop", via: "terminal" },
+		]) {
+			const event = friction("ecosystem", SESSION_INTERRUPTED, payload);
+			expect(validate(event).valid).toBe(true);
+		}
+	});
+
+	it("rejects an interrupt whose reason is a permission denial", () => {
+		// Those become permission.denied with evidence interrupt_hook.
+		rejects(SESSION_INTERRUPTED, {
+			scope: "turn",
+			reason: "permission_denied",
+		});
+	});
+
+	it("validates a pushback match", () => {
+		const event = friction("attendant", ATTENDANT_PUSHBACK_DETECTED, {
+			kinds: ["stop", "revert"],
+			patterns: ["stop.leading", "revert.undo"],
+			turn_number: 4,
+			leading: true,
+		});
+		expect(validate(event).valid).toBe(true);
+	});
+
+	it("rejects pushback that carries the prompt or an unknown rule", () => {
+		const base = {
+			kinds: ["negation"],
+			patterns: ["negation.leading"],
+			turn_number: 2,
+		};
+		rejects(ATTENDANT_PUSHBACK_DETECTED, { ...base, prompt: "no, not that" });
+		rejects(ATTENDANT_PUSHBACK_DETECTED, { ...base, matched: "no," });
+		rejects(ATTENDANT_PUSHBACK_DETECTED, {
+			...base,
+			patterns: ["negation.custom"],
+		});
+		rejects(ATTENDANT_PUSHBACK_DETECTED, { ...base, kinds: [] });
+		rejects(ATTENDANT_PUSHBACK_DETECTED, {
+			...base,
+			kinds: ["negation", "negation"],
+		});
+		rejects(ATTENDANT_PUSHBACK_DETECTED, { ...base, turn_number: 0 });
+	});
+});
+
 describe("ALL_EVENT_TYPES", () => {
 	it("has no duplicates", () => {
 		const set = new Set<EventType>(ALL_EVENT_TYPES);
 		expect(set.size).toBe(ALL_EVENT_TYPES.length);
 	});
 
-	it("has exactly 138 entries", () => {
-		expect(ALL_EVENT_TYPES.length).toBe(138);
+	it("has exactly 142 entries", () => {
+		expect(ALL_EVENT_TYPES.length).toBe(142);
 	});
 });
 

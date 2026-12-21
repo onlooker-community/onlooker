@@ -1,0 +1,45 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://schema.onlooker.dev/schemas/payload/plugins-feedback.json",
+	"title": "Feedback plugin payloads",
+	"description": "Payload schemas for attendant.* events.",
+	"$defs": {
+		"attendant.pushback.detected": {
+			"type": "object",
+			"additionalProperties": false,
+			"description": "A prompt matched one of attendant's fixed pushback patterns. Only the rule IDs are sent, never the prompt text; join to session.prompt locally on (session_id, turn_number) to audit a match.",
+			"required": ["kinds", "patterns", "turn_number"],
+			"properties": {
+				"kinds": {
+					"type": "array",
+					"minItems": 1,
+					"uniqueItems": true,
+					"items": { "type": "string", "enum": ["negation", "stop", "revert"] }
+				},
+				"patterns": {
+					"type": "array",
+					"minItems": 1,
+					"uniqueItems": true,
+					"description": "The IDs of the rules that matched. Adding a rule to attendant means adding its ID here, in a minor release.",
+					"items": {
+						"type": "string",
+						"enum": [
+							"stop.leading",
+							"negation.leading",
+							"negation.not_that",
+							"negation.dont",
+							"negation.wrong",
+							"revert.undo",
+							"revert.restore"
+						]
+					}
+				},
+				"turn_number": { "type": "integer", "minimum": 1 },
+				"leading": {
+					"type": "boolean",
+					"description": "Whether a match was anchored to the start of the prompt."
+				}
+			}
+		}
+	}
+}

@@ -62,6 +62,46 @@
 				"input_summary": { "type": "string" },
 				"context_tokens": { "type": "integer", "minimum": 0 }
 			}
+		},
+		"session.interrupted": {
+			"type": "object",
+			"additionalProperties": false,
+			"description": "Work stopped before it finished. scope tool: one tool call was cut off (PostToolUseFailure with is_interrupt). scope turn: the whole turn ended (Claude Code's Interrupt hook, 2.1.335 or later). An interrupt whose reason is a permission denial is recorded as permission.denied instead.",
+			"required": ["scope"],
+			"properties": {
+				"scope": { "type": "string", "enum": ["tool", "turn"] },
+				"tool": {
+					"type": "string",
+					"description": "The interrupted tool, bucketed. The raw name is never sent: an MCP server's name can identify a private system.",
+					"enum": [
+						"Bash",
+						"Read",
+						"Write",
+						"Edit",
+						"MultiEdit",
+						"NotebookEdit",
+						"WebFetch",
+						"WebSearch",
+						"Glob",
+						"Grep",
+						"Task",
+						"Agent",
+						"Skill",
+						"(mcp)",
+						"(other)"
+					]
+				},
+				"source": {
+					"type": "string",
+					"enum": ["user", "session", "system", "other"]
+				},
+				"reason": {
+					"type": "string",
+					"description": "permission_denied is left out on purpose: those interrupts become permission.denied.",
+					"enum": ["stop", "rewind", "other"]
+				},
+				"via": { "type": "string", "enum": ["terminal", "client", "other"] }
+			}
 		}
 	}
 }

@@ -9,6 +9,7 @@ import { ZLesson } from "@onlooker-community/lesson-contract";
 import { roleOf } from "@onlooker-community/schema/event-roles";
 import { describe, expect, it } from "vitest";
 import { isValidGit } from "../../src/db/session-git";
+import { isValidSubagents } from "../../src/db/session-subagents";
 import { isValidTiming } from "../../src/db/session-timing";
 import {
 	isValidTools,
@@ -487,6 +488,30 @@ describe("seed sessions", () => {
 		expect(compactions.some((c) => c.trigger === "auto")).toBe(true);
 		expect(compactions.some((c) => c.trigger === "manual")).toBe(true);
 		expect(compactions.some((c) => c.pre_tokens === null)).toBe(true);
+	});
+
+	// ONL-382: subagents the API would store, on the machine that also sends
+	// usage, so Spend's panel draws its share, an unfinished (other) run and
+	// a session that ran none.
+	it("gives the laptop's sessions subagents the API would store", () => {
+		const sent = all.filter((s) => s.body.subagents !== undefined);
+		expect(sent.length).toBeGreaterThan(0);
+		for (const s of sent) {
+			expect(s.machine).toBe("seed-laptop");
+			expect(s.body.usage).toBeDefined();
+			expect(isValidSubagents(s.body.subagents)).toBe(true);
+		}
+		const agents = sent.flatMap((s) => Object.entries(s.body.subagents ?? {}));
+		expect(sent.some((s) => s.body.subagents === null)).toBe(true);
+		expect(agents.some(([, a]) => a.unfinished > 0)).toBe(true);
+		expect(new Set(agents.map(([name]) => name))).toEqual(
+			new Set([
+				"general-purpose",
+				"Explore",
+				"tribunal:tribunal-judge-standard",
+				"(other)",
+			]),
+		);
 	});
 
 	it("gives the laptop's sessions overhead the API would store", () => {

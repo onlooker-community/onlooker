@@ -4,6 +4,7 @@ import type {
 	QualityCounts,
 	SessionContext,
 	SessionOverhead,
+	SessionSubagents,
 } from "@onlooker/plugin-health";
 import { and, eq, sql } from "drizzle-orm";
 import type { Cost, SessionUsage } from "../pricing.js";
@@ -23,6 +24,10 @@ import {
 } from "./session-git.js";
 import { overheadStatements } from "./session-overhead.js";
 import { qualityStatements } from "./session-quality.js";
+import {
+	readSessionSubagents,
+	subagentsStatements,
+} from "./session-subagents.js";
 import { type SessionTimingInput, timingStatements } from "./session-timing.js";
 import {
 	readSessionTools,
@@ -134,6 +139,12 @@ export interface SessionSummaryInput {
 	 * it, an object replaces it, as for `overhead`.
 	 */
 	context?: SessionContext | null;
+	/**
+	 * Which kinds of subagent ran, how long and what they used (ONL-382),
+	 * already validated by the route. Absent keeps what's stored, null
+	 * clears it, an object replaces it, as for `context`.
+	 */
+	subagents?: SessionSubagents | null;
 }
 
 /** One repository's share of a session. Mirrors the CLI's own ProjectCount. */
@@ -321,6 +332,13 @@ export async function putSessionSummaries(
 				summary.session_id,
 				summary.context,
 			),
+			...subagentsStatements(
+				drizzle,
+				userId,
+				machineId,
+				summary.session_id,
+				summary.subagents,
+			),
 		];
 	});
 
@@ -372,6 +390,11 @@ export interface SessionSummaryRow {
 	 * read only, like `tools`. Null when none is on record.
 	 */
 	context?: SessionContext | null;
+	/**
+	 * Which kinds of subagent it ran (ONL-382), on the single read only, like
+	 * `context`. Null when none is on record.
+	 */
+	subagents?: SessionSubagents | null;
 	/**
 	 * The branch it ended on and its counts (ONL-360), on both reads. Null
 	 * when none is on record, which is not "no commits". Never the head.
@@ -711,21 +734,25 @@ export async function getSessionSummary(
 	};
 
 	const session = toSessionSummaryRow(row);
-	const [earlier, later, tools, context, branch] = await Promise.all([
-		neighbor("earlier"),
-		neighbor("later"),
-		// The row above is this user's, so the tool rows read for the same
-		// (user, machine, session) are too.
-		readSessionTools(db, userId, row.machine_id, row.session_id),
-		readSessionContext(db, userId, row.machine_id, row.session_id),
-		// Scoped by user_id inside, like every read here.
-		session.git ? readBranchContext(db, userId, session.git) : null,
-	]);
+	const [earlier, later, tools, context, subagents, branch] = await Promise.all(
+		[
+			neighbor("earlier"),
+			neighbor("later"),
+			// The row above is this user's, so the tool rows read for the same
+			// (user, machine, session) are too.
+			readSessionTools(db, userId, row.machine_id, row.session_id),
+			readSessionContext(db, userId, row.machine_id, row.session_id),
+			readSessionSubagents(db, userId, row.machine_id, row.session_id),
+			// Scoped by user_id inside, like every read here.
+			session.git ? readBranchContext(db, userId, session.git) : null,
+		],
+	);
 	return {
 		session: {
 			...session,
 			tools,
 			context,
+			subagents,
 			branch_status: branch?.status ?? null,
 			branch_sessions: branch?.sessions ?? null,
 		},

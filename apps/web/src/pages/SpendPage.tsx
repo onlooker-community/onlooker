@@ -10,6 +10,7 @@ import {
 	type SpendOverheadGroup,
 	type SpendPeriod,
 	type SpendRepository,
+	type SpendSubagent,
 } from "../api/spendApi";
 import { Icon } from "../components/Icon";
 import { PALETTE } from "../components/palette";
@@ -38,6 +39,7 @@ import {
 	pluginName,
 	purposeName,
 } from "../lib/overhead";
+import { durationOrDash } from "../lib/pluginSpeed";
 import { readerTimeZone } from "../lib/pluginTrend";
 import { projectPath, sessionFilterValue } from "../lib/projectPath";
 import { sessionPath } from "../lib/sessionPath";
@@ -53,6 +55,7 @@ import {
 	shortDay,
 	totalTokens,
 } from "../lib/spend";
+import { agentName, subagentShare, subagentsLead } from "../lib/subagents";
 
 // Estimated spend (ONL-343): what the token counts a machine sent would cost
 // at Anthropic's API list prices. Every figure is an estimate and says so;
@@ -271,6 +274,7 @@ export default function SpendPage() {
 					labels={labelMap}
 					machines={machines.kind === "ready" ? machines.value : []}
 				/>
+				<SubagentsUsed spend={value} />
 				<PluginOverhead spend={value} />
 				<div
 					style={{
@@ -1002,6 +1006,138 @@ function WhatIsCounted({ spend }: { spend: Spend }) {
 				</p>
 			) : null}
 			{hasOverhead(spend) ? null : <OverheadOff />}
+			{(spend.subagents?.sessions_with_subagents ?? 0) > 0 ? null : (
+				<SubagentsOff />
+			)}
+		</Panel>
+	);
+}
+
+function SubagentsOff() {
+	return (
+		<p
+			data-testid="spend-subagents-off"
+			style={{ margin: "var(--space-3) 0 0", color: PALETTE.muted }}
+		>
+			To see which kinds of subagent used what, also run{" "}
+			<code>onlooker subagents on</code>.
+		</p>
+	);
+}
+
+/** An agent's estimate, or "No list price" when none of its tokens has one. */
+function subagentCost(row: SpendSubagent): string {
+	return row.tokens > 0 && row.unpriced_tokens === row.tokens
+		? "No list price"
+		: formatUsd(row.usd);
+}
+
+/**
+ * What subagents used (ONL-382), by kind. Their tokens are already in the
+ * sessions' estimate above, so this panel is a breakdown of it and says so;
+ * it never adds to a total.
+ */
+function SubagentsUsed({ spend }: { spend: Spend }) {
+	const subagents = spend.subagents;
+	if (!subagents || subagents.sessions_with_subagents === 0) return null;
+	const share = subagentShare(subagents);
+	const of = (usd: number) => (subagents.usd > 0 ? usd / subagents.usd : 0);
+	return (
+		<Panel title="What subagents used" icon="Cash" open>
+			<p
+				data-testid="spend-subagents-lead"
+				style={{ margin: 0, fontSize: "1.05rem", lineHeight: 1.6 }}
+			>
+				{subagentsLead(subagents)}
+			</p>
+			<Caption>
+				Part of the estimate above, not added to it: a subagent’s tokens are its
+				session’s.
+				{share === null
+					? ""
+					: ` The share is over the ${plural(subagents.paired.sessions, "session")} with both counts on record.`}
+			</Caption>
+			<div style={{ overflowX: "auto" }}>
+				<table
+					aria-label="What subagents used, by kind"
+					style={{ width: "100%", borderCollapse: "collapse" }}
+				>
+					<thead>
+						<tr>
+							<th scope="col" style={HEADER}>
+								Kind
+							</th>
+							<th scope="col" style={{ ...HEADER, ...NUMERIC }}>
+								Runs
+							</th>
+							<th scope="col" style={{ ...HEADER, ...NUMERIC }}>
+								Typical run
+							</th>
+							<th scope="col" style={{ ...HEADER, ...NUMERIC }}>
+								Estimated cost
+							</th>
+							<th scope="col" style={HEADER}>
+								Share
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						{subagents.by_agent.map((row) => (
+							<tr key={row.agent}>
+								<th
+									scope="row"
+									style={{
+										...CELL,
+										textAlign: "left",
+										fontWeight: "normal",
+										minWidth: "10rem",
+									}}
+								>
+									{agentName(row.agent)}
+								</th>
+								<td style={{ ...CELL, ...NUMERIC }}>
+									{row.runs.toLocaleString()}
+									{row.unfinished > 0 ? (
+										<span style={{ color: PALETTE.muted }}>
+											{" "}
+											({row.unfinished.toLocaleString()} unfinished)
+										</span>
+									) : null}
+								</td>
+								<td style={{ ...CELL, ...NUMERIC }}>
+									{durationOrDash(row.median_ms)}
+								</td>
+								<td style={{ ...CELL, ...NUMERIC }}>{subagentCost(row)}</td>
+								<td style={{ ...CELL, minWidth: "9rem" }}>
+									<div
+										style={{
+											display: "flex",
+											alignItems: "center",
+											gap: "var(--space-2)",
+										}}
+									>
+										<ShareBar share={of(row.usd)} />
+										<span style={NUMERIC}>{formatShare(of(row.usd))}</span>
+									</div>
+								</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+			{subagents.unpriced_models.length > 0 ? (
+				<p
+					style={{
+						margin: "var(--space-3) 0 0",
+						color: PALETTE.muted,
+						lineHeight: 1.5,
+					}}
+				>
+					Some subagents used a model with no list price here (
+					{subagents.unpriced_models.join(", ")}). Their tokens are left out of
+					every dollar figure.
+				</p>
+			) : null}
 		</Panel>
 	);
 }

@@ -3,6 +3,7 @@ import type { SessionGit } from "./git-context";
 import type { SessionOverhead } from "./overhead";
 import type { SessionTiming } from "./plugin-timing";
 import type { SessionQuality } from "./quality";
+import type { SessionSubagents } from "./subagents";
 import type { SessionTools } from "./tool-usage";
 import type { SessionUsage } from "./usage";
 
@@ -213,6 +214,17 @@ export interface SessionSummary {
 	 * is, null clears it, and an object replaces it.
 	 */
 	context?: SessionContext | null;
+	/**
+	 * Which kinds of subagent ran, how long they took and what they used
+	 * (ONL-382), present only when `onlooker subagents on` is set.
+	 *
+	 * Never produced by this fold: `sync` reads them from the session's
+	 * subagent transcripts and meta files (subagents.ts) for the summaries
+	 * this returns, and adds them after. Their tokens are already in
+	 * `usage`. On the wire, absent leaves the stored subagents as they are,
+	 * null clears them, and an object replaces them.
+	 */
+	subagents?: SessionSubagents | null;
 }
 
 /**

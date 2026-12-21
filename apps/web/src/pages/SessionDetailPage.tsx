@@ -63,6 +63,7 @@ import {
 	toolLead,
 } from "../lib/sessionTools";
 import { formatTokens, sessionCostStat } from "../lib/spend";
+import { sessionSubagentsLine } from "../lib/subagents";
 import "./session-detail.css";
 
 // One session, on its own page (ONL-317). Reached from a Sessions row's time.
@@ -1190,6 +1191,17 @@ function Detail({
 			)}
 
 			<ContextSection context={session.context ?? null} />
+
+			{session.subagents ? (
+				<div
+					data-testid="session-subagents"
+					style={{ marginBottom: "var(--space-7)" }}
+				>
+					<Panel title="Subagents" icon="Monitor" open>
+						<Caption>{sessionSubagentsLine(session.subagents)}</Caption>
+					</Panel>
+				</div>
+			) : null}
 
 			<div
 				style={{

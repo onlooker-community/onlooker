@@ -1620,6 +1620,15 @@ export async function mockDataApi(
 				},
 				cache: { saved_usd: 0, premium_usd: 0 },
 			},
+			// ONL-382: no session, so no subagent either.
+			subagents: {
+				sessions_with_subagents: 0,
+				runs: 0,
+				usd: 0,
+				paired: { sessions: 0, session_usd: 0, subagent_usd: 0 },
+				by_agent: [],
+				unpriced_models: [],
+			},
 		});
 	}
 
