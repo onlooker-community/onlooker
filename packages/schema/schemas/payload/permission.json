@@ -1,0 +1,90 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://schema.onlooker.dev/schemas/payload/permission.json",
+	"title": "Permission payloads",
+	"description": "Payload schemas for the permission.* event family: the permission dialogs a session raised and the ones that ended in a denial. No field carries tool input, a command, a path or a reason string.",
+	"$defs": {
+		"permission.prompted": {
+			"type": "object",
+			"additionalProperties": false,
+			"description": "Claude Code asked the person to approve a tool call (the PermissionRequest hook).",
+			"required": ["tool"],
+			"properties": {
+				"tool": {
+					"type": "string",
+					"description": "The tool, bucketed. The raw name is never sent: an MCP server's name can identify a private system.",
+					"enum": [
+						"Bash",
+						"Read",
+						"Write",
+						"Edit",
+						"MultiEdit",
+						"NotebookEdit",
+						"WebFetch",
+						"WebSearch",
+						"Glob",
+						"Grep",
+						"Task",
+						"Agent",
+						"Skill",
+						"(mcp)",
+						"(other)"
+					]
+				},
+				"permission_mode": {
+					"type": "string",
+					"enum": [
+						"default",
+						"plan",
+						"acceptEdits",
+						"auto",
+						"dontAsk",
+						"bypassPermissions",
+						"(other)"
+					]
+				},
+				"suggested_rule": {
+					"type": "boolean",
+					"description": "Whether the dialog offered an always-allow rule. The rule itself is never sent."
+				}
+			}
+		},
+		"permission.denied": {
+			"type": "object",
+			"additionalProperties": false,
+			"description": "A tool call that needed permission did not get it. evidence says how that is known: the PermissionDenied hook (auto mode), the Interrupt hook with reason permission_denied (2.1.335 or later), or unanswered, a dialog that never reached a PostToolUse or PostToolUseFailure before the next prompt or the end of the session. unanswered is an inference.",
+			"required": ["tool", "outcome", "evidence"],
+			"properties": {
+				"tool": {
+					"type": "string",
+					"description": "The tool, bucketed. The raw name is never sent: an MCP server's name can identify a private system.",
+					"enum": [
+						"Bash",
+						"Read",
+						"Write",
+						"Edit",
+						"MultiEdit",
+						"NotebookEdit",
+						"WebFetch",
+						"WebSearch",
+						"Glob",
+						"Grep",
+						"Task",
+						"Agent",
+						"Skill",
+						"(mcp)",
+						"(other)"
+					]
+				},
+				"outcome": {
+					"type": "string",
+					"enum": ["auto_denied", "user_rejected"]
+				},
+				"evidence": {
+					"type": "string",
+					"enum": ["permission_denied_hook", "interrupt_hook", "unanswered"]
+				}
+			}
+		}
+	}
+}

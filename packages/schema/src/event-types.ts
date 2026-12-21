@@ -2,6 +2,10 @@ export const SESSION_START = "session.start" as const;
 export const SESSION_END = "session.end" as const;
 export const SESSION_COMPACT = "session.compact" as const;
 export const SESSION_PROMPT = "session.prompt" as const;
+export const SESSION_INTERRUPTED = "session.interrupted" as const;
+
+export const PERMISSION_PROMPTED = "permission.prompted" as const;
+export const PERMISSION_DENIED = "permission.denied" as const;
 
 export const SKILL_INVOKED = "skill.invoked" as const;
 
@@ -97,6 +101,9 @@ export const ONLOOKER_CURRENCY_SKIPPED = "onlooker.currency.skipped" as const;
 export const ONLOOKER_LLM_COMPLETED = "onlooker.llm.completed" as const;
 export const ONLOOKER_LLM_FAILED = "onlooker.llm.failed" as const;
 export const ONLOOKER_LLM_SKIPPED = "onlooker.llm.skipped" as const;
+
+export const ATTENDANT_PUSHBACK_DETECTED =
+	"attendant.pushback.detected" as const;
 
 export const MEMORY_RECALLED = "memory.recalled" as const;
 
@@ -195,6 +202,9 @@ export const ALL_EVENT_TYPES = [
 	SESSION_END,
 	SESSION_COMPACT,
 	SESSION_PROMPT,
+	SESSION_INTERRUPTED,
+	PERMISSION_PROMPTED,
+	PERMISSION_DENIED,
 	SKILL_INVOKED,
 	TASK_START,
 	TASK_COMPLETE,
@@ -269,6 +279,7 @@ export const ALL_EVENT_TYPES = [
 	ONLOOKER_LLM_COMPLETED,
 	ONLOOKER_LLM_FAILED,
 	ONLOOKER_LLM_SKIPPED,
+	ATTENDANT_PUSHBACK_DETECTED,
 	MEMORY_RECALLED,
 	LIBRARIAN_SCAN_STARTED,
 	LIBRARIAN_SCAN_COMPLETE,

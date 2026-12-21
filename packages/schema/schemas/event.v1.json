@@ -84,6 +84,9 @@
 				"session.end",
 				"session.compact",
 				"session.prompt",
+				"session.interrupted",
+				"permission.prompted",
+				"permission.denied",
 				"skill.invoked",
 				"task.start",
 				"task.complete",
@@ -217,7 +220,8 @@
 				"onlooker.currency.skipped",
 				"onlooker.llm.completed",
 				"onlooker.llm.failed",
-				"onlooker.llm.skipped"
+				"onlooker.llm.skipped",
+				"attendant.pushback.detected"
 			]
 		},
 		"payload": {

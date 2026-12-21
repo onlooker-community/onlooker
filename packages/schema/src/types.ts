@@ -40,6 +40,65 @@ export interface SessionPromptPayload {
 	context_tokens?: number;
 }
 
+/**
+ * A tool name as the friction events record it (ONL-381). MCP tools collapse
+ * to `(mcp)` and anything else to `(other)`: a server's name can identify a
+ * private system, so the raw name is never sent.
+ */
+export type BucketedTool =
+	| "Bash"
+	| "Read"
+	| "Write"
+	| "Edit"
+	| "MultiEdit"
+	| "NotebookEdit"
+	| "WebFetch"
+	| "WebSearch"
+	| "Glob"
+	| "Grep"
+	| "Task"
+	| "Agent"
+	| "Skill"
+	| "(mcp)"
+	| "(other)";
+
+export interface SessionInterruptedPayload {
+	/** `tool`: one call was cut off. `turn`: the whole turn ended. */
+	scope: "tool" | "turn";
+	tool?: BucketedTool;
+	source?: "user" | "session" | "system" | "other";
+	/** No `permission_denied`: those interrupts become `permission.denied`. */
+	reason?: "stop" | "rewind" | "other";
+	via?: "terminal" | "client" | "other";
+}
+
+export interface PermissionPromptedPayload {
+	tool: BucketedTool;
+	permission_mode?:
+		| "default"
+		| "plan"
+		| "acceptEdits"
+		| "auto"
+		| "dontAsk"
+		| "bypassPermissions"
+		| "(other)";
+	/** Whether the dialog offered an always-allow rule; the rule isn't sent. */
+	suggested_rule?: boolean;
+}
+
+/** How a permission request ended when it did not end in the tool running. */
+export type PermissionOutcome = "auto_denied" | "user_rejected";
+
+export interface PermissionDeniedPayload {
+	tool: BucketedTool;
+	outcome: PermissionOutcome;
+	/**
+	 * How the denial is known. `unanswered` is an inference: a dialog that
+	 * never reached a PostToolUse before the next prompt or the session's end.
+	 */
+	evidence: "permission_denied_hook" | "interrupt_hook" | "unanswered";
+}
+
 export interface SkillInvokedPayload {
 	skill_name: string;
 	invocation_source: "slash_command" | "tool";
@@ -1717,11 +1776,33 @@ export interface OnlookerLlmSkippedPayload extends OnlookerLlmCallPayload {
 	outcome: "skipped";
 }
 
+/** The kinds of pushback attendant's fixed patterns detect (ONL-381). */
+export type PushbackKind = "negation" | "stop" | "revert";
+
+export interface AttendantPushbackDetectedPayload {
+	kinds: PushbackKind[];
+	/** IDs of the rules that matched. Never the prompt text. */
+	patterns: (
+		| "stop.leading"
+		| "negation.leading"
+		| "negation.not_that"
+		| "negation.dont"
+		| "negation.wrong"
+		| "revert.undo"
+		| "revert.restore"
+	)[];
+	turn_number: number;
+	leading?: boolean;
+}
+
 export interface PayloadMap {
 	"session.start": SessionStartPayload;
 	"session.end": SessionEndPayload;
 	"session.compact": SessionCompactPayload;
 	"session.prompt": SessionPromptPayload;
+	"session.interrupted": SessionInterruptedPayload;
+	"permission.prompted": PermissionPromptedPayload;
+	"permission.denied": PermissionDeniedPayload;
 	"skill.invoked": SkillInvokedPayload;
 	"task.start": TaskStartPayload;
 	"task.complete": TaskCompletePayload;
@@ -1856,6 +1937,7 @@ export interface PayloadMap {
 	"onlooker.llm.completed": OnlookerLlmCompletedPayload;
 	"onlooker.llm.failed": OnlookerLlmFailedPayload;
 	"onlooker.llm.skipped": OnlookerLlmSkippedPayload;
+	"attendant.pushback.detected": AttendantPushbackDetectedPayload;
 }
 
 export type PayloadFor<T extends EventType> = T extends keyof PayloadMap

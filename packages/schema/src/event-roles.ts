@@ -61,6 +61,9 @@ export const EVENT_TYPE_ROLES: Readonly<Record<EventType, EventRole>> = {
 	"session.end": "observed",
 	"session.compact": "observed",
 	"session.prompt": "observed",
+	"session.interrupted": "observed",
+	"permission.prompted": "observed",
+	"permission.denied": "observed",
 	"skill.invoked": "observed",
 	"task.start": "observed",
 	"task.complete": "observed",
@@ -179,6 +182,8 @@ export const EVENT_TYPE_ROLES: Readonly<Record<EventType, EventRole>> = {
 	"onlooker.llm.completed": "lifecycle",
 	"onlooker.llm.failed": "failed",
 	"onlooker.llm.skipped": "skipped",
+	// A fixed pattern matched a prompt; the emission is attendant's whole job.
+	"attendant.pushback.detected": "output",
 
 	// The substrate recording which memory files Claude Code loaded at
 	// session start - not a plugin's work, though it is often the largest
