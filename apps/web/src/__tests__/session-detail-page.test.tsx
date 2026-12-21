@@ -784,3 +784,39 @@ describe("context", () => {
 		expect(screen.queryByTestId("session-context-off")).toBeNull();
 	});
 });
+
+// ONL-382. The sentence comes from lib/subagents.ts, which its own tests pin.
+describe("subagents", () => {
+	it("says which kinds ran", async () => {
+		mocks.getSession.mockResolvedValue({
+			session: session({
+				subagents: {
+					Explore: {
+						runs: 2,
+						finished: 2,
+						unfinished: 0,
+						duration: null,
+						usage: null,
+					},
+				},
+			}),
+			earlier: null,
+			later: null,
+		});
+		renderAt();
+		expect(
+			(await screen.findByTestId("session-subagents")).textContent,
+		).toContain("Ran 2 subagents, all Explore.");
+	});
+
+	it("draws nothing when none is on record", async () => {
+		mocks.getSession.mockResolvedValue({
+			session: session({ subagents: null }),
+			earlier: null,
+			later: null,
+		});
+		renderAt();
+		await screen.findByTestId("session-context-off");
+		expect(screen.queryByTestId("session-subagents")).toBeNull();
+	});
+});

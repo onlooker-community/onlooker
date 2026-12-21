@@ -258,6 +258,8 @@ const EVERYTHING = {
 	overheadPending: "clear",
 	context: true,
 	contextPending: "clear",
+	subagents: true,
+	subagentsPending: "clear",
 	projectLabels: true,
 };
 
@@ -317,6 +319,7 @@ describe("sessionsLine", () => {
 		quality: {} as never,
 		overhead: {} as never,
 		context: {} as never,
+		subagents: {} as never,
 	};
 	const summary = (extra: Partial<SessionSummary> = {}) =>
 		({ session_id: "s", ...extra }) as SessionSummary;

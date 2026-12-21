@@ -31,6 +31,7 @@ import { deriveTitle } from "../title";
 import {
 	claudeConfigDir,
 	contextForSessions,
+	subagentsForSessions,
 	toolsForSessions,
 	usageForSessions,
 } from "../transcripts";
@@ -42,6 +43,7 @@ import { clearOverheadWith } from "./overhead";
 import { clearPluginTimingWith } from "./plugin-timing";
 import { clearQualityWith } from "./quality";
 import { clearWith } from "./session-titles";
+import { clearSubagentsWith } from "./subagents";
 import { clearToolUsageWith } from "./tool-usage";
 import { clearUsageWith } from "./usage";
 
@@ -96,6 +98,7 @@ export const REPORTED_BY: {
 	clearSessionQuality: "clears",
 	clearSessionOverhead: "clears",
 	clearSessionContext: "clears",
+	clearSessionSubagents: "clears",
 	listTriggers: "triggers",
 	createTrigger: null,
 	updateTrigger: null,
@@ -121,6 +124,7 @@ export const SESSION_FIELDS: Record<SessionField, string> = {
 	quality: "quality counts",
 	overhead: "plugin model calls",
 	context: "context sizes",
+	subagents: "subagent counts",
 };
 
 const plural = (n: number, one: string, many = `${one}s`) =>
@@ -262,6 +266,7 @@ async function reportSessions(
 	withQuality = false,
 	withOverhead = false,
 	withContext = false,
+	withSubagents = false,
 ): Promise<Reported & { reported: Set<string> }> {
 	const reported = new Set<string>();
 	// ONL-376. The same gate again: undefined unless overhead is on, and then
@@ -441,6 +446,28 @@ async function reportSessions(
 		}
 	}
 
+	// ONL-382. After the fold like context, on its own gate, from each
+	// session's subagent files alone. The note names the error's class only.
+	let subagentsNote: string | null = null;
+	if (withSubagents) {
+		try {
+			const subagents = await subagentsForSessions(
+				env,
+				summaries.map((summary) => summary.session_id),
+			);
+			summaries = summaries.map((summary) =>
+				subagents.has(summary.session_id)
+					? {
+							...summary,
+							subagents: subagents.get(summary.session_id) ?? null,
+						}
+					: summary,
+			);
+		} catch (error) {
+			subagentsNote = `Subagent counts not read (${errorClass(error)}).`;
+		}
+	}
+
 	// ONL-360. After the fold like tools, on its own gate. The note names the
 	// error's class only: a message from git can carry a path or a branch.
 	let gitNote: string | null = null;
@@ -501,7 +528,7 @@ async function reportSessions(
 	const status = await reportStatuses(client, statuses);
 	return {
 		note:
-			[usageNote, toolsNote, contextNote, gitNote, status.note]
+			[usageNote, toolsNote, contextNote, subagentsNote, gitNote, status.note]
 				.filter((n) => n !== null)
 				.join("\n") || null,
 		done: [sessionsLine(summaries), ...status.done],
@@ -680,6 +707,13 @@ export async function sync({
 			: null;
 	const withContext =
 		config.context === true && contextClearNote?.cleared !== false;
+	// And for subagents (ONL-382), on its own pending flag.
+	const subagentsClearNote =
+		config.subagentsPending === "clear"
+			? await clearSubagentsWith(client, env)
+			: null;
+	const withSubagents =
+		config.subagents === true && subagentsClearNote?.cleared !== false;
 	const sessions = await reportSessions(
 		client,
 		env,
@@ -693,6 +727,7 @@ export async function sync({
 		withQuality,
 		withOverhead,
 		withContext,
+		withSubagents,
 	);
 	// Uploads only after the sessions landed, and only for the keys they
 	// carried: the server names a key only if this machine has reported it,
@@ -716,6 +751,7 @@ export async function sync({
 		qualityClearNote,
 		overheadClearNote,
 		contextClearNote,
+		subagentsClearNote,
 	].filter((clear) => clear !== null);
 
 	const notice = (note: string | null) =>

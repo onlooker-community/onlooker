@@ -509,3 +509,43 @@ with `turn_duration`:
   neither page scrolls sideways. The session page's compactions table scrolls
   inside its own wrapper, as By repository's does on Spend.
 - **The CLI release is 2.31.0.**
+
+## 11. Built differently from this spec (Phase 2, subagents, ONL-382)
+
+- **The agent list has twelve names.** It adds `web-fetch` and `fork`, both
+  built in and both seen in 30 days of meta files (1 run each), to §4's
+  five built-in types and tribunal's five agents. Of 479 runs, 46 were
+  `(other)`.
+- **`finished` is on the wire**, beside `runs` and `unfinished`. A run with
+  no meta file is counted under `(other)` and in neither, so `runs` can
+  exceed the two together; the validator allows that and nothing else.
+- **At most 8 usage keys per agent, not 32.** Every agent file measured used
+  one model; 8 leaves room for the `long`, `fast` and `us` variants. Past it,
+  the smallest merge into `unknown@other`, as usage.ts's cap does. The
+  number of agents needs no cap, since the list bounds it at 13.
+- **Run times are kept up to a day** (`MAX_SUBAGENT_MS`), not timing's
+  hour, because a background agent was measured at 3 hours 12 minutes.
+  They use timing's 14 bucket edges. A run under 1 ms has no time.
+- **Each agent's usage is checked by the API's own `isValidUsage`.**
+  plugin-health checks only that there are 1 to 8 keys, because the key
+  pattern lives in `session-usage.ts`.
+- **Storage is typed columns:** `session_subagents` (runs, finished,
+  unfinished, `timed_runs`, sum, min and max, and `b0`…`b13`) and
+  `session_subagent_usage`. Both have a session index and are written and
+  cleared together. Migration `0035`; 29 tables.
+- **The read is two columns, not one nested document**, so neither depends
+  on how SQLite nests a subquery's JSON (the trap `parseContext` works
+  around).
+- **Spend's panel is "What subagents used"**, between By repository and
+  plugins' own calls. Its rows show each kind's runs (with any unfinished),
+  typical run, estimated cost and share of all subagent cost. Its lead
+  gives the share of the paired sessions' estimate, which is capped at 100%.
+  The page's other figures are unchanged.
+- **The session page shows nothing when no subagents are on record**,
+  rather than naming the switch as context does. A null means either "ran
+  none" or "off", and a note on every session that ran no agent would be
+  noise. A session that ran only unlisted agents isn't described as one
+  kind.
+- **The status line is `Agents:`**, because `Subagents:` fills the 10-column
+  label and runs into its value.
+- **The CLI release is 2.32.0.**

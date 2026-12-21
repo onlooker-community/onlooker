@@ -826,6 +826,16 @@ export function authenticatedCases(): ContractCase[] {
 					per_prompt: { sessions: 0, usd: 0, count: 0, left_out: expectObject },
 					cache: { saved_usd: 0, premium_usd: 0 },
 				},
+				// ONL-382: part of the estimate, never added; none is zero
+				// sessions with subagents, never a missing object.
+				subagents: {
+					sessions_with_subagents: 0,
+					runs: 0,
+					usd: 0,
+					paired: { sessions: 0 },
+					by_agent: expectArray,
+					unpriced_models: expectArray,
+				},
 			},
 			forbidden: NO_SECRETS,
 		},

@@ -23,6 +23,7 @@ import { describePluginTiming } from "./plugin-timing";
 import { describeLabels } from "./project-labels";
 import { describeQuality } from "./quality";
 import { describeTitles } from "./session-titles";
+import { describeSubagents } from "./subagents";
 import { describeToolUsage } from "./tool-usage";
 import { describeUsage } from "./usage";
 
@@ -64,6 +65,7 @@ export async function status({
 		field("Quality:", describeQuality(config, theme)),
 		field("Overhead:", describeOverhead(config, theme)),
 		field("Context:", describeContext(config, theme)),
+		field("Agents:", describeSubagents(config, theme)),
 	];
 
 	if (!config.machineToken) {

@@ -1,3 +1,4 @@
+import type { SessionSubagents } from "@onlooker/plugin-health";
 import { apiClient } from "./client";
 import type { SessionContext } from "./contextApi";
 import type { Cost, SessionUsage } from "./spendApi";
@@ -100,6 +101,12 @@ export interface SessionSummary {
 	 * the machine never had `onlooker context on`, or the session predates it.
 	 */
 	context?: SessionContext | null;
+	/**
+	 * Which kinds of subagent ran (ONL-382), on the single-session read only.
+	 * Undefined and null both mean none on record: the session ran none, or
+	 * the machine never had `onlooker subagents on`.
+	 */
+	subagents?: SessionSubagents | null;
 	/**
 	 * The branch the session ended on and its commit counts (ONL-360), or
 	 * null: null unless the machine that ran it has `onlooker git-context

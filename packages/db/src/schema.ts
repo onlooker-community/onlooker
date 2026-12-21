@@ -1084,6 +1084,121 @@ export const session_compactions = sqliteTable(
 );
 
 /**
+ * Which kinds of subagent a session ran and how long they took (ONL-382),
+ * read from Claude Code's subagent meta files and transcripts on the machine
+ * and sent only after `onlooker subagents on`. One row per session and
+ * agent, replaced whole on each report and cascading from the summary, like
+ * session_plugin_timing.
+ *
+ * `agent` is a name from @onlooker/plugin-health's SUBAGENT_AGENTS or
+ * "(other)". A run with no meta file is in `runs` but in neither `finished`
+ * nor `unfinished`. `timed_runs` and the buckets count the finished runs
+ * that had a time, under timing's edges; `min_ms` and `max_ms` are null when
+ * none did. No description, prompt or reply is stored.
+ */
+export const session_subagents = sqliteTable(
+	"session_subagents",
+	{
+		user_id: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		machine_id: text("machine_id").notNull(),
+		session_id: text("session_id").notNull(),
+		agent: text("agent").notNull(),
+		runs: integer("runs").notNull(),
+		finished: integer("finished").notNull(),
+		unfinished: integer("unfinished").notNull(),
+		timed_runs: integer("timed_runs").notNull().default(0),
+		sum_ms: integer("sum_ms").notNull().default(0),
+		min_ms: integer("min_ms"),
+		max_ms: integer("max_ms"),
+		b0: bucket("b0"),
+		b1: bucket("b1"),
+		b2: bucket("b2"),
+		b3: bucket("b3"),
+		b4: bucket("b4"),
+		b5: bucket("b5"),
+		b6: bucket("b6"),
+		b7: bucket("b7"),
+		b8: bucket("b8"),
+		b9: bucket("b9"),
+		b10: bucket("b10"),
+		b11: bucket("b11"),
+		b12: bucket("b12"),
+		b13: bucket("b13"),
+	},
+	(table) => ({
+		// Name order, for the reason session_projects gives.
+		pk: primaryKey({
+			columns: [table.agent, table.machine_id, table.session_id],
+		}),
+		sessionFk: foreignKey({
+			columns: [table.machine_id, table.session_id],
+			foreignColumns: [
+				session_summaries.machine_id,
+				session_summaries.session_id,
+			],
+		}).onDelete("cascade"),
+		// The report's DELETE and every read by session, as for session_tools.
+		sessionIdx: index("session_subagents_session_idx").on(
+			table.machine_id,
+			table.session_id,
+		),
+	}),
+);
+
+/**
+ * What each kind of subagent used (ONL-382), per model, from the same files
+ * and switch as session_subagents, and written and cleared with it. Split
+ * into `model` and `variant` as in session_usage, so ../pricing.ts prices it
+ * the same way. These tokens are already in session_usage: a breakdown of a
+ * session's spend, never added to it.
+ */
+export const session_subagent_usage = sqliteTable(
+	"session_subagent_usage",
+	{
+		user_id: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		machine_id: text("machine_id").notNull(),
+		session_id: text("session_id").notNull(),
+		agent: text("agent").notNull(),
+		model: text("model").notNull(),
+		variant: text("variant").notNull().default(""),
+		input: integer("input").notNull().default(0),
+		cache_write_5m: integer("cache_write_5m").notNull().default(0),
+		cache_write_1h: integer("cache_write_1h").notNull().default(0),
+		cache_read: integer("cache_read").notNull().default(0),
+		output: integer("output").notNull().default(0),
+	},
+	(table) => ({
+		// Name order, for the reason session_projects gives.
+		pk: primaryKey({
+			columns: [
+				table.agent,
+				table.machine_id,
+				table.model,
+				table.session_id,
+				table.variant,
+			],
+		}),
+		sessionFk: foreignKey({
+			columns: [table.machine_id, table.session_id],
+			foreignColumns: [
+				session_summaries.machine_id,
+				session_summaries.session_id,
+			],
+		}).onDelete("cascade"),
+		// The report's DELETE and the Spend page's read by session, as for
+		// session_usage.
+		sessionIdx: index("session_subagent_usage_session_idx").on(
+			table.machine_id,
+			table.session_id,
+		),
+	}),
+);
+
+/**
  * The branch a session ended on and its commit counts (ONL-360), worked out
  * on the machine from the repository's reflog and sent only after `onlooker
  * git-context on`. One row per session at most, cascading from the summary

@@ -43,6 +43,33 @@ export interface SeedResult {
 /** The API's bcrypt cost (utils/crypto.ts), so seeded logins cost what real ones do. */
 const BCRYPT_COST = 10;
 
+/**
+ * Half the API's MAX_SESSIONS_BYTES (routes/sessions.ts): the most one
+ * session report may carry, with room for what a later category adds. The
+ * laptop's sessions outgrew one report with subagents (ONL-382), as a busy
+ * week does on a real machine, so they go in several, as the CLI sends them.
+ */
+const REPORT_BYTES = 128 * 1024;
+
+/** `sessions` in reports of at most REPORT_BYTES each, in order. */
+export function chunkSessions(sessions: unknown[]): unknown[][] {
+	const chunks: unknown[][] = [];
+	let chunk: unknown[] = [];
+	let bytes = 0;
+	for (const session of sessions) {
+		const size = new TextEncoder().encode(JSON.stringify(session)).length + 1;
+		if (chunk.length > 0 && bytes + size > REPORT_BYTES) {
+			chunks.push(chunk);
+			chunk = [];
+			bytes = 0;
+		}
+		chunk.push(session);
+		bytes += size;
+	}
+	if (chunk.length > 0) chunks.push(chunk);
+	return chunks;
+}
+
 export async function sha256Hex(text: string): Promise<string> {
 	const digest = await crypto.subtle.digest(
 		"SHA-256",
@@ -97,11 +124,12 @@ export async function runSeed(deps: SeedDeps): Promise<SeedResult> {
 	for (const { machine, body } of sessions(now))
 		byMachine.set(machine, [...(byMachine.get(machine) ?? []), body]);
 	for (const [machine, batch] of byMachine)
-		await send(deps, "/machine/sessions", {
-			method: "POST",
-			token: tokens[machine],
-			body: { schema_version: 1, sessions: batch },
-		});
+		for (const chunk of chunkSessions(batch))
+			await send(deps, "/machine/sessions", {
+				method: "POST",
+				token: tokens[machine],
+				body: { schema_version: 1, sessions: chunk },
+			});
 
 	for (const machine of allMachines)
 		if (machine.inventory)
