@@ -598,3 +598,64 @@ describe("SpendPage, what it bought (ONL-377)", () => {
 		).toBeNull();
 	});
 });
+
+// ONL-382. What subagents used, as part of the estimate and never added to
+// it. The lead comes from lib/subagents.ts, which its own tests pin.
+describe("SpendPage with subagents", () => {
+	const agent = (name: string, usd: number, over = {}) => ({
+		agent: name,
+		runs: 4,
+		finished: 4,
+		unfinished: 0,
+		median_ms: 50_000,
+		tokens: 2_000_000,
+		usd,
+		unpriced_tokens: 0,
+		...over,
+	});
+
+	const subagents = {
+		sessions_with_subagents: 3,
+		runs: 9,
+		usd: 4,
+		paired: { sessions: 3, session_usd: 16, subagent_usd: 4 },
+		by_agent: [
+			agent("general-purpose", 3, { runs: 5, unfinished: 1 }),
+			agent("(other)", 1, { median_ms: null }),
+		],
+		unpriced_models: [],
+	};
+
+	it("shows each kind's runs, typical run and share, and leaves the estimate alone", async () => {
+		mocks.getSpend.mockResolvedValue(spend({ subagents }));
+		renderPage();
+		expect(
+			(await screen.findByTestId("spend-subagents-lead")).textContent,
+		).toBe(
+			"Subagents used about $4.00 of the $16.00 these 3 sessions cost, 25% of it.",
+		);
+		expect(screen.getByTestId("spend-headline").textContent).toContain(
+			"You spent about $48.20",
+		);
+		const table = screen.getByRole("table", {
+			name: "What subagents used, by kind",
+		});
+		const rows = within(table)
+			.getAllByRole("row")
+			.slice(1)
+			.map((row) => row.textContent);
+		expect(rows).toEqual([
+			"general-purpose5 (1 unfinished)50s$3.0075%",
+			"Other agents4—$1.0025%",
+		]);
+		expect(screen.queryByTestId("spend-subagents-off")).toBeNull();
+	});
+
+	it("names the switch and draws no panel when none is on record", async () => {
+		renderPage();
+		expect(
+			(await screen.findByTestId("spend-subagents-off")).textContent,
+		).toContain("onlooker subagents on");
+		expect(screen.queryByTestId("spend-subagents-lead")).toBeNull();
+	});
+});

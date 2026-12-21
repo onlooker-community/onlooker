@@ -248,6 +248,11 @@ export interface ApiClient {
 	 */
 	clearSessionContext(): Promise<{ cleared: number }>;
 	/**
+	 * Clear every session's subagent counts this machine sent (ONL-382).
+	 * `cleared` is the number of sessions that had some.
+	 */
+	clearSessionSubagents(): Promise<{ cleared: number }>;
+	/**
 	 * Report whether each branch this machine has sessions on reached the
 	 * default branch (ONL-360). At most MAX_BRANCH_STATUSES per call.
 	 */
@@ -437,6 +442,10 @@ export function createClient(
 			}),
 		clearSessionContext: () =>
 			call<{ cleared: number }>("/machine/session-context", {
+				method: "DELETE",
+			}),
+		clearSessionSubagents: () =>
+			call<{ cleared: number }>("/machine/session-subagents", {
 				method: "DELETE",
 			}),
 		reportBranchStatus: (statuses) =>

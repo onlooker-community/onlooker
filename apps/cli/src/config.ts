@@ -126,6 +126,18 @@ export interface CliConfig {
 	 * later sync retries the clearing first, and sends none until it succeeds.
 	 */
 	contextPending?: "clear";
+	/**
+	 * Whether `sync` may read each reported session's subagent transcripts
+	 * and meta files for which kinds of agent ran, how long and what they
+	 * used (ONL-382). Absent until `onlooker subagents on|off`; absent and
+	 * false both mean no subagent file is read for it.
+	 */
+	subagents?: boolean;
+	/**
+	 * Set when `off` could not clear the subagent counts already sent. Every
+	 * later sync retries the clearing first, and sends none until it succeeds.
+	 */
+	subagentsPending?: "clear";
 }
 
 const DEFAULT_API = "https://api.onlooker.dev";
@@ -225,6 +237,9 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): CliConfig {
 		overheadPending: stored.overheadPending === "clear" ? "clear" : undefined,
 		context: typeof stored.context === "boolean" ? stored.context : undefined,
 		contextPending: stored.contextPending === "clear" ? "clear" : undefined,
+		subagents:
+			typeof stored.subagents === "boolean" ? stored.subagents : undefined,
+		subagentsPending: stored.subagentsPending === "clear" ? "clear" : undefined,
 	};
 }
 

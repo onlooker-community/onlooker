@@ -27,6 +27,7 @@ import {
 	handleDeleteSessionContext,
 	handleDeleteSessionOverhead,
 	handleDeleteSessionQuality,
+	handleDeleteSessionSubagents,
 	handleDeleteSessionTiming,
 	handleDeleteSessionTitles,
 	handleDeleteSessionTools,
@@ -400,6 +401,13 @@ export const ROUTES: Route[] = [
 		auth: "machine",
 		cors: "app",
 		handler: handleDeleteSessionContext,
+	},
+	{
+		method: "DELETE",
+		path: "/machine/session-subagents",
+		auth: "machine",
+		cors: "app",
+		handler: handleDeleteSessionSubagents,
 	},
 	{
 		method: "DELETE",

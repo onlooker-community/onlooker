@@ -96,6 +96,38 @@ export interface Spend {
 	 * (ONL-377). Optional so a response from an older API reads as none.
 	 */
 	efficiency?: SpendEfficiency;
+	/**
+	 * What the same sessions' subagents used (ONL-382). Already inside every
+	 * figure above: a breakdown, never added. Optional so a response from an
+	 * older API reads as none on record.
+	 */
+	subagents?: SpendSubagents;
+}
+
+/** One kind of subagent's runs and cost over the period. */
+export interface SpendSubagent {
+	agent: string;
+	runs: number;
+	finished: number;
+	unfinished: number;
+	/** The typical finished run; null with none timed. */
+	median_ms: number | null;
+	tokens: number;
+	/** The priced tokens' estimate; unpriced_tokens are not in it. */
+	usd: number;
+	unpriced_tokens: number;
+}
+
+/** Mirrors SpendSubagents in apps/api/src/db/session-subagents.ts. */
+export interface SpendSubagents {
+	sessions_with_subagents: number;
+	runs: number;
+	/** Priced usage only. Part of the session estimate, never added to it. */
+	usd: number;
+	/** Sessions with both usage and subagents on record: the share's basis. */
+	paired: { sessions: number; session_usd: number; subagent_usd: number };
+	by_agent: SpendSubagent[];
+	unpriced_models: string[];
 }
 
 /** A ratio's sums over the sessions with both sides on record. */

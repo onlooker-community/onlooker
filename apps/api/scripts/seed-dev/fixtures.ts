@@ -19,6 +19,8 @@ import {
 	type QualityCounts,
 	type SessionContext,
 	type SessionOverhead,
+	type SessionSubagents,
+	type SubagentCounts,
 } from "@onlooker/plugin-health";
 import type { TLesson } from "@onlooker-community/lesson-contract";
 import type { SessionGitInput } from "../../src/db/session-git";
@@ -354,6 +356,8 @@ export interface SessionBody {
 	overhead?: SessionOverhead;
 	/** How full the context got (ONL-380). Absent when context is off. */
 	context?: SessionContext;
+	/** Which kinds of subagent ran (ONL-382). Absent when subagents is off. */
+	subagents?: SessionSubagents | null;
 	/** Branch and commit counts (ONL-360). Absent when git context is off. */
 	git?: SessionGitInput;
 }
@@ -604,6 +608,75 @@ function contextOf(index: number, compactions: number): SessionContext {
 		compactions: list,
 		compactions_total: list.length,
 	};
+}
+
+/** Finished runs of `ms` each, as timing's buckets count them. */
+function agentRuns(
+	runs: number,
+	ms: number[],
+	usage: SubagentCounts["usage"],
+	unfinished = 0,
+): SubagentCounts {
+	const buckets = Array.from({ length: BUCKETS }, () => 0);
+	for (const m of ms) buckets[bucketOf(m)] += 1;
+	return {
+		runs,
+		finished: runs - unfinished,
+		unfinished,
+		duration:
+			ms.length === 0
+				? null
+				: {
+						runs: ms.length,
+						sum_ms: ms.reduce((a, b) => a + b, 0),
+						min_ms: Math.min(...ms),
+						max_ms: Math.max(...ms),
+						buckets,
+					},
+		usage,
+	};
+}
+
+/**
+ * Subagents for the laptop, which has `subagents on` beside `usage on`, so
+ * Spend's panel and its share both draw. Each one's tokens are a slice of
+ * the session's own usageOf, as a real subagent's are of its session's.
+ * Most sessions run a general-purpose agent or two; every third also runs
+ * Explore; tribunal's jury runs on some; a few sessions' private agent comes
+ * through as (other), unfinished and untimed; and every seventh runs none,
+ * which sends null.
+ */
+function subagentsOf(index: number): SessionSubagents | null {
+	if (index % 7 === 6) return null;
+	const scale = 1 + ((index * 7) % 11);
+	const opus = (share: number) => ({
+		"claude-opus-5-5": {
+			input: Math.round(80 * scale * share),
+			cache_write_5m: Math.round(4_000 * scale * share),
+			cache_write_1h: Math.round(12_000 * scale * share),
+			cache_read: Math.round(300_000 * scale * share),
+			output: Math.round(3_000 * scale * share),
+		},
+	});
+	const out: SessionSubagents = {
+		"general-purpose": agentRuns(
+			1 + (index % 3),
+			Array.from({ length: 1 + (index % 3) }, (_, i) => 35_000 + i * 22_000),
+			opus(0.5),
+		),
+	};
+	if (index % 3 === 0) {
+		out.Explore = agentRuns(2, [18_000, 41_000], opus(0.2));
+	}
+	if (index % 5 === 1) {
+		out["tribunal:tribunal-judge-standard"] = agentRuns(
+			3,
+			[62_000, 75_000, 90_000],
+			opus(0.15),
+		);
+	}
+	if (index % 8 === 4) out["(other)"] = agentRuns(1, [], null, 1);
+	return out;
 }
 
 function overheadOf(index: number): SessionOverhead {
@@ -1217,6 +1290,7 @@ export function sessions(now: Date): SeedSession[] {
 			if (machine === "seed-laptop") body.overhead = overheadOf(index);
 			if (machine === "seed-laptop") {
 				body.context = contextOf(index, body.compactions);
+				body.subagents = subagentsOf(index);
 			}
 			if (index === TOOLS_SESSION_INDEX) body.tools = toolsOf(started);
 			if (machine === "seed-laptop" && profileName === "cartographer") {

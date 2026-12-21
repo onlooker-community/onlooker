@@ -13,6 +13,7 @@ import { quality } from "./commands/quality";
 import { sessionTitles } from "./commands/session-titles";
 import { startCheck } from "./commands/start-check";
 import { status } from "./commands/status";
+import { subagentsCommand } from "./commands/subagents";
 import { sync } from "./commands/sync";
 import { toolUsage as toolUsageCommand } from "./commands/tool-usage";
 import { trigger } from "./commands/trigger";
@@ -52,6 +53,7 @@ const COMMANDS: Array<[name: string, does: string]> = [
 	["quality", "whether sync may send how tribunal and assayer judged work"],
 	["overhead", "whether sync may send what plugins' own model calls used"],
 	["context", "whether sync may send how full each session's context got"],
+	["subagents", "whether sync may send which kinds of subagent ran"],
 	["trigger", "add, list, edit or retire when a lesson is shown"],
 ];
 
@@ -162,6 +164,8 @@ export async function run(
 			show("overhead", await overhead(argv[3], { theme: out }));
 		} else if (command === "context") {
 			show("context", await contextCommand(argv[3], { theme: out }));
+		} else if (command === "subagents") {
+			show("subagents", await subagentsCommand(argv[3], { theme: out }));
 		} else if (command === "trigger") {
 			show("trigger", await trigger(argv.slice(3), { env, theme: out }));
 		} else if (

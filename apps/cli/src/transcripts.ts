@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import {
 	type ContextRecord,
@@ -9,6 +9,15 @@ import {
 	foldContext,
 	type SessionContext,
 } from "./context";
+import {
+	type AgentLine,
+	agentLineOf,
+	foldSubagents,
+	metaOf,
+	type SessionSubagents,
+	type SubagentMeta,
+	type SubagentRun,
+} from "./subagents";
 import { foldTools, type SessionTools, type ToolRecord } from "./tool-usage";
 import { foldUsage, type SessionUsage, type UsageRecord } from "./usage";
 
@@ -383,4 +392,104 @@ export async function contextForSessions(
 		if (read !== undefined) context.set(id, read);
 	}
 	return context;
+}
+
+/** Whether `path` is a subagent's transcript, `<id>/subagents/agent-*.jsonl`. */
+function isAgentFile(path: string): boolean {
+	const name = basename(path);
+	return (
+		basename(dirname(path)) === "subagents" &&
+		name.startsWith("agent-") &&
+		name.endsWith(".jsonl")
+	);
+}
+
+/**
+ * The meta file beside an agent's transcript, through `metaOf`, or null when
+ * there is none or it can't be read or parsed.
+ */
+async function readMeta(agentFile: string): Promise<SubagentMeta | null> {
+	try {
+		const text = await readFile(
+			agentFile.replace(/\.jsonl$/, ".meta.json"),
+			"utf8",
+		);
+		return metaOf(JSON.parse(text));
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Each line of one agent's transcript, through `agentLineOf`: its top-level
+ * timestamp and, by `narrow`, its usage. Only a line naming a timestamp is
+ * parsed.
+ */
+async function readAgentLines(path: string): Promise<AgentLine[]> {
+	const out: AgentLine[] = [];
+	const stream = createReadStream(path, { encoding: "utf8" });
+	const lines = createInterface({
+		input: stream,
+		crlfDelay: Number.POSITIVE_INFINITY,
+	});
+	try {
+		for await (const line of lines) {
+			if (!line.includes('"timestamp"')) continue;
+			let parsed: unknown;
+			try {
+				parsed = JSON.parse(line);
+			} catch {
+				continue;
+			}
+			out.push(agentLineOf(parsed, narrow));
+		}
+	} finally {
+		lines.close();
+		stream.destroy();
+	}
+	return out;
+}
+
+/**
+ * One session's subagents (ONL-382), from each `subagents/agent-*.jsonl` and
+ * the meta file beside it. The main transcript is never opened. Null when
+ * the session has no agent file: it ran none. Undefined when it has some and
+ * none could be read, which sync sends as no `subagents` at all, so what was
+ * stored before stays.
+ */
+export async function readSessionSubagents(
+	files: string[],
+): Promise<SessionSubagents | null | undefined> {
+	const agentFiles = files.filter(isAgentFile);
+	if (agentFiles.length === 0) return null;
+	const runs: SubagentRun[] = [];
+	for (const path of agentFiles) {
+		try {
+			const lines = await readAgentLines(path);
+			runs.push({ meta: await readMeta(path), lines });
+		} catch {
+			// A rotated, deleted or unreadable file; see readSessionUsage.
+		}
+	}
+	if (runs.length === 0) return undefined;
+	return foldSubagents(runs);
+}
+
+/**
+ * Subagents for each of `sessionIds`. A session with no transcript, or no
+ * readable agent file among several, is absent, and so keeps whatever an
+ * earlier sync stored.
+ */
+export async function subagentsForSessions(
+	env: NodeJS.ProcessEnv,
+	sessionIds: Iterable<string>,
+): Promise<Map<string, SessionSubagents | null>> {
+	const wanted = new Set(sessionIds);
+	const subagents = new Map<string, SessionSubagents | null>();
+	const found = await findTranscripts(claudeConfigDir(env), wanted);
+	for (const [id, paths] of found) {
+		const read = await readSessionSubagents(paths);
+		if (read !== undefined) subagents.set(id, read);
+	}
+	return subagents;
 }

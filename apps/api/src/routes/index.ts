@@ -94,6 +94,7 @@ export {
 	handleDeleteSessionContext,
 	handleDeleteSessionOverhead,
 	handleDeleteSessionQuality,
+	handleDeleteSessionSubagents,
 	handleDeleteSessionTiming,
 	handleDeleteSessionTitles,
 	handleDeleteSessionTools,

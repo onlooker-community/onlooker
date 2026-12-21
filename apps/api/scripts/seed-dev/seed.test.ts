@@ -1,7 +1,30 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { lessonTimeline, sessions } from "./fixtures";
-import { runSeed, type SeedDeps } from "./seed";
+import { chunkSessions, runSeed, type SeedDeps } from "./seed";
+
+describe("chunkSessions", () => {
+	it("keeps every session, in order, in reports under half the cap", () => {
+		const all = sessions(new Date()).map((s) => s.body);
+		const chunks = chunkSessions(all);
+		expect(chunks.flat()).toEqual(all);
+		for (const chunk of chunks) {
+			const body = JSON.stringify({ schema_version: 1, sessions: chunk });
+			expect(new TextEncoder().encode(body).length).toBeLessThan(
+				128 * 1024 + 64,
+			);
+		}
+	});
+
+	it("sends a session larger than a report on its own rather than dropping it", () => {
+		const big = { pad: "x".repeat(200 * 1024) };
+		expect(chunkSessions([{ a: 1 }, big, { b: 2 }])).toEqual([
+			[{ a: 1 }],
+			[big],
+			[{ b: 2 }],
+		]);
+	});
+});
 
 const BASE = "https://api.onlooker.dev";
 const NOW = new Date();

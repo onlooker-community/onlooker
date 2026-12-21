@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { client } from "./client.js";
 import { contextColumn } from "./session-context.js";
 import { overheadColumn } from "./session-overhead.js";
+import { subagentsColumn, subagentUsageColumn } from "./session-subagents.js";
 import { projectFilterClause, titleContains } from "./session-summaries.js";
 import { usageColumn } from "./session-usage.js";
 import { LOOP_COLUMNS, PERIOD_COLUMNS } from "./tools-report.js";
@@ -110,6 +111,30 @@ describe("the session_context lookup by session", () => {
 		expect(plan).toContain("session_compactions_session_idx");
 		expect(plan).toContain("session_summaries_user_started_idx");
 		expect(plan).not.toMatch(/SCAN (c|k)\b/);
+	});
+});
+
+/**
+ * A session's subagents are read per session the same way (ONL-382), on the
+ * Spend read: both tables through their own session index.
+ */
+describe("the session_subagents lookup by session", () => {
+	it("reads both tables by session for the Spend read", async () => {
+		const { results } = await env.DB.prepare(
+			`EXPLAIN QUERY PLAN
+			 SELECT s.started_at, ${subagentsColumn("s")} AS subagents,
+			        ${subagentUsageColumn("s")} AS subagent_usage
+			   FROM session_summaries s
+			  WHERE s.user_id = ? AND s.started_at >= ?`,
+		)
+			.bind("u1", "2026-01-01")
+			.all<{ detail: string }>();
+		const plan = (results ?? []).map((row) => row.detail).join("\n");
+
+		expect(plan).toContain("session_subagents_session_idx");
+		expect(plan).toContain("session_subagent_usage_session_idx");
+		expect(plan).toContain("session_summaries_user_started_idx");
+		expect(plan).not.toMatch(/SCAN (a|u)\b/);
 	});
 });
 
