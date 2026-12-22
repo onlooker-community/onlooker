@@ -123,6 +123,9 @@ export const EVENT_TYPE_ROLES: Readonly<Record<EventType, EventRole>> = {
 	// A showing means cue did its job: a trigger matched and the lesson went
 	// in front of the agent.
 	"cue.lesson.shown": "output",
+	// What the agent did in the calls after a showing (ONL-383). Not plugin
+	// work, and not the lesson's effect: there is no unshown comparison group.
+	"cue.window.closed": "observed",
 
 	"scribe.distill.complete": "output",
 	"scribe.distill.skipped": "skipped",

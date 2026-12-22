@@ -125,6 +125,7 @@
 				"customs.destructive.flagged",
 				"customs.destructive.passed",
 				"cue.lesson.shown",
+				"cue.window.closed",
 				"compass.check.passed",
 				"compass.check.failed",
 				"compass.check.skipped",

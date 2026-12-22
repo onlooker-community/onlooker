@@ -1291,6 +1291,42 @@ export interface CueLessonShownPayload {
 	tool: CueTool;
 }
 
+/** Why a cue window closed. */
+export type CueWindowCloseReason =
+	| "call_limit"
+	| "compacted"
+	| "session_end"
+	| "swept";
+
+/**
+ * The calls that followed a showing (ONL-383): the next `window_calls` Edit,
+ * Write, MultiEdit, NotebookEdit and Bash calls, counted. Observations, not
+ * the lesson's effect - a rematch is re-exposure, often the agent following
+ * the lesson, and there is no unshown comparison group. Ids and counts only.
+ *
+ * cue guarantees rematch_failures <= rematches <= calls_observed and
+ * rematch_failures <= failures <= calls_observed <= window_calls; JSON Schema
+ * cannot express those.
+ */
+export interface CueWindowClosedPayload {
+	/** ULID of the lesson whose showing opened the window. */
+	lesson_id: string;
+	/** ULID of the trigger whose match showed the lesson. */
+	trigger_id: string;
+	trigger_revision: number;
+	/** The window's length in hooked calls, as configured when it opened. */
+	window_calls: number;
+	/** Hooked calls after the showing, at most window_calls. */
+	calls_observed: number;
+	/** Calls that matched any of the lesson's triggers again. */
+	rematches: number;
+	/** Rematches that ended in PostToolUseFailure. */
+	rematch_failures: number;
+	/** All failed hooked calls in the window: the base for rematch_failures. */
+	failures: number;
+	close_reason: CueWindowCloseReason;
+}
+
 /**
  * One unattended stage's totals. Emitted only when lesson_auto is enabled, so
  * its absence on a scan means the stage did not run.
@@ -1841,6 +1877,7 @@ export interface PayloadMap {
 	"customs.destructive.flagged": CustomsDestructiveFlaggedPayload;
 	"customs.destructive.passed": CustomsDestructivePassedPayload;
 	"cue.lesson.shown": CueLessonShownPayload;
+	"cue.window.closed": CueWindowClosedPayload;
 	"scribe.distill.complete": ScribeDistillCompletePayload;
 	"scribe.distill.skipped": ScribeDistillSkippedPayload;
 	"scribe.distill.errored": ScribeDistillErroredPayload;

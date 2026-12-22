@@ -497,6 +497,71 @@
 				}
 			}
 		},
+		"cue.window.closed": {
+			"type": "object",
+			"additionalProperties": false,
+			"description": "The hooked calls that followed a showing, counted (ONL-383). Observations, not the lesson's effect: a rematch is re-exposure, often the agent following the lesson, and there is no unshown comparison group.",
+			"required": [
+				"lesson_id",
+				"trigger_id",
+				"trigger_revision",
+				"window_calls",
+				"calls_observed",
+				"rematches",
+				"rematch_failures",
+				"failures",
+				"close_reason"
+			],
+			"properties": {
+				"lesson_id": {
+					"type": "string",
+					"pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+				},
+				"trigger_id": {
+					"type": "string",
+					"pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+					"description": "The trigger whose match showed the lesson and opened the window."
+				},
+				"trigger_revision": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"window_calls": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 200,
+					"description": "The window's length in hooked calls, as configured when it opened."
+				},
+				"calls_observed": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 200,
+					"description": "Hooked calls after the showing, at most window_calls."
+				},
+				"rematches": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 200,
+					"description": "Calls that matched any of the lesson's triggers again. Re-exposure, not a repeated mistake."
+				},
+				"rematch_failures": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 200,
+					"description": "Rematches that ended in PostToolUseFailure."
+				},
+				"failures": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 200,
+					"description": "All failed hooked calls in the window: the base for rematch_failures."
+				},
+				"close_reason": {
+					"type": "string",
+					"enum": ["call_limit", "compacted", "session_end", "swept"]
+				}
+			}
+		},
 		"librarian.autojury.complete": {
 			"type": "object",
 			"additionalProperties": false,
