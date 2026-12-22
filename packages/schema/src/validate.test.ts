@@ -18,6 +18,7 @@ import {
 	COMPASS_CHECK_FAILED,
 	COUNSEL_BRIEF_GENERATED,
 	CUE_LESSON_SHOWN,
+	CUE_WINDOW_CLOSED,
 	CURATOR_FINDING_CONTRADICTION,
 	CURATOR_FINDING_DATE_DECAYED,
 	CURATOR_FINDING_PATH_BROKEN,
@@ -4100,8 +4101,8 @@ describe("ALL_EVENT_TYPES", () => {
 		expect(set.size).toBe(ALL_EVENT_TYPES.length);
 	});
 
-	it("has exactly 142 entries", () => {
-		expect(ALL_EVENT_TYPES.length).toBe(142);
+	it("has exactly 143 entries", () => {
+		expect(ALL_EVENT_TYPES.length).toBe(143);
 	});
 });
 
@@ -4517,6 +4518,101 @@ describe("cue.lesson.shown", () => {
 		expect(validate(shown({ ...valid, lesson_id: "lesson-1" })).valid).toBe(
 			false,
 		);
+	});
+});
+
+// The calls after a showing, counted (ONL-383). Ids, counts and one enum: a
+// window record must not carry a path, a command or error text.
+describe("cue.window.closed", () => {
+	beforeEach(() => {
+		_resetSequence();
+	});
+
+	function closed(payload: unknown) {
+		return createEvent({
+			runtime: "claude-code",
+			plugin: "cue",
+			machine_id: MACHINE_ID,
+			session_id: "session-cue-1",
+			event_type: CUE_WINDOW_CLOSED,
+			payload: payload as never,
+		});
+	}
+
+	const valid = {
+		lesson_id: "01M6FJ2S6P2M9EAAEB2VD8SWMG",
+		trigger_id: "01M6FJ2S6P2M9EAAEB2VD8SWMH",
+		trigger_revision: 1,
+		window_calls: 20,
+		calls_observed: 20,
+		rematches: 3,
+		rematch_failures: 1,
+		failures: 2,
+		close_reason: "call_limit",
+	};
+
+	it("accepts a cue.window.closed event", () => {
+		expect(validate(closed(valid)).valid).toBe(true);
+	});
+
+	it("accepts each close reason", () => {
+		for (const close_reason of [
+			"call_limit",
+			"compacted",
+			"session_end",
+			"swept",
+		]) {
+			expect(validate(closed({ ...valid, close_reason })).valid).toBe(true);
+		}
+	});
+
+	it("accepts an empty window", () => {
+		const empty = {
+			...valid,
+			calls_observed: 0,
+			rematches: 0,
+			rematch_failures: 0,
+			failures: 0,
+			close_reason: "session_end",
+		};
+		expect(validate(closed(empty)).valid).toBe(true);
+	});
+
+	it("refuses a payload carrying a path", () => {
+		expect(validate(closed({ ...valid, path: "test/a.bats" })).valid).toBe(
+			false,
+		);
+	});
+
+	it("refuses an outcome-shaped field", () => {
+		expect(validate(closed({ ...valid, repeated: true })).valid).toBe(false);
+	});
+
+	it("refuses a trigger_revision of 0", () => {
+		expect(validate(closed({ ...valid, trigger_revision: 0 })).valid).toBe(
+			false,
+		);
+	});
+
+	it("refuses a window_calls of 0 or 201", () => {
+		expect(validate(closed({ ...valid, window_calls: 0 })).valid).toBe(false);
+		expect(validate(closed({ ...valid, window_calls: 201 })).valid).toBe(false);
+	});
+
+	it("refuses a negative or fractional count", () => {
+		expect(validate(closed({ ...valid, rematches: -1 })).valid).toBe(false);
+		expect(validate(closed({ ...valid, failures: 1.5 })).valid).toBe(false);
+	});
+
+	it("refuses a close_reason outside the four", () => {
+		expect(validate(closed({ ...valid, close_reason: "timeout" })).valid).toBe(
+			false,
+		);
+	});
+
+	it("refuses a payload missing a count", () => {
+		const { failures: _omit, ...rest } = valid;
+		expect(validate(closed(rest)).valid).toBe(false);
 	});
 });
 
