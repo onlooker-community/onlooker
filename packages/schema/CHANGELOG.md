@@ -4,6 +4,14 @@ All notable changes to `@onlooker-community/schema` will be documented in this f
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.3.0 (2026-12-22)
+
+
+### Features
+
+* **schema:** register `cue.window.closed`, a count of the hooked calls after cue shows a lesson :eyes: (ONL-383)
+  * `lesson_id`, `trigger_id` and `trigger_revision` name the showing. `window_calls` is the window's length (1–200), and `calls_observed`, `rematches`, `rematch_failures` and `failures` count what happened in it (0–200). `close_reason` is `call_limit`, `compacted`, `session_end` or `swept`.
+  * Role `observed`. The counts are observations, not the lesson's effect: a rematch is re-exposure, often the agent following the lesson, and there is no unshown comparison group. No field is named for an outcome, and none takes free text.
 ## 4.2.0 (2026-12-21)
 
 

@@ -52,6 +52,7 @@ export const CUSTOMS_DESTRUCTIVE_FLAGGED =
 export const CUSTOMS_DESTRUCTIVE_PASSED = "customs.destructive.passed" as const;
 
 export const CUE_LESSON_SHOWN = "cue.lesson.shown" as const;
+export const CUE_WINDOW_CLOSED = "cue.window.closed" as const;
 
 export const SCRIBE_DISTILL_COMPLETE = "scribe.distill.complete" as const;
 export const SCRIBE_DISTILL_SKIPPED = "scribe.distill.skipped" as const;
@@ -243,6 +244,7 @@ export const ALL_EVENT_TYPES = [
 	CUSTOMS_DESTRUCTIVE_FLAGGED,
 	CUSTOMS_DESTRUCTIVE_PASSED,
 	CUE_LESSON_SHOWN,
+	CUE_WINDOW_CLOSED,
 	SCRIBE_DISTILL_COMPLETE,
 	SCRIBE_DISTILL_SKIPPED,
 	SCRIBE_DISTILL_ERRORED,
