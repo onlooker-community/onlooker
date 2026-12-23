@@ -72,6 +72,8 @@ import {
 	LIBRARIAN_SCAN_STARTED,
 	LINEAGE_CHANGE_RECORDED,
 	LINEAGE_QUERY_ANSWERED,
+	LINEAGE_SURVIVAL_MEASURED,
+	LINEAGE_SURVIVAL_SCANNED,
 	MEMORY_RECALLED,
 	ONLOOKER_CURRENCY_CHECKED,
 	ONLOOKER_CURRENCY_SKIPPED,
@@ -4101,8 +4103,8 @@ describe("ALL_EVENT_TYPES", () => {
 		expect(set.size).toBe(ALL_EVENT_TYPES.length);
 	});
 
-	it("has exactly 143 entries", () => {
-		expect(ALL_EVENT_TYPES.length).toBe(143);
+	it("has exactly 145 entries", () => {
+		expect(ALL_EVENT_TYPES.length).toBe(145);
 	});
 });
 
@@ -4664,5 +4666,180 @@ describe("tool.shell.exec kinds", () => {
 		if (!result.valid) {
 			expect(result.errors.some((e) => e.path.includes("kinds"))).toBe(true);
 		}
+	});
+});
+
+// What became of a change's added lines (ONL-385). Counts, enums and an id:
+// a survival record must not carry a path, a snippet or a line.
+describe("lineage.survival.measured", () => {
+	beforeEach(() => {
+		_resetSequence();
+	});
+
+	function measured(payload: unknown) {
+		return createEvent({
+			runtime: "claude-code",
+			plugin: "lineage",
+			machine_id: MACHINE_ID,
+			session_id: "session-lineage-1",
+			event_type: LINEAGE_SURVIVAL_MEASURED,
+			payload: payload as never,
+		});
+	}
+
+	const valid = {
+		project_key: "ee2cfbe428c7",
+		change_id: "01M6FJ2S6P2M9EAAEB2VD8SWMG",
+		tool: "Edit",
+		scope: "exact",
+		reference: "default_branch",
+		days_elapsed: 7,
+		outcome: "measured",
+		lines_added: 12,
+		lines_measured: 8,
+		lines_surviving: 6,
+		lines_excluded: { trivial: 2, redacted: 0, preexisting: 1, repeated: 1 },
+		snippet_truncated: false,
+	};
+
+	it("accepts a lineage.survival.measured event", () => {
+		expect(validate(measured(valid)).valid).toBe(true);
+	});
+
+	it("accepts each outcome", () => {
+		for (const outcome of [
+			"measured",
+			"file_deleted",
+			"no_measurable_lines",
+			"not_landed",
+			"path_unresolved",
+		]) {
+			expect(validate(measured({ ...valid, outcome })).valid).toBe(true);
+		}
+	});
+
+	it("accepts each scope and reference", () => {
+		for (const scope of ["exact", "delta", "cumulative", "unknown"]) {
+			expect(validate(measured({ ...valid, scope })).valid).toBe(true);
+		}
+		expect(validate(measured({ ...valid, reference: "head" })).valid).toBe(
+			true,
+		);
+	});
+
+	it("refuses a payload carrying a path", () => {
+		expect(
+			validate(measured({ ...valid, file_path: "/repo/src/a.ts" })).valid,
+		).toBe(false);
+	});
+
+	it("refuses an outcome outside the five", () => {
+		expect(
+			validate(measured({ ...valid, outcome: "never_landed" })).valid,
+		).toBe(false);
+	});
+
+	it("refuses a change_id that is not a ULID", () => {
+		expect(validate(measured({ ...valid, change_id: "change-1" })).valid).toBe(
+			false,
+		);
+	});
+
+	it("refuses a negative or fractional count", () => {
+		expect(validate(measured({ ...valid, lines_surviving: -1 })).valid).toBe(
+			false,
+		);
+		expect(validate(measured({ ...valid, lines_measured: 1.5 })).valid).toBe(
+			false,
+		);
+	});
+
+	it("refuses an unknown exclusion", () => {
+		const lines_excluded = { ...valid.lines_excluded, comment: 1 };
+		expect(validate(measured({ ...valid, lines_excluded })).valid).toBe(false);
+	});
+
+	it("refuses a payload missing the exclusions", () => {
+		const { lines_excluded: _omit, ...rest } = valid;
+		expect(validate(measured(rest)).valid).toBe(false);
+	});
+
+	// JSON Schema cannot compare two fields; the emitter guarantees it. This
+	// pins the fixture the guarantee is stated against, so a schema change
+	// that started rejecting it would show here.
+	it("documents lines_surviving <= lines_measured in the valid fixture", () => {
+		expect(valid.lines_surviving).toBeLessThanOrEqual(valid.lines_measured);
+	});
+});
+
+describe("lineage.survival.scanned", () => {
+	beforeEach(() => {
+		_resetSequence();
+	});
+
+	function scanned(payload: unknown) {
+		return createEvent({
+			runtime: "claude-code",
+			plugin: "lineage",
+			machine_id: MACHINE_ID,
+			session_id: "session-lineage-1",
+			event_type: LINEAGE_SURVIVAL_SCANNED,
+			payload: payload as never,
+		});
+	}
+
+	const valid = {
+		project_key: "ee2cfbe428c7",
+		reference: "default_branch",
+		days: 7,
+		records_considered: 40,
+		measured: 30,
+		held: 4,
+		released: 1,
+		skipped: {
+			unknown_author: 1,
+			tool_generated: 3,
+			generated_file: 0,
+			backfill: 0,
+		},
+		lines_added: 900,
+		lines_measured: 400,
+		backlog_remaining: 0,
+		budget_ms: 5000,
+		elapsed_ms: 312,
+		stop_reason: "caught_up",
+	};
+
+	it("accepts a lineage.survival.scanned event", () => {
+		expect(validate(scanned(valid)).valid).toBe(true);
+	});
+
+	it("accepts each stop reason", () => {
+		for (const stop_reason of [
+			"caught_up",
+			"budget",
+			"event_cap",
+			"no_ledger",
+			"no_reference",
+			"error",
+		]) {
+			expect(validate(scanned({ ...valid, stop_reason })).valid).toBe(true);
+		}
+	});
+
+	it("refuses a stop reason outside the six", () => {
+		expect(validate(scanned({ ...valid, stop_reason: "timeout" })).valid).toBe(
+			false,
+		);
+	});
+
+	it("refuses a skipped reason outside the four", () => {
+		const skipped = { ...valid.skipped, vendored: 2 };
+		expect(validate(scanned({ ...valid, skipped })).valid).toBe(false);
+	});
+
+	it("refuses a payload missing the backlog", () => {
+		const { backlog_remaining: _omit, ...rest } = valid;
+		expect(validate(scanned(rest)).valid).toBe(false);
 	});
 });

@@ -914,6 +914,85 @@ export interface LineageQueryAnsweredPayload {
 	resolved_via?: "historian" | "transcript" | "none";
 }
 
+/** Which tip a survival measurement checked lines against. */
+export type LineageSurvivalReference = "default_branch" | "head";
+
+/**
+ * What became of a change, once. `not_landed` belongs beside the survival
+ * share, never inside it: it mixes scratch work, abandoned work and branches
+ * open longer than the landing window.
+ */
+export type LineageSurvivalOutcome =
+	| "measured"
+	| "file_deleted"
+	| "no_measurable_lines"
+	| "not_landed"
+	| "path_unresolved";
+
+/**
+ * How many of one change's added lines are still in the file at the tip of
+ * the default branch, at least D days later (ONL-385). Counts, enums and an
+ * id - never a path, a snippet or a line.
+ *
+ * lineage guarantees lines_surviving <= lines_measured; JSON Schema cannot
+ * express it.
+ */
+export interface LineageSurvivalMeasuredPayload {
+	project_key: string;
+	/** ULID of the ledger record. Each change gets exactly one event. */
+	change_id: string;
+	tool: "Edit" | "Write" | "MultiEdit" | "Bash";
+	scope: "exact" | "delta" | "cumulative" | "unknown";
+	reference: LineageSurvivalReference;
+	days_elapsed: number;
+	outcome: LineageSurvivalOutcome;
+	/** The ledger's count, from the full text before the snippet cap. */
+	lines_added: number;
+	lines_measured: number;
+	lines_surviving: number;
+	lines_excluded: {
+		trivial: number;
+		redacted: number;
+		preexisting: number;
+		repeated: number;
+	};
+	snippet_truncated: boolean;
+}
+
+export type LineageSurvivalStopReason =
+	| "caught_up"
+	| "budget"
+	| "event_cap"
+	| "no_ledger"
+	| "no_reference"
+	| "error";
+
+/** One survival scan, emitted on every run including empty ones. */
+export interface LineageSurvivalScannedPayload {
+	project_key: string;
+	reference: LineageSurvivalReference;
+	days: number;
+	records_considered: number;
+	/** lineage.survival.measured events this run emitted. */
+	measured: number;
+	/** Changes waiting to land after this run. */
+	held: number;
+	/** Held changes that reached a final outcome this run. */
+	released: number;
+	skipped: {
+		unknown_author: number;
+		tool_generated: number;
+		generated_file: number;
+		backfill: number;
+	};
+	lines_added: number;
+	lines_measured: number;
+	backlog_remaining: number;
+	budget_ms: number;
+	elapsed_ms: number;
+	stop_reason: LineageSurvivalStopReason;
+}
+
 /**
  * Why no suite ran, or why one that started scored nothing. Without this the
  * only signal is the *absence* of `echo.suite.started`, which cannot
@@ -1897,6 +1976,8 @@ export interface PayloadMap {
 	"bursar.rollup.skipped": BursarRollupSkippedPayload;
 	"lineage.change.recorded": LineageChangeRecordedPayload;
 	"lineage.query.answered": LineageQueryAnsweredPayload;
+	"lineage.survival.measured": LineageSurvivalMeasuredPayload;
+	"lineage.survival.scanned": LineageSurvivalScannedPayload;
 	"echo.suite.started": EchoSuiteStartedPayload;
 	"echo.suite.complete": EchoSuiteCompletePayload;
 	"echo.suite.skipped": EchoSuiteSkippedPayload;

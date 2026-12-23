@@ -79,6 +79,8 @@ export const BURSAR_ROLLUP_SKIPPED = "bursar.rollup.skipped" as const;
 
 export const LINEAGE_CHANGE_RECORDED = "lineage.change.recorded" as const;
 export const LINEAGE_QUERY_ANSWERED = "lineage.query.answered" as const;
+export const LINEAGE_SURVIVAL_MEASURED = "lineage.survival.measured" as const;
+export const LINEAGE_SURVIVAL_SCANNED = "lineage.survival.scanned" as const;
 
 export const ECHO_SUITE_STARTED = "echo.suite.started" as const;
 export const ECHO_SUITE_COMPLETE = "echo.suite.complete" as const;
@@ -264,6 +266,8 @@ export const ALL_EVENT_TYPES = [
 	BURSAR_ROLLUP_SKIPPED,
 	LINEAGE_CHANGE_RECORDED,
 	LINEAGE_QUERY_ANSWERED,
+	LINEAGE_SURVIVAL_MEASURED,
+	LINEAGE_SURVIVAL_SCANNED,
 	ECHO_SUITE_STARTED,
 	ECHO_SUITE_COMPLETE,
 	ECHO_SUITE_SKIPPED,

@@ -157,6 +157,11 @@ export const EVENT_TYPE_ROLES: Readonly<Record<EventType, EventRole>> = {
 	"lineage.change.recorded": "output",
 	// Answering is the job, including an answer of no matches.
 	"lineage.query.answered": "output",
+	// What became of the agent's earlier lines (ONL-385). A record of the
+	// agent's work, not of lineage doing its job, and about 30 background
+	// measurements a day would make lineage look busy as output.
+	"lineage.survival.measured": "observed",
+	"lineage.survival.scanned": "lifecycle",
 
 	// Not emitted: echo's stop gate was retired (ONL-103). Kept so older
 	// measurement artifacts still read.
