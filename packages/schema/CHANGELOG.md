@@ -4,6 +4,16 @@ All notable changes to `@onlooker-community/schema` will be documented in this f
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.4.0 (2026-12-22)
+
+
+### Features
+
+* **schema:** register `lineage.survival.measured` and `lineage.survival.scanned`, whether the agent's added lines are still on the default branch :seedling: (ONL-385)
+  * `lineage.survival.measured` is one per change, once: `lines_added` (the ledger's count), `lines_measured` and `lines_surviving`, the four `lines_excluded` counts, `days_elapsed`, `tool`, `scope`, `reference` and `snippet_truncated`. `outcome` is `measured`, `file_deleted`, `no_measurable_lines`, `not_landed` or `path_unresolved`. `change_id` is a ULID that joins to `lineage.change.recorded`.
+  * `lineage.survival.scanned` is one per scan: records considered, held and released, the four skip counts, the line totals, the backlog, the budget and a `stop_reason`.
+  * Roles: `measured` is `observed`, like `cue.window.closed`; `scanned` is `lifecycle`. Neither payload carries a path, a snippet or a line, and no field is named for success: a surviving line is kept, not proven good.
+
 ## 4.3.0 (2026-12-22)
 
 

@@ -151,6 +151,8 @@
 				"bursar.rollup.skipped",
 				"lineage.change.recorded",
 				"lineage.query.answered",
+				"lineage.survival.measured",
+				"lineage.survival.scanned",
 				"echo.suite.started",
 				"echo.suite.complete",
 				"echo.suite.skipped",

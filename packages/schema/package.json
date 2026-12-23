@@ -1,6 +1,6 @@
 {
 	"name": "@onlooker-community/schema",
-	"version": "4.3.0",
+	"version": "4.4.0",
 	"description": "Canonical event schema for the Onlooker ecosystem",
 	"license": "MIT",
 	"type": "module",
