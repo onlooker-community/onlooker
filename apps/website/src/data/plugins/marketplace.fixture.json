@@ -1,9 +1,9 @@
 {
-	"commit": "e29a5e078e198865d93f34cadecaa350024656c3",
+	"commit": "b39a96b93d3a299b1adfd4c81ae746c619ce9f85",
 	"plugins": [
 		{
 			"name": "ecosystem",
-			"version": "0.96.0",
+			"version": "0.97.0",
 			"description": "Observability substrate for Claude Code. Provides the shared $ONLOOKER_DIR storage root (default $HOME/.onlooker), canonical schema-validated event emission, session and tool tracking hooks, and prompt rules. Other Onlooker plugins emit their events through it: without it they still run and keep their own files, but write nothing to the shared event log.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/README.md"
 		},
@@ -99,7 +99,7 @@
 		},
 		{
 			"name": "lineage",
-			"version": "0.10.8",
+			"version": "0.11.0",
 			"description": "Per-change provenance — answers \"why does this line exist?\". Records session/turn metadata plus a secret-redacted, size-capped snippet for every Edit/Write/MultiEdit, and for each file a Bash command changes, at PostToolUse into a per-project change ledger, then traces a file or line back to the change that introduced it by joining records to the transcripts historian preserves. Emits lineage.* events for audit. Builds on the Onlooker ecosystem plugin.",
 			"readmeUrl": "https://github.com/onlooker-community/ecosystem/blob/main/plugins/lineage/README.md"
 		},
