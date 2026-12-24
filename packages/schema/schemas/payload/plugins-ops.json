@@ -361,6 +361,171 @@
 				}
 			}
 		},
+		"lineage.survival.measured": {
+			"type": "object",
+			"additionalProperties": false,
+			"description": "How many of one change's added lines are still in the file at the tip of the default branch, measured once, at least D days after the change (ONL-385). Counts, enums and an id: never a path, a snippet or a line. A surviving line is kept, not proven good.",
+			"required": [
+				"project_key",
+				"change_id",
+				"tool",
+				"scope",
+				"reference",
+				"days_elapsed",
+				"outcome",
+				"lines_added",
+				"lines_measured",
+				"lines_surviving",
+				"lines_excluded",
+				"snippet_truncated"
+			],
+			"properties": {
+				"project_key": { "type": "string" },
+				"change_id": {
+					"type": "string",
+					"pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+					"description": "The ledger record measured. Joins to lineage.change.recorded. Each change gets exactly one measured event."
+				},
+				"tool": {
+					"type": "string",
+					"enum": ["Edit", "Write", "MultiEdit", "Bash"]
+				},
+				"scope": {
+					"type": "string",
+					"enum": ["exact", "delta", "cumulative", "unknown"],
+					"description": "How much of the change the record's content covers: exact for Edit/Write/MultiEdit, delta or cumulative for a Bash record built from git diff, unknown for a Bash record that predates the field."
+				},
+				"reference": {
+					"type": "string",
+					"enum": ["default_branch", "head"],
+					"description": "Which tip the lines were checked against. head only when no default branch resolves."
+				},
+				"days_elapsed": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Whole days from the change to the measurement."
+				},
+				"outcome": {
+					"type": "string",
+					"enum": [
+						"measured",
+						"file_deleted",
+						"no_measurable_lines",
+						"not_landed",
+						"path_unresolved"
+					],
+					"description": "measured: landed, the file is at the reference, lines counted. file_deleted: landed, then the file was removed. no_measurable_lines: landed, every line excluded. not_landed: no default-branch commit touched the file within the landing window; report it beside the survival share, never inside it. path_unresolved: no repository-relative path could be reconstructed."
+				},
+				"lines_added": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "The ledger's count, from the full added text before the snippet cap."
+				},
+				"lines_measured": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Lines left after the exclusions; the denominator. Lower than lines_added when the snippet was truncated."
+				},
+				"lines_surviving": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Measured lines present, trimmed, in the file at the reference. Never more than lines_measured."
+				},
+				"lines_excluded": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": ["trivial", "redacted", "preexisting", "repeated"],
+					"properties": {
+						"trivial": { "type": "integer", "minimum": 0 },
+						"redacted": { "type": "integer", "minimum": 0 },
+						"preexisting": { "type": "integer", "minimum": 0 },
+						"repeated": { "type": "integer", "minimum": 0 }
+					}
+				},
+				"snippet_truncated": { "type": "boolean" }
+			}
+		},
+		"lineage.survival.scanned": {
+			"type": "object",
+			"additionalProperties": false,
+			"description": "One survival scan (ONL-385), emitted on every run including empty ones.",
+			"required": [
+				"project_key",
+				"reference",
+				"days",
+				"records_considered",
+				"measured",
+				"held",
+				"released",
+				"skipped",
+				"lines_added",
+				"lines_measured",
+				"backlog_remaining",
+				"budget_ms",
+				"elapsed_ms",
+				"stop_reason"
+			],
+			"properties": {
+				"project_key": { "type": "string" },
+				"reference": {
+					"type": "string",
+					"enum": ["default_branch", "head"]
+				},
+				"days": { "type": "integer", "minimum": 0 },
+				"records_considered": { "type": "integer", "minimum": 0 },
+				"measured": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "lineage.survival.measured events this run emitted."
+				},
+				"held": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Changes waiting to land after this run."
+				},
+				"released": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Held changes that reached a final outcome this run."
+				},
+				"skipped": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"unknown_author",
+						"tool_generated",
+						"generated_file",
+						"backfill"
+					],
+					"properties": {
+						"unknown_author": { "type": "integer", "minimum": 0 },
+						"tool_generated": { "type": "integer", "minimum": 0 },
+						"generated_file": { "type": "integer", "minimum": 0 },
+						"backfill": { "type": "integer", "minimum": 0 }
+					}
+				},
+				"lines_added": { "type": "integer", "minimum": 0 },
+				"lines_measured": { "type": "integer", "minimum": 0 },
+				"backlog_remaining": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Aged records past the watermark left for the next run."
+				},
+				"budget_ms": { "type": "integer", "minimum": 0 },
+				"elapsed_ms": { "type": "integer", "minimum": 0 },
+				"stop_reason": {
+					"type": "string",
+					"enum": [
+						"caught_up",
+						"budget",
+						"event_cap",
+						"no_ledger",
+						"no_reference",
+						"error"
+					]
+				}
+			}
+		},
 		"echo.suite.skipped": {
 			"type": "object",
 			"additionalProperties": false,
